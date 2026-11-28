@@ -6,8 +6,8 @@ mod support;
 use release_policy::common::sha256;
 use release_policy::py::PyPath;
 use release_policy::verify_pypi::{
-    ATTEMPTS, Config, DELAY, INTEGRITY_ACCEPT, MAX_RESPONSE_BYTES, PYPI, certificate_commit, fetch,
-    fetch_with_config, verify_attestations, verify_publication_with,
+    ATTEMPTS, Config, DELAY, INTEGRITY_ACCEPT, MAX_RESPONSE_BYTES, PYPI, Release,
+    certificate_commit, fetch, fetch_with_config, verify_attestations, verify_publication_with,
 };
 use serde_json::json;
 use std::collections::{BTreeMap, VecDeque};
@@ -21,6 +21,13 @@ use support::{cli, symlink, tempdir};
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const REPOSITORY: &str = "example-owner/demo-pkg";
 const WORKFLOW: &str = "release.yml";
+const RELEASE: Release = Release {
+    project: "demo_pkg",
+    version: "1.2.3",
+    repository: REPOSITORY,
+    commit: COMMIT,
+    workflow: WORKFLOW,
+};
 const WHEEL: &str = "demo_pkg-1.2.3-py3-none-any.whl";
 const SDIST: &str = "demo_pkg-1.2.3.tar.gz";
 const DIGEST_OID: [u8; 10] = [0x2b, 0x06, 0x01, 0x04, 0x01, 0x83, 0xbf, 0x30, 0x01, 0x0d];
@@ -220,12 +227,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     let cfg = fast_config();
     let full_rel = release_doc(&[(WHEEL, b"wheel bytes"), (SDIST, b"sdist bytes")]);
     let summary = verify_publication_with(
-        "demo_pkg",
-        "1.2.3",
+        RELEASE,
         &files,
-        REPOSITORY,
-        COMMIT,
-        WORKFLOW,
         &cfg,
         &mut |url, accept| {
             requests.push((url.to_owned(), accept.to_owned()));
@@ -271,12 +274,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     ]);
     let mut retry_sleeps = Vec::new();
     verify_publication_with(
-        "demo_pkg",
-        "1.2.3",
+        RELEASE,
         &files,
-        REPOSITORY,
-        COMMIT,
-        WORKFLOW,
         &cfg,
         &mut |url, _| {
             if url == json_url {
@@ -302,12 +301,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     ]);
     let mut no_sleeps = Vec::new();
     let err = verify_publication_with(
-        "demo_pkg",
-        "1.2.3",
+        RELEASE,
         &files,
-        REPOSITORY,
-        COMMIT,
-        WORKFLOW,
         &cfg,
         &mut |_, _| Ok(Some(extra_rel.clone())),
         &mut |_, _, _| Ok(()),
@@ -324,12 +319,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     let partial_only = release_doc(&[(WHEEL, b"wheel bytes")]);
     assert!(
         verify_publication_with(
-            "demo_pkg",
-            "1.2.3",
+            RELEASE,
             &files,
-            REPOSITORY,
-            COMMIT,
-            WORKFLOW,
             &cfg,
             &mut |_, _| Ok(Some(partial_only.clone())),
             &mut |_, _, _| Ok(()),
@@ -340,12 +331,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     );
     assert_eq!(
         verify_publication_with(
-            "demo_pkg",
-            "1.2.3",
+            RELEASE,
             &files,
-            REPOSITORY,
-            COMMIT,
-            WORKFLOW,
             &cfg,
             &mut |_, _| Ok(None),
             &mut |_, _, _| Ok(()),
@@ -357,12 +344,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     let wrong_hash = release_doc(&[(WHEEL, b"wheel bytes"), (SDIST, b"other")]);
     assert!(
         verify_publication_with(
-            "demo_pkg",
-            "1.2.3",
+            RELEASE,
             &files,
-            REPOSITORY,
-            COMMIT,
-            WORKFLOW,
             &cfg,
             &mut |_, _| Ok(Some(wrong_hash.clone())),
             &mut |_, _, _| Ok(()),
@@ -387,12 +370,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     ] {
         let mut called = 0usize;
         let err = verify_publication_with(
-            "demo_pkg",
-            "1.2.3",
+            RELEASE,
             &files,
-            REPOSITORY,
-            COMMIT,
-            WORKFLOW,
             &cfg,
             &mut |url, _| {
                 if url == json_url {
@@ -428,12 +407,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     ] {
         assert!(
             verify_publication_with(
-                "demo_pkg",
-                "1.2.3",
+                RELEASE,
                 &files,
-                REPOSITORY,
-                COMMIT,
-                WORKFLOW,
                 &cfg,
                 &mut |_, _| Ok(Some(bad_rel.clone())),
                 &mut |_, _, _| Ok(()),
@@ -446,12 +421,8 @@ fn verify_publication_covers_happy_retry_and_refusals() {
 
     assert!(
         verify_publication_with(
-            "demo_pkg",
-            "1.2.3",
+            RELEASE,
             &files,
-            REPOSITORY,
-            COMMIT,
-            WORKFLOW,
             &cfg,
             &mut |url, _| if url == json_url {
                 Ok(Some(full_rel.clone()))
@@ -574,12 +545,14 @@ fn verify_publication_covers_happy_retry_and_refusals() {
     }
     for (p, v, r, c, w, f, want) in bad_inputs {
         let err = verify_publication_with(
-            p,
-            v,
+            Release {
+                project: p,
+                version: v,
+                repository: r,
+                commit: c,
+                workflow: w,
+            },
             &f,
-            r,
-            c,
-            w,
             &cfg,
             &mut |_, _| {
                 req_count += 1;
@@ -806,6 +779,53 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
         out_bad_ca
             .stderr
             .contains("--ca-cert requires a loopback https://")
+    );
+
+    // A loopback https base with a CA file builds the client, then finds no server.
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let ca = dir.join("ca.pem");
+    std::fs::write(
+        &ca,
+        "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+    )
+    .unwrap();
+    let https_base = format!("https://127.0.0.1:{closed_port}");
+    let out_tls = cli(
+        dir,
+        &[
+            "verify-pypi",
+            "--project",
+            "demo_pkg",
+            "--version",
+            "1.2.3",
+            "--repository",
+            REPOSITORY,
+            "--commit",
+            COMMIT,
+            "--workflow",
+            WORKFLOW,
+            "--file",
+            wheel_p.to_str().unwrap(),
+            "--base-url",
+            &https_base,
+            "--ca-cert",
+            ca.to_str().unwrap(),
+            "--attempts",
+            "1",
+            "--delay-ms",
+            "0",
+        ],
+        "",
+    );
+    assert_eq!(out_tls.code, 1);
+    assert!(
+        out_tls.stderr.starts_with(&format!(
+            "verify_pypi: {https_base}/pypi/demo-pkg/1.2.3/json could not be read: "
+        )),
+        "{}",
+        out_tls.stderr
     );
 
     #[cfg(unix)]

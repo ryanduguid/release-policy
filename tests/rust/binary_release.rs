@@ -1208,3 +1208,239 @@ fn receive_digests_sbom_accept_and_cli() {
     let _ = MAX_MEMBERS;
     let _ = smoke_with_timeout(&smoke_exe, "1.2.3", Duration::from_secs(5));
 }
+
+#[test]
+fn cli_runs_every_binary_release_subcommand() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    setup_tree(root);
+    let execs = root.join("execs");
+    std::fs::create_dir(&execs).unwrap();
+    std::fs::write(execs.join("app"), b"elf").unwrap();
+    let text = |p: &Path| p.to_str().unwrap().to_owned();
+    let run = |args: &[&str]| {
+        let mut full = vec!["binary-release"];
+        full.extend_from_slice(args);
+        cli(root, &full, "")
+    };
+    let (stem, version, data) = ("my-app", "1.2.3", "assets/cfg.json");
+    let source = text(&root.join("crate"));
+    let root_arg = text(root);
+
+    let manifest = root.join("crate").join("Cargo.toml");
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"demo\"\nversion = \"1.2.3\"\npublish = false\n",
+    )
+    .unwrap();
+    let out = run(&[
+        "cargo-package",
+        "--version",
+        version,
+        "--binary",
+        "demo",
+        "--manifest",
+        &text(&manifest),
+    ]);
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "demo\n"),
+        "{}",
+        out.stderr
+    );
+
+    std::fs::write(
+        root.join("crate").join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.98.0\"\n",
+    )
+    .unwrap();
+    let out = run(&["toolchain", "--source", &source, "--root", &root_arg]);
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "1.98.0\n"),
+        "{}",
+        out.stderr
+    );
+
+    let built = root.join("built");
+    let out = run(&[
+        "package",
+        "--binary",
+        "app",
+        "--target",
+        LINUX,
+        "--stem",
+        stem,
+        "--version",
+        version,
+        "--epoch",
+        "1700000000",
+        "--executables",
+        &text(&execs),
+        "--source",
+        &source,
+        "--root",
+        &root_arg,
+        "--output-dir",
+        &text(&built),
+        "--data-files",
+        data,
+    ]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let archive = Path::new(out.stdout.trim_end()).to_path_buf();
+    assert!(archive.starts_with(resolve_path(&built)), "{}", out.stdout);
+    let name = archive.file_name().unwrap().to_str().unwrap().to_owned();
+
+    let extract = root.join("extracted");
+    let verify_args = [
+        "verify",
+        "--binary",
+        "app",
+        "--target",
+        LINUX,
+        "--archive",
+        &text(&archive),
+        "--data-files",
+        data,
+    ];
+    let listed = run(&verify_args);
+    assert_eq!(listed.code, 0, "{}", listed.stderr);
+    let mut with_extract = verify_args.to_vec();
+    let extract_arg = text(&extract);
+    with_extract.extend(["--extract-dir", extract_arg.as_str()]);
+    let extracted = run(&with_extract);
+    assert_eq!((extracted.code, &extracted.stdout), (0, &listed.stdout));
+    assert!(extract.join("app").is_file());
+
+    let incoming = root.join("incoming");
+    std::fs::create_dir(&incoming).unwrap();
+    let bytes = std::fs::read(&archive).unwrap();
+    std::fs::write(incoming.join(&name), &bytes).unwrap();
+    std::fs::write(
+        incoming.join(format!("{name}.sha256")),
+        format!("{}  {name}\n", sha256(&bytes)),
+    )
+    .unwrap();
+    let out = run(&[
+        "receive",
+        "--stem",
+        stem,
+        "--version",
+        version,
+        "--binary",
+        "app",
+        "--target",
+        LINUX,
+        "--incoming",
+        &text(&incoming),
+        "--dist",
+        &text(&root.join("dist")),
+        "--extract-dir",
+        &text(&root.join("received")),
+        "--source",
+        &source,
+        "--root",
+        &root_arg,
+        "--data-files",
+        data,
+    ]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.stdout.trim_end().ends_with(&name), "{}", out.stdout);
+
+    let readobj = root.join("readobj.txt");
+    std::fs::write(
+        &readobj,
+        "Format: COFF-x86-64\nArch: x86_64\nNeededLibraries [\n  KERNEL32.dll\n]\n",
+    )
+    .unwrap();
+    let out = run(&[
+        "linkage",
+        "--target",
+        WIN,
+        "--readobj-output",
+        &text(&readobj),
+    ]);
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "KERNEL32.dll\n"),
+        "{}",
+        out.stderr
+    );
+
+    let macho = root.join("macho");
+    std::fs::write(
+        &macho,
+        macho_binary(
+            0x0100_000C,
+            2,
+            &[
+                (0xE, &macho_str_cmd(b"/usr/lib/dyld")),
+                (0xC, &macho_str_cmd(b"/usr/lib/libSystem.B.dylib")),
+            ],
+        ),
+    )
+    .unwrap();
+    let out = run(&[
+        "macho-linkage",
+        "--target",
+        MACOS_ARM,
+        "--executable",
+        &text(&macho),
+    ]);
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "/usr/lib/libSystem.B.dylib\n"),
+        "{}",
+        out.stderr
+    );
+
+    let names = handoff_names(stem, version).unwrap();
+    let (dist, staged) = (root.join("handoff"), root.join("staged"));
+    std::fs::create_dir(&dist).unwrap();
+    std::fs::create_dir(&staged).unwrap();
+    for (role, file) in &names {
+        let body = json!({"packages": [{"name": role}]}).to_string();
+        std::fs::write(dist.join(file), &body).unwrap();
+        if !role.ends_with("-sbom") {
+            std::fs::write(staged.join(file), &body).unwrap();
+        }
+    }
+    let sbom = text(&dist.join(&names.iter().find(|(r, _)| r.ends_with("-sbom")).unwrap().1));
+    let out = run(&["sbom-lists", "--package", "absent", "--sbom", &sbom]);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.stderr.ends_with(" does not list the package absent\n"),
+        "{}",
+        out.stderr
+    );
+
+    let out = run(&[
+        "digests",
+        "--stem",
+        stem,
+        "--version",
+        version,
+        "--dist",
+        &text(&dist),
+    ]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stdout.lines().count(), names.len());
+    let mut accept_args = vec![
+        "accept".to_owned(),
+        "--stem".into(),
+        stem.into(),
+        "--version".into(),
+        version.into(),
+        "--incoming".into(),
+        text(&dist),
+        "--dist".into(),
+        text(&staged),
+    ];
+    for line in out.stdout.lines() {
+        accept_args.extend(["--digest".to_owned(), line.to_owned()]);
+    }
+    let accept_refs: Vec<&str> = accept_args.iter().map(String::as_str).collect();
+    let out = run(&accept_refs);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stdout.lines().count(), names.len());
+}
