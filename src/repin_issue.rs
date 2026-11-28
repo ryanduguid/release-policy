@@ -122,11 +122,7 @@ pub fn system_gh(arguments: &[&str], stdin: Option<&str>) -> Result<String> {
         && let Some(mut handle) = child.stdin.take()
     {
         use std::io::Write;
-        match handle.write_all(input.as_bytes()) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
-            Err(e) => return Err(e.to_string()),
-        }
+        ignore_broken_pipe(handle.write_all(input.as_bytes()))?;
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let stdout = py::universal_newlines(&py::decode_utf8(&out.stdout).map_err(|e| e.to_string())?);
@@ -354,4 +350,32 @@ pub fn publish(
         Some(&pyjson::dumps(&payload, Dump::default())),
     )?;
     Ok(format!("updated #{number}"))
+}
+
+/// A child that exits before reading its input closes the pipe; only other
+/// write errors are failures.
+fn ignore_broken_pipe(result: std::io::Result<()>) -> Result<()> {
+    match result {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn only_a_broken_pipe_is_ignored() {
+        assert_eq!(ignore_broken_pipe(Ok(())), Ok(()));
+        assert_eq!(
+            ignore_broken_pipe(Err(Error::from(ErrorKind::BrokenPipe))),
+            Ok(())
+        );
+        assert_eq!(
+            ignore_broken_pipe(Err(Error::other("disk on fire"))),
+            Err("disk on fire".to_owned())
+        );
+    }
 }

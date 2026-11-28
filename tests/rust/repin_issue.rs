@@ -498,7 +498,12 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
     assert_eq!(out_err.stderr, "release-policy: boom\n");
 
     // system_gh with empty stderr falls back to command name message.
-    gh.set_rules(json!([rule(&["api", "broken"], "", "  \n", 1)]));
+    gh.set_rules(json!([rule(
+        &["api", "repos/o/r/issues?state=open&per_page=100&page=1"],
+        "",
+        "  \n",
+        1
+    )]));
     let _ = system_gh;
     let gh_path = gh.bin();
     let empty_err_out = gh.run(
@@ -511,14 +516,17 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
             "--target",
             &cur,
             "--patch",
-            "missing.patch",
+            "crlf.patch",
             "--current",
             &cur,
         ],
         "",
     );
     assert_eq!(empty_err_out.code, 1);
-    assert!(empty_err_out.stderr.starts_with("release-policy: "));
+    assert_eq!(
+        empty_err_out.stderr,
+        "release-policy: gh api repos/o/r/issues?state=open&per_page=100&page=1 failed\n"
+    );
     assert!(gh_path.exists());
 
     // Prepare normalises `./repin.patch` like Python's pathlib.Path.

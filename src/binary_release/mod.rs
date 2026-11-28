@@ -32,7 +32,7 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const MAX_MEMBERS: usize = 12;
 pub const MAX_MEMBER_BYTES: usize = 512 * 1024 * 1024;
@@ -295,12 +295,8 @@ fn package_meta<'a>(document: &'a toml::Value, mdisp: &str) -> Result<(&'a str, 
     let Some(package) = document.get("package").and_then(toml::Value::as_table) else {
         return Err(format!("{mdisp} has no [package] table"));
     };
-    let Some(name) = package.get("name").and_then(toml::Value::as_str) else {
-        return Err(format!(
-            "{mdisp} must state a literal package name and version; workspace inheritance is not supported"
-        ));
-    };
-    let Some(version) = package.get("version").and_then(toml::Value::as_str) else {
+    let literal = |key: &str| package.get(key).and_then(toml::Value::as_str);
+    let (Some(name), Some(version)) = (literal("name"), literal("version")) else {
         return Err(format!(
             "{mdisp} must state a literal package name and version; workspace inheritance is not supported"
         ));

@@ -413,6 +413,42 @@ pub fn dumps(
     render(value, 0, pretty, sorted, ascii, compact)
 }
 
+fn drain<R: std::io::Read + Send + 'static>(mut pipe: R) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = pipe.read_to_end(&mut buf);
+        buf
+    })
+}
+
+/// Wait at most `timeout` for a child spawned with piped stdout and stderr and
+/// return its status and both streams; on expiry kill it and return `expired`.
+pub fn output_within(
+    mut child: std::process::Child,
+    timeout: std::time::Duration,
+    expired: String,
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
+    let out = drain(child.stdout.take().expect("piped stdout"));
+    let err = drain(child.stderr.take().expect("piped stderr"));
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(expired);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    Ok((
+        status,
+        out.join().unwrap_or_default(),
+        err.join().unwrap_or_default(),
+    ))
+}
+
 pub fn read_utf8(path: &Path, label: &str) -> Result<String> {
     let raw = read_bytes(path)?;
     if raw.starts_with(b"\xef\xbb\xbf") {
@@ -425,6 +461,40 @@ pub fn read_utf8(path: &Path, label: &str) -> Result<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    fn piped(program: &str, args: &[&str]) -> std::process::Child {
+        Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn output_within_returns_both_streams_and_kills_a_child_past_its_deadline() {
+        let (status, out, err) = output_within(
+            piped("git", &["--version"]),
+            Duration::from_secs(60),
+            "late".into(),
+        )
+        .unwrap();
+        assert!(status.success());
+        assert!(out.starts_with(b"git version "));
+        assert!(err.is_empty());
+        let started = std::time::Instant::now();
+        let error = output_within(
+            piped("git", &["hash-object", "--stdin"]),
+            Duration::from_millis(100),
+            "git outlived its deadline".into(),
+        )
+        .unwrap_err();
+        assert_eq!(error, "git outlived its deadline");
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
 
     #[test]
     fn windows_errors_read_as_the_c_runtime_reported_them() {

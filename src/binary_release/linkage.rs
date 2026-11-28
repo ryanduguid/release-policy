@@ -5,58 +5,19 @@
 
 use super::*;
 
-pub(super) fn wait_smoke_child(
-    child: &mut std::process::Child,
-    executable: &Path,
-    timeout: Duration,
-) -> Result<std::process::ExitStatus> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait().map_err(|e| e.to_string())? {
-            Some(status) => return Ok(status),
-            None if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "Command '{}' timed out after {} seconds",
-                    executable.display(),
-                    timeout.as_secs()
-                ));
-            }
-            None => std::thread::sleep(Duration::from_millis(10)),
-        }
-    }
-}
-
 pub fn smoke_with_timeout(executable: &Path, version: &str, timeout: Duration) -> Result<String> {
-    let mut child = Command::new(executable)
+    let child = Command::new(executable)
         .arg("--version")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| py::oserror_str(&e, &executable.to_string_lossy(), OsStyle::Native))?;
-    let mut stdout_pipe = child.stdout.take().expect("piped stdout");
-    let mut stderr_pipe = child.stderr.take().expect("piped stderr");
-    let out_handle = std::thread::spawn(move || -> io::Result<Vec<u8>> {
-        let mut buf = Vec::new();
-        stdout_pipe.read_to_end(&mut buf)?;
-        Ok(buf)
-    });
-    let err_handle = std::thread::spawn(move || -> io::Result<Vec<u8>> {
-        let mut buf = Vec::new();
-        stderr_pipe.read_to_end(&mut buf)?;
-        Ok(buf)
-    });
-    let status = match wait_smoke_child(&mut child, executable, timeout) {
-        Ok(status) => status,
-        Err(err) => {
-            let _ = out_handle.join();
-            let _ = err_handle.join();
-            return Err(err);
-        }
-    };
-    let stdout_raw = out_handle.join().unwrap().map_err(|e| e.to_string())?;
-    let _ = err_handle.join();
+    let expired = format!(
+        "Command '{}' timed out after {} seconds",
+        executable.display(),
+        timeout.as_secs()
+    );
+    let (status, stdout_raw, _) = output_within(child, timeout, expired)?;
     let stdout = py::decode_utf8(&stdout_raw).map_err(|e| e.to_string())?;
     let first = py::splitlines(&stdout).into_iter().next().unwrap_or("");
     let code = status.code().unwrap_or(1);

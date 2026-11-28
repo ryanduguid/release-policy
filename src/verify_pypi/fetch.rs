@@ -116,15 +116,12 @@ pub(super) fn read_limited_body(
     let body = response
         .into_body()
         .into_with_config()
-        .limit((MAX_RESPONSE_BYTES + 1) as u64)
+        .limit(MAX_RESPONSE_BYTES as u64)
         .read_to_vec()
         .map_err(|e| match e {
             ureq::Error::BodyExceedsLimit(_) => format!("{current} answered more than 16 MiB"),
             other => format!("{current} could not be read: {other}"),
         })?;
-    if body.len() > MAX_RESPONSE_BYTES {
-        return Err(format!("{current} answered more than 16 MiB"));
-    }
     Ok(body)
 }
 
@@ -157,31 +154,10 @@ pub fn fetch(url: &str, accept: &str) -> Result<Option<Vec<u8>>> {
     fetch_with_config(url, accept, &Config::default())
 }
 
-pub(super) fn wait_attestation_child(
-    child: &mut std::process::Child,
-    timeout: Duration,
-    fname: &str,
-) -> Result<std::process::ExitStatus> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait().map_err(|e| e.to_string())? {
-            Some(status) => return Ok(status),
-            None if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "pypi-attestations did not finish verifying {fname}"
-                ));
-            }
-            None => std::thread::sleep(Duration::from_millis(10)),
-        }
-    }
-}
-
 pub fn verify_attestations(file: &Path, provenance: &Path, repository: &str) -> Result<()> {
     let python = python_on_path();
     let repo_url = format!("https://github.com/{repository}");
-    let mut child = Command::new(&python)
+    let child = Command::new(&python)
         .args(["-m", "pypi_attestations", "verify", "pypi", "--repository"])
         .arg(&repo_url)
         .arg("--provenance-file")
@@ -191,24 +167,13 @@ pub fn verify_attestations(file: &Path, provenance: &Path, repository: &str) -> 
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("pypi-attestations could not be run: {e}"))?;
-    let mut out_pipe = child.stdout.take().expect("piped stdout");
-    let mut err_pipe = child.stderr.take().expect("piped stderr");
-    let out_thread = std::thread::spawn(move || std::io::read_to_string(&mut out_pipe));
-    let err_thread = std::thread::spawn(move || std::io::read_to_string(&mut err_pipe));
     let fname = file
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let status = match wait_attestation_child(&mut child, Duration::from_secs(600), &fname) {
-        Ok(status) => status,
-        Err(err) => {
-            let _ = out_thread.join();
-            let _ = err_thread.join();
-            return Err(err);
-        }
-    };
-    let _ = out_thread.join();
-    let stderr = err_thread.join().unwrap().map_err(|e| e.to_string())?;
+    let expired = format!("pypi-attestations did not finish verifying {fname}");
+    let (status, _, stderr) = output_within(child, Duration::from_secs(600), expired)?;
+    let stderr = String::from_utf8(stderr).map_err(|e| e.to_string())?;
     if !status.success() {
         let reason = py::splitlines(py::strip(&stderr))
             .last()

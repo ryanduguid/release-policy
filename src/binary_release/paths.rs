@@ -11,19 +11,14 @@ pub fn resolve_path(path: &Path) -> PathBuf {
 }
 
 pub(super) fn resolve_with_depth(path: &Path, depth: u8) -> PathBuf {
-    let abs = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .map(|cwd| cwd.join(path))
-            .unwrap_or_else(|_| path.to_path_buf())
-    };
+    let abs = std::env::current_dir().unwrap_or_default().join(path);
     let mut resolved = PathBuf::new();
     let mut unresolved_tail = false;
     for comp in abs.components() {
         match comp {
-            Component::Prefix(_) | Component::RootDir => resolved.push(comp.as_os_str()),
-            Component::CurDir => {}
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => {
+                resolved.push(comp.as_os_str())
+            }
             Component::ParentDir => {
                 resolved.pop();
             }

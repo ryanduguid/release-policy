@@ -365,6 +365,7 @@ fn verify_publication_covers_happy_retry_and_refusals() {
         provenance_doc(&certificate(Some(COMMIT.as_bytes()), 0x0C), "GitLab", REPOSITORY, WORKFLOW),
         json!({"version": 1, "attestation_bundles": [{"publisher": {"kind": "GitHub", "repository": REPOSITORY, "workflow": WORKFLOW}, "attestations": []}]}).to_string().into_bytes(),
         json!({"version": 1, "attestation_bundles": [{"publisher": {"kind": "GitHub", "repository": REPOSITORY, "workflow": WORKFLOW}, "attestations": [{"verification_material": {"certificate": "not base64!"}}]}]}).to_string().into_bytes(),
+        json!({"version": 1, "attestation_bundles": [{"publisher": {"kind": "GitHub", "repository": REPOSITORY, "workflow": WORKFLOW}, "attestations": [{"verification_material": {}}]}]}).to_string().into_bytes(),
         provenance_doc(&certificate(None, 0x0C), "GitHub", REPOSITORY, WORKFLOW),
         provenance_doc(&certificate(Some(b"2222222222222222222222222222222222222222"), 0x0C), "GitHub", REPOSITORY, WORKFLOW),
     ] {
@@ -605,6 +606,12 @@ fn fetch_handles_status_redirects_and_16mib_cap() {
                 ),
                 "/huge" => ("200 OK", vec![], vec![b'x'; MAX_RESPONSE_BYTES + 1]),
                 "/bare302" => ("302 Found", vec![], b"".to_vec()),
+                "/badloc" => (
+                    "302 Found",
+                    vec![("Location", "/caf\u{e9}".into())],
+                    b"".to_vec(),
+                ),
+                "/short" => ("200 OK", vec![], b"0123456789".to_vec()),
                 "/loop" => (
                     "302 Found",
                     vec![("Location", "/loop".into())],
@@ -612,10 +619,10 @@ fn fetch_handles_status_redirects_and_16mib_cap() {
                 ),
                 _ => ("200 OK", vec![], b"fallback".to_vec()),
             };
-            let mut head = format!(
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
-                body.len()
-            );
+            // /short promises more bytes than it sends, then closes.
+            let declared = if path == "/short" { 100 } else { body.len() };
+            let mut head =
+                format!("HTTP/1.1 {status}\r\nContent-Length: {declared}\r\nConnection: close\r\n");
             for (k, v) in headers {
                 head.push_str(&format!("{k}: {v}\r\n"));
             }
@@ -690,6 +697,22 @@ fn fetch_handles_status_redirects_and_16mib_cap() {
         format!("{base}/loop could not be read: too many redirects")
     );
 
+    // A Location that is not visible ASCII is not followed.
+    assert_eq!(
+        fetch_with_config(
+            &format!("{base}/badloc"),
+            "application/json",
+            &same_origin_cfg
+        )
+        .unwrap_err(),
+        format!("{base}/badloc answered HTTP 302")
+    );
+    assert!(
+        fetch_with_config(&format!("{base}/short"), "application/json", &http_cfg)
+            .unwrap_err()
+            .starts_with(&format!("{base}/short could not be read: "))
+    );
+
     let recorded = seen.lock().unwrap();
     assert!(!recorded.iter().any(|(p, _)| p == "/other"));
     assert_eq!(recorded[0], ("/ok".into(), "application/json".into()));
@@ -746,6 +769,30 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
             let _ = stream.write_all(&body);
         }
     });
+
+    // Without --base-url the names are checked before PyPI is asked anything.
+    let out_no_url = cli(
+        dir,
+        &[
+            "verify-pypi",
+            "--project",
+            "demo_pkg",
+            "--version",
+            "not-a-version",
+            "--repository",
+            REPOSITORY,
+            "--commit",
+            COMMIT,
+            "--workflow",
+            WORKFLOW,
+            "--file",
+            wheel_p.to_str().unwrap(),
+        ],
+        "",
+    );
+    assert_eq!(out_no_url.code, 1);
+    assert!(out_no_url.stderr.starts_with("verify_pypi: "));
+    assert!(out_no_url.stderr.contains("not-a-version"));
 
     // Cross-platform CLI refusals for --base-url / --ca-cert, and full Unix stub tests.
     let base_url = format!("http://127.0.0.1:{port}");

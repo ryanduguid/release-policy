@@ -197,12 +197,8 @@ pub(super) fn read_zip_members(archive: &Path) -> Result<BTreeMap<String, (Vec<u
             file_size,
             remaining_decompressed,
         )?;
-        remaining_decompressed =
-            remaining_decompressed
-                .checked_sub(data.len())
-                .ok_or_else(|| {
-                    format!("{archive_name}: the archive decompresses beyond the size limit")
-                })?;
+        // decode_zip_payload returns at most the budget it is given.
+        remaining_decompressed -= data.len();
         members.insert(entry.name, (data, mode & 0o7777));
     }
     if pos != cd.len() {
@@ -234,12 +230,8 @@ pub(super) fn decode_zip_payload(
     budget: usize,
 ) -> Result<Vec<u8>> {
     match entry.method {
-        0 => {
-            if raw.len() != entry.uncomp_size as usize || raw.len() > budget {
-                return Err(format!("{}: uncompressed size mismatch", entry.name));
-            }
-            Ok(raw)
-        }
+        // extract_zip_entry has checked a stored entry's sizes and budget.
+        0 => Ok(raw),
         8 => {
             let cap = (entry.uncomp_size as usize).min(budget);
             let mut decoder = DeflateDecoder::new(&raw[..]);

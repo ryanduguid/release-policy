@@ -528,6 +528,22 @@ jobs:
           path: coverage-rust-${{ runner.os }}.lcov
           retention-days: 1
 
+      # The differential harnesses run each ported command and its Python
+      # original on the same inputs and fail on any unexplained difference.
+      - name: Set up Python for the parity harnesses
+        if: runner.os == 'Linux'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Compare the Rust ports with their Python originals
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked --bin release-policy --bin fake-gh
+          for harness in repin_issue binary_release verify_pypi; do
+            python "tests/parity/$harness.py" --binary target/debug/release-policy
+          done
+
       # A second, release-profile compile that no CI step uses, so pull requests
       # skip it; the tests already run the debug binary. Main, the weekly run
       # and manual runs keep the documented release build compiling.

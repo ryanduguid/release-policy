@@ -7,18 +7,12 @@ use super::*;
 
 pub(super) fn ustar_header(name: &str, size: usize, mode: u32, epoch: u64) -> Result<[u8; 512]> {
     let name_bytes = name.as_bytes();
-    let (short_name, prefix) = if name_bytes.len() <= 100 {
-        (name_bytes, &[][..])
-    } else if let Some(pos) = name_bytes.iter().rposition(|&b| b == b'/')
-        && pos <= 155
-        && name_bytes.len() - pos - 1 <= 100
-    {
-        (&name_bytes[pos + 1..], &name_bytes[..pos])
-    } else {
+    // Member names are single components, so no name needs the USTAR prefix field.
+    if name_bytes.len() > 100 {
         return Err(format!("USTAR member name too long: {name}"));
-    };
+    }
     let mut header = [0u8; 512];
-    header[..short_name.len()].copy_from_slice(short_name);
+    header[..name_bytes.len()].copy_from_slice(name_bytes);
     write_octal(&mut header[100..108], mode as u64, 7);
     write_octal(&mut header[108..116], 0, 7);
     write_octal(&mut header[116..124], 0, 7);
@@ -28,7 +22,6 @@ pub(super) fn ustar_header(name: &str, size: usize, mode: u32, epoch: u64) -> Re
     header[156] = b'0';
     header[257..263].copy_from_slice(b"ustar\0");
     header[263..265].copy_from_slice(b"00");
-    header[345..345 + prefix.len()].copy_from_slice(prefix);
     let checksum: u32 = header.iter().map(|&b| u32::from(b)).sum();
     let cksum = format!("{checksum:06o}\0 ");
     header[148..156].copy_from_slice(cksum.as_bytes());
@@ -260,12 +253,11 @@ pub(super) fn admit(
         return Err(format!("duplicate member {name}"));
     }
     let existing: usize = members.values().map(|(d, _)| d.len()).sum();
-    let Some(total) = existing.checked_add(size) else {
-        return Err(format!(
-            "{name} exceeds the archive's member count or size limit"
-        ));
-    };
-    if members.len() >= MAX_MEMBERS || size > MAX_MEMBER_BYTES || total > MAX_DECOMPRESSED_BYTES {
+    // size is checked first, so existing + size cannot overflow.
+    if members.len() >= MAX_MEMBERS
+        || size > MAX_MEMBER_BYTES
+        || existing + size > MAX_DECOMPRESSED_BYTES
+    {
         return Err(format!(
             "{name} exceeds the archive's member count or size limit"
         ));

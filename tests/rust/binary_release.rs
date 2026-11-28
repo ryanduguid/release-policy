@@ -34,35 +34,59 @@ const WIN_ARM: &str = "aarch64-pc-windows-msvc";
 
 type TarEntry<'a> = (&'a str, &'a [u8], u8, u32, &'a [u8]);
 
-fn write_tar_raw(path: &Path, entries: &[TarEntry<'_>]) {
+/// One USTAR header block with the given raw mode and size fields.
+fn tar_block(name: &[u8], mode: &[u8], size: &[u8], typeflag: u8, prefix: &[u8]) -> [u8; 512] {
+    let mut hdr = [0u8; 512];
+    hdr[..name.len()].copy_from_slice(name);
+    hdr[100..100 + mode.len()].copy_from_slice(mode);
+    hdr[108..116].copy_from_slice(b"0000000\0");
+    hdr[116..124].copy_from_slice(b"0000000\0");
+    hdr[124..124 + size.len()].copy_from_slice(size);
+    hdr[136..148].copy_from_slice(b"00000000000\0");
+    hdr[148..156].fill(b' ');
+    hdr[156] = typeflag;
+    hdr[257..263].copy_from_slice(b"ustar\0");
+    hdr[263..265].copy_from_slice(b"00");
+    hdr[345..345 + prefix.len()].copy_from_slice(prefix);
+    let sum: u32 = hdr.iter().map(|&b| u32::from(b)).sum();
+    hdr[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    hdr
+}
+
+/// A tar stream of entries, padded to whole blocks, without the end blocks.
+fn tar_stream(entries: &[TarEntry<'_>]) -> Vec<u8> {
     let mut tar = Vec::new();
     for &(name, data, typeflag, mode, prefix) in entries {
-        let mut hdr = [0u8; 512];
-        hdr[..name.len()].copy_from_slice(name.as_bytes());
-        hdr[100..108].copy_from_slice(format!("{mode:07o}\0").as_bytes());
-        hdr[108..116].copy_from_slice(b"0000000\0");
-        hdr[116..124].copy_from_slice(b"0000000\0");
-        hdr[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
-        hdr[136..148].copy_from_slice(b"00000000000\0");
-        hdr[148..156].fill(b' ');
-        hdr[156] = typeflag;
-        hdr[257..263].copy_from_slice(b"ustar\0");
-        hdr[263..265].copy_from_slice(b"00");
-        hdr[345..345 + prefix.len()].copy_from_slice(prefix);
-        let sum: u32 = hdr.iter().map(|&b| u32::from(b)).sum();
-        hdr[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        let mode = format!("{mode:07o}\0");
+        let size = format!("{:011o}\0", data.len());
+        let hdr = tar_block(
+            name.as_bytes(),
+            mode.as_bytes(),
+            size.as_bytes(),
+            typeflag,
+            prefix,
+        );
         tar.extend_from_slice(&hdr);
         tar.extend_from_slice(data);
         let pad = (512 - (data.len() % 512)) % 512;
         tar.resize(tar.len() + pad, 0);
     }
-    tar.resize(tar.len() + 1024, 0);
+    tar
+}
+
+fn write_gz(path: &Path, bytes: &[u8]) {
     let file = File::create(path).unwrap();
     let mut gz = GzBuilder::new()
         .mtime(0)
         .write(file, Compression::default());
-    gz.write_all(&tar).unwrap();
+    gz.write_all(bytes).unwrap();
     gz.finish().unwrap();
+}
+
+fn write_tar_raw(path: &Path, entries: &[TarEntry<'_>]) {
+    let mut tar = tar_stream(entries);
+    tar.resize(tar.len() + 1024, 0);
+    write_gz(path, &tar);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1512,4 +1536,601 @@ fn cli_runs_every_binary_release_subcommand() {
     let out = run(&accept_refs);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(out.stdout.lines().count(), names.len());
+}
+
+#[test]
+fn zip_structures_that_lie_are_refused() {
+    let tmp = tempdir();
+    let bad = tmp.path().join("bad.zip");
+    let built = |data: &[u8], method: u16, extra: &[u8]| {
+        build_single_zip(
+            &bad,
+            "app.exe",
+            data,
+            0o100_644 << 16,
+            method,
+            0,
+            extra,
+            false,
+            false,
+        );
+        std::fs::read(&bad).unwrap()
+    };
+    let refused = |raw: &[u8]| {
+        std::fs::write(&bad, raw).unwrap();
+        verify(&bad, "app", WIN, None, "").unwrap_err()
+    };
+    let stored = built(b"0123456789", 0, &[]);
+    let eocd = stored.len() - 22;
+    let cd = stored.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    let patched = |at: usize, bytes: &[u8]| {
+        let mut raw = stored.clone();
+        raw[at..at + bytes.len()].copy_from_slice(bytes);
+        raw
+    };
+
+    for (raw, message) in [
+        (
+            patched(eocd + 8, &2u16.to_le_bytes()),
+            "bad.zip lists 1 members in a 53-byte directory",
+        ),
+        (
+            patched(eocd + 4, &1u16.to_le_bytes()),
+            "bad.zip: malformed ZIP end of central directory",
+        ),
+        (
+            patched(eocd + 20, &5u16.to_le_bytes()),
+            "bad.zip: malformed ZIP end of central directory",
+        ),
+        (
+            patched(cd, b"PK\x01\x09"),
+            "bad.zip: malformed ZIP central directory entry",
+        ),
+        (
+            patched(cd + 32, &100u16.to_le_bytes()),
+            "bad.zip: truncated ZIP central directory entry",
+        ),
+        (
+            patched(eocd + 16, &(eocd as u32 + 1).to_le_bytes()),
+            "bad.zip: malformed ZIP central directory offset",
+        ),
+        (
+            patched(eocd + 12, &57u32.to_le_bytes()),
+            "bad.zip: trailing data in ZIP central directory",
+        ),
+        (
+            patched(cd + 42, &(eocd as u32).to_le_bytes()),
+            "bad.zip: truncated ZIP local header for app.exe",
+        ),
+        (
+            patched(0, b"PK\x03\x05"),
+            "Bad magic number for file header in bad.zip",
+        ),
+    ] {
+        assert_eq!(refused(&raw), message);
+    }
+
+    // A name flagged as UTF-8 must decode as UTF-8.
+    let mut raw = patched(cd + 8, &0x800u16.to_le_bytes());
+    raw[cd + 46] = 0xff;
+    assert!(refused(&raw).contains("can't decode byte 0xff"));
+
+    // A deflated entry that inflates to fewer bytes than its directory entry states.
+    let deflated = built(b"0123456789", 8, &[]);
+    let dcd = deflated
+        .windows(4)
+        .rposition(|w| w == b"PK\x01\x02")
+        .unwrap();
+    let mut raw = deflated.clone();
+    raw[dcd + 24..dcd + 28].copy_from_slice(&11u32.to_le_bytes());
+    assert_eq!(refused(&raw), "app.exe: uncompressed size mismatch");
+
+    // Extra fields other than ZIP64, whole or cut short, are skipped; the
+    // archive then fails only for its missing documents.
+    for extra in [&[0x55, 0x54, 1, 0, 7][..], &[0x55, 0x54, 9, 0][..]] {
+        let raw = built(b"x", 0, extra);
+        assert!(refused(&raw).starts_with("members are ['app.exe']"));
+    }
+}
+
+#[test]
+fn archive_entries_that_escape_the_archive_root_are_refused() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    let out = root.join("out");
+    // Absolute, parent, drive-relative, drive-absolute and UNC names, in both formats.
+    let names = [
+        "/app",
+        "..",
+        "../app",
+        "C:app",
+        "C:\\app",
+        "\\\\server\\share\\app",
+    ];
+    let tar = root.join("escape.tar.gz");
+    let zip = root.join("escape.zip");
+    for name in names {
+        write_tar_raw(
+            &tar,
+            &[
+                (name, b"x", b'0', 0o755, b""),
+                ("app", b"x", b'0', 0o755, b""),
+                ("LICENSE", b"l", b'0', 0o644, b""),
+                ("README.md", b"r", b'0', 0o644, b""),
+            ],
+        );
+        let tar_error = verify(&tar, "app", LINUX, Some(&out), "").unwrap_err();
+        build_single_zip(&zip, name, b"x", 0o100_644 << 16, 0, 0, &[], false, false);
+        let zip_error = verify(&zip, "app", WIN, Some(&out), "").unwrap_err();
+        if name == "C:app" {
+            // No separator, so it is a single name, but only expected names
+            // are kept or extracted.
+            assert!(
+                tar_error.starts_with("members are ['C:app', "),
+                "{tar_error}"
+            );
+            assert_eq!(zip_error, "the executable app.exe is missing");
+        } else {
+            let unsafe_name = format!("unsafe member name {}", release_policy::py::repr_str(name));
+            assert_eq!(tar_error, unsafe_name);
+            assert_eq!(zip_error, unsafe_name);
+        }
+        assert!(!out.exists());
+    }
+    // A USTAR prefix joins into a path, which is refused like any other.
+    write_tar_raw(&tar, &[("app", b"x", b'0', 0o755, b"..")]);
+    assert_eq!(
+        verify(&tar, "app", LINUX, None, "").unwrap_err(),
+        "unsafe member name '../app'"
+    );
+    // Symbolic and hard links are not regular files.
+    for typeflag in [b'1', b'2'] {
+        write_tar_raw(&tar, &[("app", b"", typeflag, 0o777, b"")]);
+        assert_eq!(
+            verify(&tar, "app", LINUX, None, "").unwrap_err(),
+            "app is not a regular file"
+        );
+    }
+    build_single_zip(
+        &zip,
+        "app.exe",
+        b"/etc/passwd",
+        0o120_777 << 16,
+        0,
+        0,
+        &[],
+        false,
+        false,
+    );
+    assert_eq!(
+        verify(&zip, "app", WIN, None, "").unwrap_err(),
+        "app.exe is not a regular file"
+    );
+    assert!(!out.exists());
+}
+
+#[test]
+fn tar_streams_that_lie_are_refused() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    let tar = root.join("t.tar.gz");
+    let refused = |bytes: &[u8]| {
+        write_gz(&tar, bytes);
+        verify(&tar, "app", LINUX, None, "").unwrap_err()
+    };
+
+    // Members without end blocks still read; an empty mode field reads as 0
+    // and extracts as 0o644; a whole-block member needs no padding.
+    let license = vec![b'l'; 512];
+    let mut stream = tar_stream(&[("app", b"x", b'0', 0o755, b"")]);
+    stream.extend_from_slice(&tar_block(b"LICENSE", b"", b"00000001000\0", b'0', b""));
+    stream.extend_from_slice(&license);
+    stream.extend_from_slice(&tar_stream(&[("README.md", b"r", b'0', 0o644, b"")]));
+    write_gz(&tar, &stream);
+    let out = root.join("nested").join("out");
+    assert_eq!(
+        verify(&tar, "app", LINUX, Some(&out), "").unwrap(),
+        ["app", "LICENSE", "README.md"]
+    );
+    assert_eq!(std::fs::read(out.join("LICENSE")).unwrap(), license);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(out.join("LICENSE"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o644);
+    }
+
+    assert_eq!(refused(&stream[..100]), "truncated tar archive");
+    assert!(refused(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03garbage").contains("deflate"));
+    let pax = tar_block(b"PaxHeaders/app", b"0000644\0", b"00000002000\0", b'x', b"");
+    assert_eq!(refused(&pax), "truncated PAX header in tar archive");
+    let unpadded = &tar_stream(&[("app", b"x", b'0', 0o755, b"")])[..513];
+    assert_eq!(refused(unpadded), "truncated tar padding for app");
+    let directory = tar_stream(&[("bin/", b"", b'5', 0o755, b"")]);
+    assert_eq!(refused(&directory), "bin is not a regular file");
+
+    let names: Vec<String> = (0..13).map(|i| format!("m{i:02}")).collect();
+    let entries: Vec<TarEntry<'_>> = names
+        .iter()
+        .map(|n| (n.as_str(), &b"x"[..], b'0', 0o644, &b""[..]))
+        .collect();
+    assert_eq!(
+        refused(&tar_stream(&entries)),
+        "m12 exceeds the archive's member count or size limit"
+    );
+}
+
+#[test]
+fn receive_and_accept_refuse_what_does_not_match() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    setup_tree(root);
+    let execs = root.join("execs");
+    std::fs::create_dir(&execs).unwrap();
+    std::fs::write(execs.join("app"), b"elf").unwrap();
+    let (stem, version) = ("my-app", "1.2.3");
+    let tgz = package(
+        &execs,
+        "app",
+        LINUX,
+        stem,
+        version,
+        &root.join("crate"),
+        root,
+        1_700_000_000,
+        &root.join("built"),
+        "assets/cfg.json",
+    )
+    .unwrap();
+    let archive = std::fs::read(&tgz).unwrap();
+    let name = tgz.file_name().unwrap().to_str().unwrap().to_owned();
+    let digest_line = |bytes: &[u8]| format!("{}  {name}\n", sha256(bytes)).into_bytes();
+    let mut count = 0;
+    let mut attempt = |archive: &[u8], digest: &[u8], source: &str| {
+        count += 1;
+        let incoming = root.join(format!("in{count}"));
+        std::fs::create_dir(&incoming).unwrap();
+        std::fs::write(incoming.join(&name), archive).unwrap();
+        std::fs::write(incoming.join(format!("{name}.sha256")), digest).unwrap();
+        let dist = root.join(format!("dist{count}"));
+        let error = receive(
+            &incoming,
+            stem,
+            version,
+            "app",
+            LINUX,
+            &dist,
+            &root.join(format!("ext{count}")),
+            &root.join(source),
+            root,
+            "assets/cfg.json",
+        )
+        .unwrap_err();
+        assert!(!dist.join(&name).exists());
+        error
+    };
+
+    let not_one_line = format!("{name}.sha256 is not one sha256sum line for {name}");
+    assert_eq!(attempt(&archive, &[b'0'; 1025], "crate"), not_one_line);
+    assert_eq!(attempt(&archive, b"nonsense\n", "crate"), not_one_line);
+    assert!(!attempt(b"junk", &digest_line(b"junk"), "crate").is_empty());
+
+    // The tag lacks NOTICE, or holds a different README.md.
+    for (dir, notice, readme) in [
+        ("tag1", None, "readme\n"),
+        ("tag2", Some("notice\n"), "other\n"),
+    ] {
+        let tag = root.join(dir);
+        std::fs::create_dir_all(tag.join("assets")).unwrap();
+        std::fs::write(tag.join("LICENSE"), "apache\n").unwrap();
+        std::fs::write(tag.join("README.md"), readme).unwrap();
+        std::fs::write(tag.join("assets/cfg.json"), "{}\n").unwrap();
+        if let Some(text) = notice {
+            std::fs::write(tag.join("NOTICE"), text).unwrap();
+        }
+    }
+    assert_eq!(
+        attempt(&archive, &digest_line(&archive), "tag1"),
+        format!(
+            "{name} ships ['LICENSE', 'NOTICE', 'README.md', 'cfg.json'], the tag has ['LICENSE', 'README.md', 'cfg.json']"
+        )
+    );
+    assert_eq!(
+        attempt(&archive, &digest_line(&archive), "tag2"),
+        format!("{name}'s README.md differs from the tagged README.md")
+    );
+
+    #[cfg(unix)]
+    {
+        let sparse = root.join("sparse");
+        let file = File::create(&sparse).unwrap();
+        file.set_len(MAX_ARCHIVE_BYTES as u64 + 1).unwrap();
+        drop(file);
+        let incoming = root.join("in-big");
+        std::fs::create_dir(&incoming).unwrap();
+        std::fs::rename(&sparse, incoming.join(&name)).unwrap();
+        std::fs::write(incoming.join(format!("{name}.sha256")), digest_line(b"")).unwrap();
+        assert_eq!(
+            receive(
+                &incoming,
+                stem,
+                version,
+                "app",
+                LINUX,
+                &root.join("dist-big"),
+                &root.join("ext-big"),
+                &root.join("crate"),
+                root,
+                "assets/cfg.json"
+            )
+            .unwrap_err(),
+            format!("{name} exceeds the archive size limit")
+        );
+    }
+
+    // An incoming entry that is a directory is not a regular file.
+    let incoming = root.join("in-dir");
+    std::fs::create_dir_all(incoming.join(&name)).unwrap();
+    std::fs::write(
+        incoming.join(format!("{name}.sha256")),
+        digest_line(&archive),
+    )
+    .unwrap();
+    assert_eq!(
+        receive(
+            &incoming,
+            stem,
+            version,
+            "app",
+            LINUX,
+            &root.join("dist-dir"),
+            &root.join("ext-dir"),
+            &root.join("crate"),
+            root,
+            "assets/cfg.json"
+        )
+        .unwrap_err(),
+        format!("{name} is not a regular file")
+    );
+
+    // accept: this job's own build, then the received copy, must match the digest.
+    let names = handoff_names(stem, version).unwrap();
+    let staged = |dir: &str, changed: Option<&str>| {
+        let path = root.join(dir);
+        std::fs::create_dir(&path).unwrap();
+        for (role, file) in &names {
+            if dir.starts_with("own") && role.ends_with("-sbom") {
+                continue;
+            }
+            let body = if Some(file.as_str()) == changed {
+                "changed"
+            } else {
+                role.as_str()
+            };
+            std::fs::write(path.join(file), body).unwrap();
+        }
+        path
+    };
+    let outputs: Vec<String> = names
+        .iter()
+        .map(|(role, _)| format!("{role}={}", sha256(role.as_bytes())))
+        .collect();
+    let first = names[0].1.as_str();
+    let incoming = staged("acc-in", None);
+    assert_eq!(
+        accept(
+            &incoming,
+            &staged("own1", Some(first)),
+            stem,
+            version,
+            &outputs
+        )
+        .unwrap_err(),
+        format!("{first} from the admit job differs from this job's own")
+    );
+    assert_eq!(
+        accept(
+            &staged("acc-in2", Some(first)),
+            &staged("own2", None),
+            stem,
+            version,
+            &outputs
+        )
+        .unwrap_err(),
+        format!("{first} does not match the admit job's digest")
+    );
+    assert_eq!(
+        accept(&incoming, &staged("own3", None), stem, version, &outputs)
+            .unwrap()
+            .len(),
+        names.len()
+    );
+
+    let sbom = root.join("sbom.json");
+    for document in ["{}", "{\"packages\": 1}"] {
+        std::fs::write(&sbom, document).unwrap();
+        assert!(!sbom_lists(&sbom, "demo").unwrap());
+    }
+}
+
+#[test]
+fn smoke_macho_toolchain_and_manifest_refusals() {
+    let tmp = tempdir();
+    let root = tmp.path();
+
+    let missing = root.join("missing-exe");
+    assert!(
+        smoke_with_timeout(&missing, "1.2.3", Duration::from_secs(5))
+            .unwrap_err()
+            .contains("missing-exe")
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let slow = root.join("slow");
+        std::fs::write(&slow, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            smoke_with_timeout(&slow, "1.2.3", Duration::from_secs(1)).unwrap_err(),
+            format!("Command '{}' timed out after 1 seconds", slow.display())
+        );
+    }
+
+    const X86_64: u32 = 0x0100_0007;
+    const EXECUTE: u32 = 2;
+    let malformed = |bytes: &[u8]| {
+        assert_eq!(
+            macho_linkage(bytes, MACOS).unwrap_err(),
+            "malformed Mach-O load commands"
+        );
+    };
+    // A dylib command too short to hold its name offset.
+    malformed(&macho_binary(X86_64, EXECUTE, &[(0xC, &[])]));
+    // A dylib name without its terminating NUL.
+    let mut unterminated = 24u32.to_le_bytes().to_vec();
+    unterminated.extend_from_slice(&[0; 12]);
+    unterminated.extend_from_slice(b"abc");
+    malformed(&macho_binary(X86_64, EXECUTE, &[(0xC, &unterminated)]));
+    // An unknown load command is skipped.
+    let segment = macho_binary(X86_64, EXECUTE, &[(0x19, &[0; 8])]);
+    assert_eq!(
+        macho_linkage(&segment, MACOS).unwrap(),
+        Vec::<String>::new()
+    );
+    // More commands counted than present, a command shorter than its header,
+    // and commands that stop short of the declared size.
+    let mut counted = segment.clone();
+    counted[16..20].copy_from_slice(&2u32.to_le_bytes());
+    malformed(&counted);
+    let mut short = segment.clone();
+    short[36..40].copy_from_slice(&4u32.to_le_bytes());
+    malformed(&short);
+    let mut slack = segment.clone();
+    slack[20..24].copy_from_slice(&24u32.to_le_bytes());
+    slack.extend_from_slice(&[0; 8]);
+    malformed(&slack);
+
+    // Toolchain files: a directory, unreadable TOML, then none at all.
+    let tc = root.join("tc");
+    let src = tc.join("src");
+    std::fs::create_dir_all(src.join("rust-toolchain.toml")).unwrap();
+    assert!(
+        toolchain(&src, &tc)
+            .unwrap_err()
+            .ends_with("rust-toolchain.toml must be a regular file")
+    );
+    std::fs::remove_dir(src.join("rust-toolchain.toml")).unwrap();
+    std::fs::write(src.join("rust-toolchain.toml"), "[toolchain\n").unwrap();
+    assert!(
+        toolchain(&src, &tc)
+            .unwrap_err()
+            .contains("rust-toolchain.toml is not readable TOML")
+    );
+    std::fs::remove_file(src.join("rust-toolchain.toml")).unwrap();
+    assert!(
+        toolchain(&src, &tc)
+            .unwrap_err()
+            .starts_with("no rust-toolchain.toml between ")
+    );
+
+    // Manifests: a missing version, a [[bin]] without a name, a symbolic link.
+    let manifest = root.join("Cargo.toml");
+    std::fs::write(&manifest, "[package]\nname = \"demo\"\npublish = false\n").unwrap();
+    assert!(
+        cargo_package(&manifest, "1.2.3", "demo")
+            .unwrap_err()
+            .ends_with("must state a literal package name and version; workspace inheritance is not supported")
+    );
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"demo\"\nversion = \"1.2.3\"\npublish = false\n\n[[bin]]\npath = \"src/main.rs\"\n",
+    )
+    .unwrap();
+    assert_eq!(cargo_package(&manifest, "1.2.3", "demo").unwrap(), "demo");
+    let linked = root.join("Linked.toml");
+    if symlink(&manifest, &linked) {
+        assert!(
+            cargo_package(&linked, "1.2.3", "demo")
+                .unwrap_err()
+                .ends_with("must not be a symbolic link")
+        );
+    }
+}
+
+#[test]
+fn paths_resolve_like_python_and_links_are_not_confined() {
+    let tmp = tempdir();
+    let root = resolve_path(tmp.path());
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(
+        resolve_path(Path::new("no-such-dir/x")),
+        resolve_path(&cwd.join("no-such-dir/x"))
+    );
+    assert_eq!(resolve_path(&root.join("a/../b")), root.join("b"));
+    // Dangling links resolve through their relative or absolute targets.
+    let relative = root.join("relative-link");
+    let absolute = root.join("absolute-link");
+    if symlink(Path::new("missing"), &relative) && symlink(&root.join("gone/missing"), &absolute) {
+        assert_eq!(resolve_path(&relative), root.join("missing"));
+        assert_eq!(resolve_path(&absolute), root.join("gone/missing"));
+        assert!(
+            confined_path(relative.to_str().unwrap())
+                .unwrap_err()
+                .ends_with("must not be a symbolic link")
+        );
+    }
+}
+
+#[test]
+fn cli_verify_reports_a_refused_archive() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    let archive = root.join("bad.tar.gz");
+    std::fs::write(&archive, b"not gzip").unwrap();
+    let out = cli(
+        root,
+        &[
+            "binary-release",
+            "verify",
+            "--binary",
+            "app",
+            "--target",
+            LINUX,
+            "--archive",
+            archive.to_str().unwrap(),
+        ],
+        "",
+    );
+    assert_eq!(out.code, 1);
+    assert!(out.stderr.starts_with("binary_release: "), "{}", out.stderr);
+}
+
+#[test]
+fn package_refuses_a_name_too_long_for_ustar() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    setup_tree(root);
+    let execs = root.join("execs");
+    std::fs::create_dir(&execs).unwrap();
+    let long = "a".repeat(101);
+    std::fs::write(execs.join(&long), b"elf").unwrap();
+    assert_eq!(
+        package(
+            &execs,
+            &long,
+            LINUX,
+            "my-app",
+            "1.2.3",
+            &root.join("crate"),
+            root,
+            0,
+            &root.join("out"),
+            ""
+        )
+        .unwrap_err(),
+        format!("USTAR member name too long: {long}")
+    );
 }

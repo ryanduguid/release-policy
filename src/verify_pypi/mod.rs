@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use ureq::Agent;
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, parse_pem};
 
@@ -147,14 +147,12 @@ fn check_bundle_attestations(bundle: &Json, name: &str, commit: &str) -> Result<
         ));
     };
     for attestation in attestations {
-        let Some(cert_b64) = attestation
+        let Some(der) = attestation
             .get("verification_material")
             .and_then(|vm| vm.get("certificate"))
             .and_then(Json::as_str)
+            .and_then(decode_base64_strict)
         else {
-            return Err(format!("provenance for {name} has no readable certificate"));
-        };
-        let Some(der) = decode_base64_strict(cert_b64) else {
             return Err(format!("provenance for {name} has no readable certificate"));
         };
         let signed_at = certificate_commit(&der)?;
@@ -435,6 +433,6 @@ pub fn verify_publication(
         config,
         &mut |url, accept| fetch_with_config(url, accept, config),
         &mut verify_attestations,
-        &mut |d| std::thread::sleep(d),
+        &mut std::thread::sleep,
     )
 }

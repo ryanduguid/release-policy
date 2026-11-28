@@ -202,12 +202,9 @@ pub(super) fn create_dir_exclusive(dir: &Path) -> Result<()> {
         let e = io::Error::from(io::ErrorKind::AlreadyExists);
         return Err(py::oserror_str(&e, &dir.to_string_lossy(), OsStyle::Native));
     }
-    if let Some(parent) = dir.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| py::oserror_str(&e, &parent.to_string_lossy(), OsStyle::Native))?;
-    }
+    let parent = dir.parent().unwrap_or(Path::new(""));
+    std::fs::create_dir_all(parent)
+        .map_err(|e| py::oserror_str(&e, &parent.to_string_lossy(), OsStyle::Native))?;
     std::fs::create_dir(dir)
         .map_err(|e| py::oserror_str(&e, &dir.to_string_lossy(), OsStyle::Native))
 }
