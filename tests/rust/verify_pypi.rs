@@ -604,6 +604,12 @@ fn fetch_handles_status_redirects_and_16mib_cap() {
                     b"".to_vec(),
                 ),
                 "/huge" => ("200 OK", vec![], vec![b'x'; MAX_RESPONSE_BYTES + 1]),
+                "/bare302" => ("302 Found", vec![], b"".to_vec()),
+                "/loop" => (
+                    "302 Found",
+                    vec![("Location", "/loop".into())],
+                    b"".to_vec(),
+                ),
                 _ => ("200 OK", vec![], b"fallback".to_vec()),
             };
             let mut head = format!(
@@ -663,6 +669,25 @@ fn fetch_handles_status_redirects_and_16mib_cap() {
     assert_eq!(
         fetch_with_config(&format!("{base}/hop"), "application/json", &same_origin_cfg).unwrap(),
         Some(b"{}".to_vec())
+    );
+
+    assert_eq!(
+        fetch_with_config(
+            &format!("{base}/bare302"),
+            "application/json",
+            &same_origin_cfg
+        )
+        .unwrap_err(),
+        format!("{base}/bare302 answered HTTP 302")
+    );
+    assert_eq!(
+        fetch_with_config(
+            &format!("{base}/loop"),
+            "application/json",
+            &same_origin_cfg
+        )
+        .unwrap_err(),
+        format!("{base}/loop could not be read: too many redirects")
     );
 
     let recorded = seen.lock().unwrap();

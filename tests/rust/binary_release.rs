@@ -1288,6 +1288,46 @@ fn cli_runs_every_binary_release_subcommand() {
     ]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     let archive = Path::new(out.stdout.trim_end()).to_path_buf();
+    let package_args = |epoch: &'static str, executables: String| {
+        vec![
+            "package".to_owned(),
+            "--binary".into(),
+            "app".into(),
+            "--target".into(),
+            LINUX.into(),
+            "--stem".into(),
+            stem.into(),
+            "--version".into(),
+            version.into(),
+            "--epoch".into(),
+            epoch.into(),
+            "--executables".into(),
+            executables,
+            "--source".into(),
+            source.clone(),
+            "--root".into(),
+            root_arg.clone(),
+            "--output-dir".into(),
+            text(&root.join("built-again")),
+        ]
+    };
+    let refs = |args: &[String]| run(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    let huge = refs(&package_args("99999999999999999999", text(&execs)));
+    assert_eq!(
+        (huge.code, huge.stderr.as_str()),
+        (
+            1,
+            "binary_release: epoch is not a Unix time: '99999999999999999999'
+"
+        )
+    );
+    let missing = refs(&package_args("1700000000", text(&root.join("no-execs"))));
+    assert_eq!(missing.code, 1);
+    assert!(
+        missing.stderr.starts_with("binary_release: "),
+        "{}",
+        missing.stderr
+    );
     assert!(archive.starts_with(resolve_path(&built)), "{}", out.stdout);
     let name = archive.file_name().unwrap().to_str().unwrap().to_owned();
 
@@ -1346,6 +1386,35 @@ fn cli_runs_every_binary_release_subcommand() {
     ]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(out.stdout.trim_end().ends_with(&name), "{}", out.stdout);
+    let empty = root.join("empty-incoming");
+    std::fs::create_dir(&empty).unwrap();
+    let refused = run(&[
+        "receive",
+        "--stem",
+        stem,
+        "--version",
+        version,
+        "--binary",
+        "app",
+        "--target",
+        LINUX,
+        "--incoming",
+        &text(&empty),
+        "--dist",
+        &text(&root.join("dist-empty")),
+        "--extract-dir",
+        &text(&root.join("received-empty")),
+        "--source",
+        &source,
+        "--root",
+        &root_arg,
+    ]);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.stderr.starts_with("binary_release: "),
+        "{}",
+        refused.stderr
+    );
 
     let readobj = root.join("readobj.txt");
     std::fs::write(
