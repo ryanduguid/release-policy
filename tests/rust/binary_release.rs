@@ -1684,7 +1684,7 @@ fn archive_entries_that_escape_the_archive_root_are_refused() {
         "unsafe member name '../app'"
     );
     // Symbolic and hard links are not regular files.
-    for typeflag in [b'1', b'2'] {
+    for typeflag in *b"12" {
         write_tar_raw(&tar, &[("app", b"", typeflag, 0o777, b"")]);
         assert_eq!(
             verify(&tar, "app", LINUX, None, "").unwrap_err(),
@@ -1744,7 +1744,12 @@ fn tar_streams_that_lie_are_refused() {
     }
 
     assert_eq!(refused(&stream[..100]), "truncated tar archive");
-    assert!(refused(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03garbage").contains("deflate"));
+    // A gzip member whose deflate data is not deflate.
+    std::fs::write(&tar, b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03garbage").unwrap();
+    assert_eq!(
+        verify(&tar, "app", LINUX, None, "").unwrap_err(),
+        "corrupt deflate stream"
+    );
     let pax = tar_block(b"PaxHeaders/app", b"0000644\0", b"00000002000\0", b'x', b"");
     assert_eq!(refused(&pax), "truncated PAX header in tar archive");
     let unpadded = &tar_stream(&[("app", b"x", b'0', 0o755, b"")])[..513];
