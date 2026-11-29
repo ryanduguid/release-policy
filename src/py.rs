@@ -679,7 +679,7 @@ pub fn resolve(path: &Path) -> PathBuf {
     without_verbatim_prefix(resolved)
 }
 
-fn without_verbatim_prefix(resolved: PathBuf) -> PathBuf {
+pub(crate) fn without_verbatim_prefix(resolved: PathBuf) -> PathBuf {
     let text = resolved.to_string_lossy();
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{rest}"))
