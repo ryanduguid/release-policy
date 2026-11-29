@@ -373,6 +373,43 @@ fn cargo_package_and_toolchain_checks() {
     );
 }
 
+/// `package` output verified by `verify` for an executable whose deflate
+/// stream far exceeds one 64 KiB output step: half text, half random bytes.
+#[test]
+fn package_and_verify_roundtrip_a_large_executable() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    setup_tree(root);
+    let execs = root.join("execs");
+    std::fs::create_dir(&execs).unwrap();
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut exe: Vec<u8> = b"MZ text ".repeat(80_000);
+    exe.extend((0..655_000).map(|_| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state as u8
+    }));
+    std::fs::write(execs.join("app.exe"), &exe).unwrap();
+    let out = root.join("dist");
+    let zip = package(
+        &execs,
+        "app",
+        WIN,
+        "my-app",
+        "1.2.3",
+        &root.join("crate"),
+        root,
+        100,
+        &out,
+        "",
+    )
+    .unwrap();
+    let extracted = root.join("extracted");
+    verify(&zip, "app", WIN, Some(&extracted), "").unwrap();
+    assert!(std::fs::read(extracted.join("app.exe")).unwrap() == exe);
+}
+
 #[test]
 fn package_and_verify_roundtrip_and_traps() {
     let tmp = tempdir();
@@ -1726,7 +1763,10 @@ fn zip_entries_zipfile_refuses_are_refused() {
             patched(first + 8, &0x40u16.to_le_bytes()),
             "app.exe: strong encryption (flag bit 6)",
         ),
-        (patched(first + 6, &[64]), "zip file version 6.4"),
+        (
+            patched(first + 6, &[64]),
+            "app.exe: ZIP version needed 0x0040 is unsupported; release archives need 2.0 or lower",
+        ),
         // Data that runs into the next entry, or into the central directory.
         (
             patched(first + 20, &sizes),

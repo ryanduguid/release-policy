@@ -390,7 +390,7 @@ fn zip_cases() -> Vec<(String, Vec<u8>)> {
         ),
         (
             "extra-trailing",
-            with(&|e| e.central_extra = vec![0x55, 0x54, 0, 0, 1, 2]),
+            with(&|e| e.central_extra = vec![0x55, 0x54, 1, 0, 1, 2]),
         ),
         (
             "extra-zip64-local",
@@ -423,10 +423,116 @@ fn zip_cases() -> Vec<(String, Vec<u8>)> {
             zip_local(kind),
         ));
     }
+    let mut cases: Vec<(String, Vec<u8>)> = cases
+        .into_iter()
+        .map(|(name, raw)| (name.to_owned(), raw))
+        .collect();
+    cases.extend(round_3_zips());
+    for host in (0..=20).chain([30, 255]).filter(|&h| h != 0 && h != 3) {
+        cases.push((format!("host-{host}"), with(&|e| e.made = (host << 8) | 20)));
+    }
     cases
         .into_iter()
         .map(|(name, raw)| (format!("zip-{name}"), raw))
         .collect()
+}
+
+/// The round 3 review's made-by, version-needed and timestamp probes.
+fn round_3_zips() -> Vec<(String, Vec<u8>)> {
+    let [license, readme] = docs();
+    let app = entry("app.exe", b"good good good").deflated();
+    let with = |change: &dyn Fn(&mut Entry)| {
+        let mut changed = app.clone();
+        change(&mut changed);
+        zip(&[changed, license.clone(), readme.clone()])
+    };
+    let needs = |version: u16| {
+        let mut raw = base_zip();
+        let at = raw.windows(4).position(|w| w == b"PK\x01\x02").unwrap() + 6;
+        raw[at..at + 2].copy_from_slice(&version.to_le_bytes());
+        raw
+    };
+    let mut cases = vec![
+        // 7-Zip reads an Amiga (host 1) mode with bits 06000 = 04000 as a directory.
+        (
+            "amiga-dir".to_owned(),
+            with(&|e| {
+                e.made = (1 << 8) | 20;
+                e.attr = 0o004_644 << 16;
+            }),
+        ),
+        (
+            "ut-empty-local".to_owned(),
+            with(&|e| e.local_extra = vec![0x55, 0x54, 0, 0]),
+        ),
+        (
+            "ut-empty-central".to_owned(),
+            with(&|e| e.central_extra = vec![0x55, 0x54, 0, 0]),
+        ),
+    ];
+    for version in [10u16, 21, 45, 46, 63, 0x022d] {
+        cases.push((format!("needs-{version:04x}"), needs(version)));
+    }
+    cases
+}
+
+/// Deterministic bytes that deflate cannot shrink.
+fn noise(len: usize) -> Vec<u8> {
+    let mut state = 0x2545_f491_4f6c_dd1du64;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
+        })
+        .collect()
+}
+
+/// Member sizes either side of one 64 KiB inflate step and well past it,
+/// compressible and not: (label, data).
+fn sized_members() -> Vec<(String, Vec<u8>)> {
+    let mut members = vec![
+        ("empty".to_owned(), Vec::new()),
+        ("1".to_owned(), b"g".to_vec()),
+    ];
+    for len in [65_535, 65_536, 65_537, 1 << 20] {
+        members.push((
+            format!("{len}-text"),
+            b"good ".repeat(len / 5 + 1)[..len].to_vec(),
+        ));
+        members.push((format!("{len}-noise"), noise(len)));
+    }
+    members.push(("5mib-noise".to_owned(), noise(5 << 20)));
+    members
+}
+
+/// Each sized member as `app.exe` (deflated and stored) and as tar `app`.
+fn size_cases() -> Vec<(String, bool, Vec<u8>)> {
+    let mut cases = Vec::new();
+    for (label, data) in sized_members() {
+        let [license, readme] = docs();
+        let stored = entry("app.exe", &data);
+        cases.push((
+            format!("zip-size-{label}-deflated"),
+            true,
+            zip(&[stored.clone().deflated(), license.clone(), readme.clone()]),
+        ));
+        cases.push((
+            format!("zip-size-{label}-stored"),
+            true,
+            zip(&[stored, license, readme]),
+        ));
+        let tar = [
+            member("app", &data, 0o755, &[]),
+            member("LICENSE", b"l", 0o644, &[]),
+            member("README.md", b"r", 0o644, &[]),
+            vec![0; 1024],
+        ]
+        .concat();
+        cases.push((format!("t-size-{label}"), false, gz(&tar)));
+    }
+    cases
 }
 
 /// Each header field set to 0, to its maximum and to 1 either side of its value.
@@ -751,7 +857,7 @@ fn corpus() -> Vec<(String, bool, Vec<u8>)> {
         .chain(zip_sweep())
         .map(|(n, r)| (n, true, r));
     let tars = tar_cases().into_iter().map(|(n, r)| (n, false, r));
-    zips.chain(tars).collect()
+    zips.chain(tars).chain(size_cases()).collect()
 }
 
 /// Verify and extract one case into `dir`: `<name>=<sha256 prefix>,...` or the refusal.
@@ -806,6 +912,8 @@ fn corpus_outcomes_match_the_checked_run() {
     std::fs::write(dir.join("outcomes.txt"), &lines).unwrap();
     let expected_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(EXPECTED);
     if std::env::var_os("ARCHIVE_CORPUS_BLESS").is_some() {
+        // A blessed run compares the file with itself, so CI never blesses.
+        assert!(std::env::var_os("CI").is_none(), "CI does not bless");
         std::fs::write(&expected_path, &lines).unwrap();
     }
     let expected = std::fs::read_to_string(&expected_path)
@@ -872,4 +980,86 @@ fn round_2_tar_probes_are_refused() {
     let tmp = support::tempdir();
     let listing = run(tmp.path(), "probe", &gz(&tar_probe("lone-zero")), false).unwrap();
     assert!(listing.starts_with("app="), "{listing}");
+}
+
+/// Deflated members either side of one 64 KiB inflate step, and well past it,
+/// come back byte for byte.
+#[test]
+fn large_deflated_members_round_trip() {
+    let tmp = support::tempdir();
+    for (label, data) in sized_members() {
+        let [license, readme] = docs();
+        let raw = zip(&[entry("app.exe", &data).deflated(), license, readme]);
+        run(tmp.path(), &label, &raw, true).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let got = std::fs::read(tmp.path().join(format!("{label}.port/app.exe"))).unwrap();
+        assert!(got == data, "{label}");
+    }
+}
+
+#[test]
+fn round_3_zip_probes_are_refused() {
+    let cases: std::collections::BTreeMap<String, Vec<u8>> = round_3_zips().into_iter().collect();
+    let version = |v: &str| {
+        format!(
+            "app.exe: ZIP version needed {v} is unsupported; release archives need 2.0 or lower"
+        )
+    };
+    for (case, message) in [
+        (
+            "amiga-dir",
+            "app.exe: ZIP made-by host 1 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)"
+                .to_owned(),
+        ),
+        (
+            "ut-empty-local",
+            "app.exe: empty ZIP extended timestamp field".to_owned(),
+        ),
+        (
+            "ut-empty-central",
+            "app.exe: empty ZIP extended timestamp field".to_owned(),
+        ),
+        ("needs-0015", version("0x0015")),
+        ("needs-002d", version("0x002d")),
+        ("needs-002e", version("0x002e")),
+        ("needs-003f", version("0x003f")),
+        ("needs-022d", version("0x022d")),
+    ] {
+        assert_eq!(refusal("probe", &cases[case], true), message, "{case}");
+    }
+    let tmp = support::tempdir();
+    assert!(run(tmp.path(), "probe", &cases["needs-000a"], true).is_ok());
+}
+
+/// Formats the script reads that the port refuses: no release workflow
+/// verifies an archive that `package` did not write.
+#[test]
+fn common_tool_formats_outside_the_accepted_set_are_refused() {
+    let gnu = |magic: &[u8]| gz(&tar_with(&[(257, magic.to_vec())]));
+    assert_eq!(
+        refusal("probe", &gnu(b"ustar  \0"), false),
+        "app is not a USTAR header"
+    );
+    assert_eq!(
+        refusal("probe", &gnu(&[0; 8]), false),
+        "app is not a USTAR header"
+    );
+    let [license, readme] = docs();
+    let seven_zip = zip(&[
+        Entry {
+            attr: (0o100_644 << 16) | 0x8020,
+            ..entry("app.exe", b"good")
+        },
+        license,
+        readme,
+    ]);
+    assert_eq!(
+        refusal("probe", &seven_zip, true),
+        "app.exe is not a regular file"
+    );
+    let raw = base_zip();
+    let commit = [&raw[..raw.len() - 2], &u16s(&[40]), &[b'0'; 40]].concat();
+    assert_eq!(
+        refusal("probe", &commit, true),
+        "probe.zip: bytes follow the ZIP end of central directory record"
+    );
 }

@@ -121,6 +121,10 @@ pub(super) fn check_zip_extra(mut extra: &[u8], name: &str, archive_name: &str) 
             0x7075 => {
                 return Err(format!("{name}: Unicode path extra fields are unsupported"));
             }
+            // bsdtar refuses an extended timestamp without its flags byte.
+            0x5455 if len == 0 => {
+                return Err(format!("{name}: empty ZIP extended timestamp field"));
+            }
             0x000a | 0x5455 | 0x7875 => extra = &extra[4 + len..],
             other => {
                 return Err(format!(
@@ -132,21 +136,30 @@ pub(super) fn check_zip_extra(mut extra: &[u8], name: &str, archive_name: &str) 
     Ok(())
 }
 
-/// Refuse what zipfile refuses in a central directory entry: a version it
-/// cannot extract, flag bits 5 (patched data), 6 (strong encryption) and 0
-/// (encryption), and ZIP64 sizes.
+/// Refuse what zipfile refuses in a central directory entry, and what some
+/// extractor reads differently: a made-by host other than MS-DOS (0) or Unix
+/// (3), whose attributes 7-Zip reads by that host's rules; a version needed
+/// above 2.0 (deflate), which UnZip skips from 4.6 and which nothing accepted
+/// here needs; flag bits 5 (patched data), 6 (strong encryption) and 0
+/// (encryption); and ZIP64 sizes.
 pub(super) fn check_zip_cd_entry(
     entry: &ZipCdEntry,
     header: &[u8],
     extra: &[u8],
     archive_name: &str,
 ) -> Result<()> {
-    let version = header[6];
-    if version > 63 {
+    let host = header[5];
+    if host != 0 && host != 3 {
         return Err(format!(
-            "zip file version {}.{}",
-            version / 10,
-            version % 10
+            "{}: ZIP made-by host {host} is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)",
+            entry.name
+        ));
+    }
+    if header[6] > 20 || header[7] != 0 {
+        return Err(format!(
+            "{}: ZIP version needed {:#06x} is unsupported; release archives need 2.0 or lower",
+            entry.name,
+            u16_le(header, 6)
         ));
     }
     // 7-Zip reads an entry whose disk number is not 0 differently.
@@ -300,11 +313,13 @@ pub(super) fn decode_zip_payload(raw: Vec<u8>, entry: &ZipCdEntry) -> Result<Vec
             let size = entry.uncomp_size as usize;
             let mut inflate = Decompress::new(false);
             let mut out = Vec::new();
+            // `Finish` would promise an output buffer that holds the whole
+            // stream; miniz_oxide fails the stream on a smaller one.
             let status = loop {
                 out.reserve((size + 1 - out.len()).min(64 * 1024));
                 let used = (inflate.total_in(), inflate.total_out());
                 let status = inflate
-                    .decompress_vec(&raw[used.0 as usize..], &mut out, FlushDecompress::Finish)
+                    .decompress_vec(&raw[used.0 as usize..], &mut out, FlushDecompress::None)
                     .map_err(|e| format!("{}: deflate decode failed: {e}", entry.name))?;
                 let stalled = (inflate.total_in(), inflate.total_out()) == used;
                 if status == Status::StreamEnd || out.len() > size || stalled {

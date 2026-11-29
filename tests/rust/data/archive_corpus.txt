@@ -29,6 +29,36 @@ zip-z5-local-method	refuse NOTICE: the local header\'s flags, method, CRC or siz
 zip-z6-dos-dir	refuse NOTICE is not a regular file
 zip-z4-gap	refuse zip-z4-gap.zip: bytes after ZIP entry app.exe belong to no entry
 zip-z7-gap-last	refuse zip-z7-gap-last.zip: bytes after ZIP entry NOTICE belong to no entry
+zip-amiga-dir	refuse app.exe: ZIP made-by host 1 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-ut-empty-local	refuse app.exe: empty ZIP extended timestamp field
+zip-ut-empty-central	refuse app.exe: empty ZIP extended timestamp field
+zip-needs-000a	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-needs-0015	refuse app.exe: ZIP version needed 0x0015 is unsupported; release archives need 2.0 or lower
+zip-needs-002d	refuse app.exe: ZIP version needed 0x002d is unsupported; release archives need 2.0 or lower
+zip-needs-002e	refuse app.exe: ZIP version needed 0x002e is unsupported; release archives need 2.0 or lower
+zip-needs-003f	refuse app.exe: ZIP version needed 0x003f is unsupported; release archives need 2.0 or lower
+zip-needs-022d	refuse app.exe: ZIP version needed 0x022d is unsupported; release archives need 2.0 or lower
+zip-host-1	refuse app.exe: ZIP made-by host 1 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-2	refuse app.exe: ZIP made-by host 2 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-4	refuse app.exe: ZIP made-by host 4 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-5	refuse app.exe: ZIP made-by host 5 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-6	refuse app.exe: ZIP made-by host 6 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-7	refuse app.exe: ZIP made-by host 7 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-8	refuse app.exe: ZIP made-by host 8 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-9	refuse app.exe: ZIP made-by host 9 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-10	refuse app.exe: ZIP made-by host 10 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-11	refuse app.exe: ZIP made-by host 11 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-12	refuse app.exe: ZIP made-by host 12 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-13	refuse app.exe: ZIP made-by host 13 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-14	refuse app.exe: ZIP made-by host 14 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-15	refuse app.exe: ZIP made-by host 15 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-16	refuse app.exe: ZIP made-by host 16 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-17	refuse app.exe: ZIP made-by host 17 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-18	refuse app.exe: ZIP made-by host 18 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-19	refuse app.exe: ZIP made-by host 19 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-20	refuse app.exe: ZIP made-by host 20 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-30	refuse app.exe: ZIP made-by host 30 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
+zip-host-255	refuse app.exe: ZIP made-by host 255 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
 zip-local-first-sig-zero	refuse Bad magic number for file header in zip-local-first-sig-zero.zip
 zip-local-first-sig-max	refuse Bad magic number for file header in zip-local-first-sig-max.zip
 zip-local-first-sig-plus	refuse Bad magic number for file header in zip-local-first-sig-plus.zip
@@ -78,12 +108,12 @@ zip-central-first-sig-max	refuse zip-central-first-sig-max.zip: malformed ZIP ce
 zip-central-first-sig-plus	refuse zip-central-first-sig-plus.zip: malformed ZIP central directory entry
 zip-central-first-sig-minus	refuse zip-central-first-sig-minus.zip: malformed ZIP central directory entry
 zip-central-first-made-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
-zip-central-first-made-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-made-max	refuse app.exe: ZIP made-by host 255 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
 zip-central-first-made-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-central-first-made-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-central-first-version-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
-zip-central-first-version-max	refuse zip file version 25.5
-zip-central-first-version-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-version-max	refuse app.exe: ZIP version needed 0xffff is unsupported; release archives need 2.0 or lower
+zip-central-first-version-plus	refuse app.exe: ZIP version needed 0x0015 is unsupported; release archives need 2.0 or lower
 zip-central-first-version-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-central-first-flags-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-central-first-flags-max	refuse app.exe: compressed patched data (flag bit 5)
@@ -190,12 +220,12 @@ zip-central-last-sig-max	refuse zip-central-last-sig-max.zip: malformed ZIP cent
 zip-central-last-sig-plus	refuse zip-central-last-sig-plus.zip: malformed ZIP central directory entry
 zip-central-last-sig-minus	refuse zip-central-last-sig-minus.zip: malformed ZIP central directory entry
 zip-central-last-made-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
-zip-central-last-made-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-made-max	refuse README.md: ZIP made-by host 255 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
 zip-central-last-made-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-central-last-made-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-central-last-version-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
-zip-central-last-version-max	refuse zip file version 25.5
-zip-central-last-version-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-version-max	refuse README.md: ZIP version needed 0xffff is unsupported; release archives need 2.0 or lower
+zip-central-last-version-plus	refuse README.md: ZIP version needed 0x0015 is unsupported; release archives need 2.0 or lower
 zip-central-last-version-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-central-last-flags-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-central-last-flags-max	refuse README.md: compressed patched data (flag bit 5)
@@ -438,3 +468,36 @@ t-gzip-crc	refuse corrupt gzip stream does not have a matching checksum
 t-gzip-isize	refuse corrupt gzip stream does not have a matching checksum
 t-gzip-trailing	refuse unexpected end of file
 t-gzip-two-members	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-empty-deflated	accept app.exe=e3b0c44298fc1c14,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-empty-stored	accept app.exe=e3b0c44298fc1c14,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-empty	accept app=e3b0c44298fc1c14,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-1-deflated	accept app.exe=cd0aa9856147b6c5,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-1-stored	accept app.exe=cd0aa9856147b6c5,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-1	accept app=cd0aa9856147b6c5,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65535-text-deflated	accept app.exe=8c8ce7e8018cccfb,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65535-text-stored	accept app.exe=8c8ce7e8018cccfb,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-65535-text	accept app=8c8ce7e8018cccfb,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65535-noise-deflated	accept app.exe=641d6b6324e3a6b1,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65535-noise-stored	accept app.exe=641d6b6324e3a6b1,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-65535-noise	accept app=641d6b6324e3a6b1,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65536-text-deflated	accept app.exe=ac3355119fd77ed9,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65536-text-stored	accept app.exe=ac3355119fd77ed9,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-65536-text	accept app=ac3355119fd77ed9,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65536-noise-deflated	accept app.exe=b25b5eed69c7c997,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65536-noise-stored	accept app.exe=b25b5eed69c7c997,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-65536-noise	accept app=b25b5eed69c7c997,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65537-text-deflated	accept app.exe=700c84e440d2f6e6,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65537-text-stored	accept app.exe=700c84e440d2f6e6,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-65537-text	accept app=700c84e440d2f6e6,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65537-noise-deflated	accept app.exe=e8dd601b6e2b9735,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-65537-noise-stored	accept app.exe=e8dd601b6e2b9735,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-65537-noise	accept app=e8dd601b6e2b9735,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-1048576-text-deflated	accept app.exe=65fbbd6db8b0bd06,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-1048576-text-stored	accept app.exe=65fbbd6db8b0bd06,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-1048576-text	accept app=65fbbd6db8b0bd06,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-1048576-noise-deflated	accept app.exe=8ab293428ec74a7f,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-1048576-noise-stored	accept app.exe=8ab293428ec74a7f,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-1048576-noise	accept app=8ab293428ec74a7f,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-5mib-noise-deflated	accept app.exe=63632647668da7e4,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-size-5mib-noise-stored	accept app.exe=63632647668da7e4,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-5mib-noise	accept app=63632647668da7e4,LICENSE=acac86c0e609ca90,README.md=454349e422f05297

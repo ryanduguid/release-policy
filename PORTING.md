@@ -69,7 +69,10 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 - **Stricter archive reading**: `verify` and `receive` refuse every archive the
   script refuses. They also refuse the following, which the script reads;
   `package` writes none of them, and each lets a common extractor write
-  something other than the listed members or lets readers disagree:
+  something other than the listed members or lets readers disagree. Release
+  workflows verify only what `package` wrote (`release-binary.yml` hands
+  `build_binary.sh` output to `receive`, and every consumer calls that
+  workflow), so no release depends on the others:
   - ZIP layout: bytes after the end of central directory record (a comment or
     appended data), so the record is the file's last 22 bytes; a central
     directory that does not end at that record (the script reads prepended
@@ -86,16 +89,30 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
     header, an extra field other than timestamps (`0x5455`, `0x000a`) and Unix
     owner (`0x7875`), a Unicode path field (`0x7075`) or a ZIP64 field
     (`0x0001`), or bytes left over after the last field; MS-DOS attributes
-    other than read-only, archive and normal; a deflate stream that does not
-    end exactly at the compressed size.
+    other than read-only, archive and normal, that is any low-word attribute
+    bit other than `0x01`, `0x20` and `0x80` (7-Zip on Linux sets `0x8000`,
+    so its ZIPs are refused); a made-by host other than 0 (MS-DOS) and 3
+    (Unix), whose attributes 7-Zip reads by that host's rules (an Amiga mode
+    can make `app.exe` a directory), and every tool tried writes 0 or 3; a
+    version needed above 2.0 or with a non-zero high byte, which UnZip skips
+    from 4.6 and which deflate and stored entries never need; an extended
+    timestamp field (`0x5455`) with no flags byte, which bsdtar refuses; a
+    deflate stream that does not end exactly at the compressed size; a name
+    holding a NUL, which zipfile cuts there. `git archive` of a commit writes
+    the commit ID as a ZIP comment, so its ZIPs are refused (a tree's are
+    accepted).
   - tar: a numeric field (mode, uid, gid, size, mtime, checksum or a device
     number) other than ASCII spaces, octal digits and then spaces or NULs to
     the field's end (an all-NUL field reads as 0), so a sign, a tab or other
     white space, a leading NUL, bytes after a NUL and the base-256 form are
     refused where the script's `int` accepts some of them; a header whose
-    magic is not USTAR's `ustar\0` `00`; types `7` and `S`; a GNU long name; a
-    truncated header; a header past the first that does not parse (the script
-    stops reading there); bytes after the gzip stream.
+    magic is not USTAR's `ustar\0` `00`, which refuses GNU tar's default and
+    `--format=v7` output, Python's `GNU_FORMAT` and 7-Zip's tar (GNU tar
+    `--format=ustar` and bsdtar's default are accepted); types `7` and `S`; a
+    GNU long name; a truncated header; a header past the first that does not
+    parse (the script stops reading there); a gzip header with a reserved flag
+    bit or a wrong header CRC; bytes after the gzip stream, zero padding
+    included.
   - Both: an epoch a tar or ZIP timestamp cannot hold, refused before the
     archive file is created.
 
@@ -150,12 +167,15 @@ Run on Linux with the toolchain `rust-toolchain.toml` pins:
   `python3.14 tests/parity/archive_corpus.py <dir>`. The corpus holds the
   archives earlier reviews crafted and one case per header field of a small
   valid ZIP and tar (0, maximum, and 1 either side of its value; for tar
-  numbers also a sign, white space, NULs and base-256): `440` archives, `140`
-  accepted and `300` refused. For each accepted archive, Python 3.14.8's
+  numbers also a sign, white space, NULs and base-256), each made-by host from
+  1 to 20, 30 and 255, and an `app` member of 0 bytes, 1 byte, 65,535,
+  65,536, 65,537 and 1 MiB (text and random bytes) and 5 MiB (random bytes),
+  each as a deflated and a stored ZIP and a tar: `503` archives, `170`
+  accepted and `333` refused. For each accepted archive, Python 3.14.8's
   zipfile or tarfile, bsdtar 3.8.11 (also streaming each ZIP), UnZip 6.00,
   7-Zip 26.06 and GNU tar 1.35 exited 0 and wrote exactly the port's files
-  (`602` extractions, `0` mismatches), and the script accepted it; the script
-  also reads `139` of the refused archives. CI runs the same corpus without
+  (`730` extractions, `0` mismatches), and the script accepted it; the script
+  also reads `172` of the refused archives. CI runs the same corpus without
   those tools and compares each outcome with
   `tests/rust/data/archive_corpus.txt`, which `ARCHIVE_CORPUS_BLESS=1`
   rewrites.
