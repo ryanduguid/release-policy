@@ -121,6 +121,10 @@ The `subcontractor-accounting-v1` verifier requires a tracked regular
 under `tests/`. It also requires one validation program: the Python script
 `scripts/validate_validation.py` or, once that path is gone, the native crate
 `tools/accounting-skills` with tracked regular `Cargo.toml` and `Cargo.lock`.
+The crate must be its own workspace root: a crate inside a larger Cargo
+workspace builds from that workspace's lockfile, which the verifier does not
+check. The crate also needs `cargo` on PATH; the shared workflow installs the
+toolchain its `rust-toolchain.toml` pins before verifying.
 Whilst `scripts/validate_validation.py` exists, it is the validation program,
 so an untracked or irregular copy fails instead of falling back to the crate.
 A consumer with neither fails before any command runs. The verifier runs these

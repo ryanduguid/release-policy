@@ -123,6 +123,9 @@ class SkillVerifierTests(unittest.TestCase):
             return str(caught.exception)
 
         self._native_pack()
+        self._git("rm", "-q", "--cached", "tools/accounting-skills/Cargo.toml")
+        self.assertEqual("required path is not one tracked Git entry: tools/accounting-skills/Cargo.toml", refusal())
+        self._git("add", "tools/accounting-skills/Cargo.toml")
         self._git("rm", "-q", "--cached", "tools/accounting-skills/Cargo.lock")
         self.assertEqual("required path is not one tracked Git entry: tools/accounting-skills/Cargo.lock", refusal())
         # A Python script that exists is the validator, so an untracked one fails rather than falling back.
@@ -134,6 +137,16 @@ class SkillVerifierTests(unittest.TestCase):
             "validation program is missing: scripts/validate_validation.py or tools/accounting-skills/Cargo.toml",
             refusal(),
         )
+
+    def test_a_native_pack_without_cargo_is_refused_before_any_command(self) -> None:
+        def never(command: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[object]:
+            raise AssertionError("no command may run")
+
+        self._native_pack()
+        with mock.patch.object(verify_skills.shutil, "which", return_value=None) as which:
+            with self.assertRaisesRegex(verify_skills.VerificationError, "^native validation program needs cargo on PATH$"):
+                verify_skills.verify_skill_pack(self.root, "subcontractor-accounting-v1", "VERSION", runner=never)
+        which.assert_called_once_with("cargo")
 
     def test_each_of_four_command_failures_stops_immediately(self) -> None:
         for failing_index in range(4):

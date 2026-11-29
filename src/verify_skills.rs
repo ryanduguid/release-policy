@@ -122,18 +122,15 @@ pub fn read_canonical_version(path: &Path) -> Result<String> {
 /// The absolute path of the first `python` on PATH, as `sys.executable` names
 /// the interpreter; plain `python` when none is found.
 pub fn python_on_path() -> String {
-    let name = if cfg!(windows) {
-        "python.exe"
-    } else {
-        "python"
-    };
-    std::env::var_os("PATH")
-        .and_then(|path| {
-            std::env::split_paths(&path)
-                .map(|dir| dir.join(name))
-                .find(|candidate| candidate.is_file())
-        })
-        .map_or("python".into(), |p| p.to_string_lossy().into_owned())
+    program_on_path("python").map_or("python".into(), |p| p.to_string_lossy().into_owned())
+}
+
+/// The first `program` (with the platform's executable suffix) on PATH.
+pub fn program_on_path(program: &str) -> Option<PathBuf> {
+    let name = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join(&name))
+        .find(|candidate| candidate.is_file())
 }
 
 pub const PYTHON_VALIDATOR: &str = "scripts/validate_validation.py";
@@ -176,6 +173,9 @@ pub fn validation_step(root: &Path, python: &str) -> Result<Step> {
         &format!("{NATIVE_VALIDATOR}/Cargo.lock"),
         "native validation lockfile",
     )?;
+    if program_on_path("cargo").is_none() {
+        return Err("native validation program needs cargo on PATH".into());
+    }
     Ok((
         manifest.parent().unwrap().to_path_buf(),
         NATIVE_VALIDATION.map(str::to_owned).to_vec(),

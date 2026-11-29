@@ -97,6 +97,12 @@ fn a_pack_with_neither_validator_or_an_untracked_one_is_refused() {
         panic!("no command may run")
     };
     let repo = native_pack();
+    repo.git(&["rm", "-q", "--cached", "tools/accounting-skills/Cargo.toml"]);
+    assert_eq!(
+        verify_with(repo.root(), MODE, "VERSION", PYTHON, never).unwrap_err(),
+        "required path is not one tracked Git entry: tools/accounting-skills/Cargo.toml"
+    );
+    repo.git(&["add", "tools/accounting-skills/Cargo.toml"]);
     repo.git(&["rm", "-q", "--cached", "tools/accounting-skills/Cargo.lock"]);
     assert_eq!(
         verify_with(repo.root(), MODE, "VERSION", PYTHON, never).unwrap_err(),
@@ -114,6 +120,35 @@ fn a_pack_with_neither_validator_or_an_untracked_one_is_refused() {
         verify_with(repo.root(), MODE, "VERSION", PYTHON, never).unwrap_err(),
         "validation program is missing: scripts/validate_validation.py or \
          tools/accounting-skills/Cargo.toml"
+    );
+}
+
+#[test]
+fn cli_refuses_a_native_pack_without_cargo_before_any_command() {
+    let repo = native_pack();
+    // PATH holds only git, which verification needs to read the index. Git
+    // for Windows' cmd folder runs from its own place and holds no cargo.
+    let git = program_on_path("git").unwrap();
+    #[cfg(unix)]
+    let bin = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&git, bin.path().join("git")).unwrap();
+    #[cfg(unix)]
+    let dir = bin.path();
+    #[cfg(windows)]
+    let dir = git.parent().unwrap();
+    let cargo = format!("cargo{}", std::env::consts::EXE_SUFFIX);
+    assert!(!dir.join(cargo).exists(), "{dir:?} holds cargo");
+    let out = support::cli_env(
+        repo.root(),
+        &["verify-skills", "verify", "--mode", MODE],
+        "",
+        &[("PATH", &dir.to_string_lossy())],
+    );
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.stderr,
+        "verify_skills: native validation program needs cargo on PATH\n"
     );
 }
 

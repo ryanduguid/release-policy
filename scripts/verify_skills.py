@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -149,6 +150,8 @@ def validation_step(root: Path, *, python: str = sys.executable) -> Step:
         )
     manifest = require_tracked_regular_file(root, f"{NATIVE_VALIDATOR}/Cargo.toml", label="native validation program")
     require_tracked_regular_file(root, f"{NATIVE_VALIDATOR}/Cargo.lock", label="native validation lockfile")
+    if shutil.which("cargo") is None:
+        raise VerificationError("native validation program needs cargo on PATH")
     return manifest.parent, NATIVE_VALIDATION
 
 
