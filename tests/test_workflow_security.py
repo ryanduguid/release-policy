@@ -47,7 +47,7 @@ class WorkflowSecurityTests(unittest.TestCase):
     def test_every_dependabot_ecosystem_waits_a_week(self) -> None:
         entries = re.split(r"^  - package-ecosystem: ", read(".github/dependabot.yml"), flags=re.MULTILINE)[1:]
         self.assertEqual(
-            sorted(entry.split()[0] for entry in entries), ["cargo", "github-actions", "pip"]
+            sorted(entry.split()[0] for entry in entries), ["cargo", "github-actions", "pip", "rust-toolchain"]
         )
         for entry in entries:
             with self.subTest(ecosystem=entry.split()[0]):
