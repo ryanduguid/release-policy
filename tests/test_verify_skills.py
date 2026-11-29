@@ -93,6 +93,48 @@ class SkillVerifierTests(unittest.TestCase):
             self.assertTrue(check)
             self.assertFalse(shell)
 
+    def _native_pack(self) -> None:
+        self._git("rm", "-q", "-f", "scripts/validate_validation.py")
+        self._write("tools/accounting-skills/Cargo.toml", b"[package]\n")
+        self._write("tools/accounting-skills/Cargo.lock", b"")
+        self._git("add", "tools")
+
+    def test_native_validator_replaces_the_python_script_and_runs_from_its_crate(self) -> None:
+        self._native_pack()
+        calls: list[tuple[tuple[str, ...], Path]] = []
+
+        def runner(command: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[object]:
+            calls.append((command, kwargs["cwd"]))  # type: ignore[arg-type]
+            return subprocess.CompletedProcess(command, 0)
+
+        verify_skills.verify_skill_pack(self.root, "subcontractor-accounting-v1", "VERSION", runner=runner)
+
+        expected = [(command, self.root) for command in EXPECTED_COMMANDS]
+        expected[2] = (verify_skills.NATIVE_VALIDATION, self.root.resolve() / "tools" / "accounting-skills")
+        self.assertEqual(expected, calls)
+
+    def test_a_pack_with_neither_validator_or_an_untracked_one_is_refused(self) -> None:
+        def never(command: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[object]:
+            raise AssertionError("no command may run")
+
+        def refusal() -> str:
+            with self.assertRaises(verify_skills.VerificationError) as caught:
+                verify_skills.verify_skill_pack(self.root, "subcontractor-accounting-v1", "VERSION", runner=never)
+            return str(caught.exception)
+
+        self._native_pack()
+        self._git("rm", "-q", "--cached", "tools/accounting-skills/Cargo.lock")
+        self.assertEqual("required path is not one tracked Git entry: tools/accounting-skills/Cargo.lock", refusal())
+        # A Python script that exists is the validator, so an untracked one fails rather than falling back.
+        self._write("scripts/validate_validation.py", b"pass\n")
+        self.assertEqual("required path is not one tracked Git entry: scripts/validate_validation.py", refusal())
+        (self.root / "scripts" / "validate_validation.py").unlink()
+        self._git("rm", "-q", "-r", "-f", "tools")
+        self.assertEqual(
+            "validation program is missing: scripts/validate_validation.py or tools/accounting-skills/Cargo.toml",
+            refusal(),
+        )
+
     def test_each_of_four_command_failures_stops_immediately(self) -> None:
         for failing_index in range(4):
             calls: list[tuple[str, ...]] = []

@@ -60,6 +60,63 @@ fn valid_fixture_runs_exact_argument_arrays_in_order_without_shell() {
     assert_eq!(calls, expected_commands());
 }
 
+/// The pack with the native validator crate in place of the Python script.
+fn native_pack() -> Repo {
+    let repo = pack();
+    repo.git(&["rm", "-q", "-f", "scripts/validate_validation.py"]);
+    repo.write("tools/accounting-skills/Cargo.toml", "[package]\n");
+    repo.write("tools/accounting-skills/Cargo.lock", "");
+    repo.git(&["add", "."]);
+    repo
+}
+
+#[test]
+fn native_validator_replaces_the_python_script_and_runs_from_its_crate() {
+    let repo = native_pack();
+    let mut calls = Vec::new();
+    verify_with(repo.root(), MODE, "VERSION", PYTHON, |args, cwd| {
+        calls.push((args.to_vec(), cwd.to_path_buf()));
+        Ok(())
+    })
+    .unwrap();
+    let root = std::fs::canonicalize(repo.root()).unwrap();
+    let mut expected: Vec<_> = expected_commands()
+        .into_iter()
+        .map(|command| (command, repo.root().to_path_buf()))
+        .collect();
+    expected[2] = (
+        NATIVE_VALIDATION.map(str::to_owned).to_vec(),
+        root.join("tools").join("accounting-skills"),
+    );
+    assert_eq!(calls, expected);
+}
+
+#[test]
+fn a_pack_with_neither_validator_or_an_untracked_one_is_refused() {
+    let never = |_: &[String], _: &std::path::Path| -> release_policy::Result<()> {
+        panic!("no command may run")
+    };
+    let repo = native_pack();
+    repo.git(&["rm", "-q", "--cached", "tools/accounting-skills/Cargo.lock"]);
+    assert_eq!(
+        verify_with(repo.root(), MODE, "VERSION", PYTHON, never).unwrap_err(),
+        "required path is not one tracked Git entry: tools/accounting-skills/Cargo.lock"
+    );
+    // A Python script that exists is the validator, so an untracked one fails rather than falling back.
+    repo.write("scripts/validate_validation.py", "pass\n");
+    assert_eq!(
+        verify_with(repo.root(), MODE, "VERSION", PYTHON, never).unwrap_err(),
+        "required path is not one tracked Git entry: scripts/validate_validation.py"
+    );
+    std::fs::remove_file(repo.path("scripts/validate_validation.py")).unwrap();
+    repo.git(&["rm", "-q", "-r", "-f", "tools"]);
+    assert_eq!(
+        verify_with(repo.root(), MODE, "VERSION", PYTHON, never).unwrap_err(),
+        "validation program is missing: scripts/validate_validation.py or \
+         tools/accounting-skills/Cargo.toml"
+    );
+}
+
 #[test]
 fn each_of_four_command_failures_stops_immediately() {
     let repo = pack();

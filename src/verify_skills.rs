@@ -136,10 +136,59 @@ pub fn python_on_path() -> String {
         .map_or("python".into(), |p| p.to_string_lossy().into_owned())
 }
 
-pub fn verification_commands(python: &str) -> Vec<Vec<String>> {
-    [
-        vec![
-            python,
+pub const PYTHON_VALIDATOR: &str = "scripts/validate_validation.py";
+pub const NATIVE_VALIDATOR: &str = "tools/accounting-skills";
+/// Run from the crate so rustup honours its rust-toolchain.toml; the consumer root is two levels up.
+pub const NATIVE_VALIDATION: [&str; 10] = [
+    "cargo",
+    "run",
+    "--locked",
+    "--quiet",
+    "--bin",
+    "accounting-skills",
+    "--",
+    "validate-validation",
+    "--root",
+    "../..",
+];
+
+/// A command and the directory it runs in.
+pub type Step = (PathBuf, Vec<String>);
+
+/// The consumer's validation program: the Python script while it exists, else the native crate.
+pub fn validation_step(root: &Path, python: &str) -> Result<Step> {
+    if root.join(PYTHON_VALIDATOR).symlink_metadata().is_ok() {
+        require_tracked_regular_file(root, PYTHON_VALIDATOR, "validation program")?;
+        return Ok((
+            root.to_path_buf(),
+            vec![python.to_owned(), PYTHON_VALIDATOR.to_owned()],
+        ));
+    }
+    let manifest = format!("{NATIVE_VALIDATOR}/Cargo.toml");
+    if root.join(&manifest).symlink_metadata().is_err() {
+        return Err(format!(
+            "validation program is missing: {PYTHON_VALIDATOR} or {manifest}"
+        ));
+    }
+    let manifest = require_tracked_regular_file(root, &manifest, "native validation program")?;
+    require_tracked_regular_file(
+        root,
+        &format!("{NATIVE_VALIDATOR}/Cargo.lock"),
+        "native validation lockfile",
+    )?;
+    Ok((
+        manifest.parent().unwrap().to_path_buf(),
+        NATIVE_VALIDATION.map(str::to_owned).to_vec(),
+    ))
+}
+
+pub fn verification_steps(root: &Path, validation: Step, python: &str) -> Vec<Step> {
+    let step = |args: &[&str]| -> Step {
+        let command = std::iter::once(python).chain(args.iter().copied());
+        (root.to_path_buf(), command.map(str::to_owned).collect())
+    };
+    vec![
+        step(&[
             "-m",
             "pip",
             "install",
@@ -151,16 +200,11 @@ pub fn verification_commands(python: &str) -> Vec<Vec<String>> {
             ":all:",
             "--requirement",
             "requirements-test.txt",
-        ],
-        vec![
-            python, "-B", "-m", "unittest", "discover", "-s", "tests", "-v",
-        ],
-        vec![python, "scripts/validate_validation.py"],
-        vec![python, "tests/verify_skills_cli.py"],
+        ]),
+        step(&["-B", "-m", "unittest", "discover", "-s", "tests", "-v"]),
+        validation,
+        step(&["tests/verify_skills_cli.py"]),
     ]
-    .into_iter()
-    .map(|args| args.into_iter().map(str::to_owned).collect())
-    .collect()
 }
 
 pub fn verify_with(
@@ -172,17 +216,13 @@ pub fn verify_with(
 ) -> Result<()> {
     require_supported_mode(mode)?;
     let version = require_tracked_regular_file(root, version_file, "version file")?;
-    for (file, label) in [
-        ("requirements-test.txt", "requirements file"),
-        ("scripts/validate_validation.py", "validation program"),
-        ("tests/verify_skills_cli.py", "Skills CLI program"),
-    ] {
-        require_tracked_regular_file(root, file, label)?;
-    }
+    require_tracked_regular_file(root, "requirements-test.txt", "requirements file")?;
+    let validation = validation_step(root, python)?;
+    require_tracked_regular_file(root, "tests/verify_skills_cli.py", "Skills CLI program")?;
     require_tracked_test_files(root)?;
     read_canonical_version(&version)?;
-    for command in verification_commands(python) {
-        runner(&command, root)?;
+    for (cwd, command) in verification_steps(root, validation, python) {
+        runner(&command, &cwd)?;
     }
     Ok(())
 }

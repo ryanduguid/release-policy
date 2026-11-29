@@ -116,14 +116,21 @@ historical marker that no release may rebuild or replace, so a first skill-pack
 release must carry some other tag, `v0.1.1` or later by convention.
 
 The `subcontractor-accounting-v1` verifier requires a tracked regular
-`VERSION` file, plus tracked regular files
-`requirements-test.txt`, `scripts/validate_validation.py`,
+`VERSION` file, plus tracked regular files `requirements-test.txt`,
 `tests/verify_skills_cli.py` and at least one tracked regular `test*.py` file
-under `tests/`. It runs these fixed commands in order:
+under `tests/`. It also requires one validation program: the Python script
+`scripts/validate_validation.py` or, once that path is gone, the native crate
+`tools/accounting-skills` with tracked regular `Cargo.toml` and `Cargo.lock`.
+Whilst `scripts/validate_validation.py` exists, it is the validation program,
+so an untracked or irregular copy fails instead of falling back to the crate.
+A consumer with neither fails before any command runs. The verifier runs these
+fixed commands in order:
 
-1. `python -m pip install --isolated --disable-pip-version-check --no-input --no-deps --requirement requirements-test.txt`
+1. `python -m pip install --isolated --disable-pip-version-check --no-input --no-deps --only-binary :all: --requirement requirements-test.txt`
 2. `python -B -m unittest discover -s tests -v`
-3. `python scripts/validate_validation.py`
+3. `python scripts/validate_validation.py`, or for the crate, from
+   `tools/accounting-skills` so its `rust-toolchain.toml` applies,
+   `cargo run --locked --quiet --bin accounting-skills -- validate-validation --root ../..`
 4. `python tests/verify_skills_cli.py`
 
 The verifier runs reviewed consumer code with only `contents: read`. It

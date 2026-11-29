@@ -1,6 +1,7 @@
 # Unreleased
 
 - Relicensed Ryan Duguid's original work under Apache-2.0. Earlier releases keep their original terms.
+- The `subcontractor-accounting-v1` skill-pack verifier (`verify_skills.py` and `release-policy verify-skills`) accepts the native crate `tools/accounting-skills` as the validation program once `scripts/validate_validation.py` is gone, and runs `cargo run --locked --bin accounting-skills -- validate-validation` from it. A consumer that keeps the script runs it as before; one with neither still fails.
 
 # v0.5.0
 

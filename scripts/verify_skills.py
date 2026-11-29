@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import stat
 import subprocess
@@ -15,6 +16,14 @@ SUPPORTED_MODES = frozenset({"subcontractor-accounting-v1"})
 REGULAR_GIT_MODES = frozenset({"100644", "100755"})
 SEMVER = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 Command = tuple[str, ...]
+Step = tuple[Path, Command]
+PYTHON_VALIDATOR = "scripts/validate_validation.py"
+NATIVE_VALIDATOR = "tools/accounting-skills"
+# Run from the crate so rustup honours its rust-toolchain.toml; the consumer root is two levels up.
+NATIVE_VALIDATION: Command = (
+    "cargo", "run", "--locked", "--quiet", "--bin", "accounting-skills", "--",
+    "validate-validation", "--root", "../..",
+)
 Runner = Callable[..., subprocess.CompletedProcess[object]]
 
 
@@ -129,12 +138,26 @@ def read_canonical_version(path: Path) -> str:
     return match.group(1)
 
 
-def verification_commands(*, python: str = sys.executable) -> tuple[Command, ...]:
+def validation_step(root: Path, *, python: str = sys.executable) -> Step:
+    """The consumer's validation program: the Python script while it exists, else the native crate."""
+    if os.path.lexists(root / PYTHON_VALIDATOR):
+        require_tracked_regular_file(root, PYTHON_VALIDATOR, label="validation program")
+        return root, (python, PYTHON_VALIDATOR)
+    if not os.path.lexists(root / NATIVE_VALIDATOR / "Cargo.toml"):
+        raise VerificationError(
+            f"validation program is missing: {PYTHON_VALIDATOR} or {NATIVE_VALIDATOR}/Cargo.toml"
+        )
+    manifest = require_tracked_regular_file(root, f"{NATIVE_VALIDATOR}/Cargo.toml", label="native validation program")
+    require_tracked_regular_file(root, f"{NATIVE_VALIDATOR}/Cargo.lock", label="native validation lockfile")
+    return manifest.parent, NATIVE_VALIDATION
+
+
+def verification_steps(root: Path, validation: Step, *, python: str = sys.executable) -> tuple[Step, ...]:
     return (
-        (python, "-m", "pip", "install", "--isolated", "--disable-pip-version-check", "--no-input", "--no-deps", "--only-binary", ":all:", "--requirement", "requirements-test.txt"),
-        (python, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"),
-        (python, "scripts/validate_validation.py"),
-        (python, "tests/verify_skills_cli.py"),
+        (root, (python, "-m", "pip", "install", "--isolated", "--disable-pip-version-check", "--no-input", "--no-deps", "--only-binary", ":all:", "--requirement", "requirements-test.txt")),
+        (root, (python, "-B", "-m", "unittest", "discover", "-s", "tests", "-v")),
+        validation,
+        (root, (python, "tests/verify_skills_cli.py")),
     )
 
 
@@ -148,12 +171,12 @@ def verify_skill_pack(
     require_supported_mode(mode)
     version_path = require_tracked_regular_file(root, version_file, label="version file")
     require_tracked_regular_file(root, "requirements-test.txt", label="requirements file")
-    require_tracked_regular_file(root, "scripts/validate_validation.py", label="validation program")
+    validation = validation_step(root)
     require_tracked_regular_file(root, "tests/verify_skills_cli.py", label="Skills CLI program")
     require_tracked_test_files(root)
     read_canonical_version(version_path)
-    for command in verification_commands():
-        runner(command, cwd=root, check=True, shell=False)
+    for cwd, command in verification_steps(root, validation):
+        runner(command, cwd=cwd, check=True, shell=False)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

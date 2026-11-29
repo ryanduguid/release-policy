@@ -57,7 +57,7 @@ CANONICAL_SHA256 = {
     "docs/pypi-publishing.md": "ec02dc2cbbc13cad0bfa541739c850fd1a3e9e3d15ac5b56968420f50ac23290",
     "docs/archive-consumers.md": "1d28e68a6e4faa23b3cfe0be711cb3123dfa9f16583a9f568bdaf9f6f2a18df6",
     "docs/binary-consumers.md": "ac4ab27a8ae2df3dcbc75c1df42772598a3462929500f07b55a462f4ff6708be",
-    "docs/skill-consumers.md": "a091e6739ec5913a631157e8aa0fd9586b20b744e02d32ab864b72fedf868f8d",
+    "docs/skill-consumers.md": "b9d167694ff8796f1b3006482c76be3f5bf90993e84f964ecad4514cecfb9472",
     "docs/consumer-prerequisites.md": "a05e829eee27a0fb68bef68dde001ac2386b11c6e4c3789b33918f016c9f18a5",
     "docs/guarantees-and-evidence.md": "e1d821d2a5c6e0f0f88f5521a8393645affedae359fb384a3c6e658fdbbcb8a2",
     "docs/verify-a-release.md": "4186fdde430804bba4d6c1153c1cd736ec0f29ded5e64a5ea189205946bd37b6",
