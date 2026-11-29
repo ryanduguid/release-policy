@@ -413,16 +413,19 @@ pub fn dumps(
     render(value, 0, pretty, sorted, ascii, compact)
 }
 
-fn drain<R: std::io::Read + Send + 'static>(mut pipe: R) -> std::thread::JoinHandle<Vec<u8>> {
+fn drain<R: std::io::Read + Send + 'static>(mut pipe: R) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = pipe.read_to_end(&mut buf);
-        buf
-    })
+        let _ = sender.send(buf);
+    });
+    receiver
 }
 
 /// Wait at most `timeout` for a child spawned with piped stdout and stderr and
 /// return its status and both streams; on expiry kill it and return `expired`.
+/// A descendant that keeps a stream open past the deadline also expires it.
 pub fn output_within(
     mut child: std::process::Child,
     timeout: std::time::Duration,
@@ -442,11 +445,10 @@ pub fn output_within(
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     };
-    Ok((
-        status,
-        out.join().unwrap_or_default(),
-        err.join().unwrap_or_default(),
-    ))
+    let left = || deadline.saturating_duration_since(std::time::Instant::now());
+    let out = out.recv_timeout(left()).map_err(|_| expired.clone())?;
+    let err = err.recv_timeout(left()).map_err(|_| expired)?;
+    Ok((status, out, err))
 }
 
 pub fn read_utf8(path: &Path, label: &str) -> Result<String> {
@@ -494,6 +496,20 @@ mod tests {
         .unwrap_err();
         assert_eq!(error, "git outlived its deadline");
         assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_within_expires_when_a_descendant_holds_a_stream_open() {
+        let started = std::time::Instant::now();
+        let error = output_within(
+            piped("sh", &["-c", "sleep 5 &"]),
+            Duration::from_millis(500),
+            "late".into(),
+        )
+        .unwrap_err();
+        assert_eq!(error, "late");
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

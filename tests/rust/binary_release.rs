@@ -9,8 +9,8 @@ use flate2::{Compression, GzBuilder};
 #[cfg(unix)]
 use release_policy::binary_release::MAX_ARCHIVE_BYTES;
 use release_policy::binary_release::{
-    DOCUMENTS, MAX_DECOMPRESSED_BYTES, MAX_MEMBER_BYTES, MAX_MEMBERS, TARGETS, accept, asset_name,
-    binaries, cargo_package, confined_path, data_names, digests, find_data_files, find_documents,
+    DOCUMENTS, MAX_DECOMPRESSED_BYTES, MAX_MEMBER_BYTES, TARGETS, accept, asset_name, binaries,
+    cargo_package, confined_path, data_names, digests, find_data_files, find_documents,
     handoff_names, linkage, macho_linkage, member_names, needed_libraries, package, receive,
     resolve_path, sbom_lists, smoke_with_timeout, toolchain, verify,
 };
@@ -588,7 +588,7 @@ fn package_and_verify_roundtrip_and_traps() {
     assert!(
         verify(&bad, "app", WIN, None, "")
             .unwrap_err()
-            .contains("truncated ZIP payload")
+            .contains("Overlapped entries: 'app.exe'")
     );
 
     // Hostile STORED ZIP with comp_size != uncomp_size must refuse with size mismatch.
@@ -1228,9 +1228,6 @@ fn receive_digests_sbom_accept_and_cli() {
             .unwrap_err()
             .contains("outside the working, workspace and temporary directories")
     );
-    let _ = resolve_path(root);
-    let _ = MAX_MEMBERS;
-    let _ = smoke_with_timeout(&smoke_exe, "1.2.3", Duration::from_secs(5));
 }
 
 #[test]
@@ -1596,6 +1593,10 @@ fn zip_structures_that_lie_are_refused() {
         ),
         (
             patched(eocd + 12, &57u32.to_le_bytes()),
+            "bad.zip: malformed ZIP central directory offset",
+        ),
+        (
+            patched(eocd + 8, &[0; 4]),
             "bad.zip: trailing data in ZIP central directory",
         ),
         (
@@ -1605,6 +1606,10 @@ fn zip_structures_that_lie_are_refused() {
         (
             patched(0, b"PK\x03\x05"),
             "Bad magic number for file header in bad.zip",
+        ),
+        (
+            patched(cd + 20, &u32::MAX.to_le_bytes()),
+            "bad.zip is a ZIP64 archive; release archives are not",
         ),
     ] {
         assert_eq!(refused(&raw), message);
@@ -1625,12 +1630,112 @@ fn zip_structures_that_lie_are_refused() {
     raw[dcd + 24..dcd + 28].copy_from_slice(&11u32.to_le_bytes());
     assert_eq!(refused(&raw), "app.exe: uncompressed size mismatch");
 
-    // Extra fields other than ZIP64, whole or cut short, are skipped; the
-    // archive then fails only for its missing documents.
-    for extra in [&[0x55, 0x54, 1, 0, 7][..], &[0x55, 0x54, 9, 0][..]] {
-        let raw = built(b"x", 0, extra);
-        assert!(refused(&raw).starts_with("members are ['app.exe']"));
+    // Other whole extra fields are skipped; the archive then fails only for
+    // its missing documents. A field cut short or naming a Unicode path is
+    // refused, as zipfile refuses the one and renames the entry for the other.
+    let raw = built(b"x", 0, &[0x55, 0x54, 1, 0, 7, 0]);
+    assert!(refused(&raw).starts_with("members are ['app.exe']"));
+    let raw = built(b"x", 0, &[0x55, 0x54, 9, 0]);
+    assert_eq!(refused(&raw), "Corrupt extra field 5455 (size=9)");
+    let raw = built(b"x", 0, &[0x75, 0x70, 0, 0]);
+    assert_eq!(
+        refused(&raw),
+        "app.exe: Unicode path extra fields are unsupported"
+    );
+}
+
+/// A stored ZIP of (central directory name, local header name, data) entries.
+fn stored_zip(entries: &[(&[u8], &[u8], &[u8])]) -> Vec<u8> {
+    let (mut out, mut central) = (Vec::new(), Vec::new());
+    for &(central_name, local_name, data) in entries {
+        let mut hasher = Hasher::new();
+        hasher.update(data);
+        let sums: Vec<u8> = [hasher.finalize(), data.len() as u32, data.len() as u32]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let offset = out.len() as u32;
+        out.extend_from_slice(b"PK\x03\x04\x14\0\0\0\0\0\0\0\x21\0");
+        out.extend_from_slice(&sums);
+        out.extend_from_slice(&(local_name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(local_name);
+        out.extend_from_slice(data);
+        central.extend_from_slice(b"PK\x01\x02\x14\x03\x14\0\0\0\0\0\0\0\x21\0");
+        central.extend_from_slice(&sums);
+        central.extend_from_slice(&(central_name.len() as u16).to_le_bytes());
+        central.extend_from_slice(&[0; 8]);
+        central.extend_from_slice(&(0o100_644u32 << 16).to_le_bytes());
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(central_name);
     }
+    let count = (entries.len() as u16).to_le_bytes();
+    let mut end = b"PK\x05\x06\0\0\0\0".to_vec();
+    end.extend_from_slice(&count);
+    end.extend_from_slice(&count);
+    end.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    end.extend_from_slice(&(out.len() as u32).to_le_bytes());
+    end.extend_from_slice(&[0, 0]);
+    [out, central, end].concat()
+}
+
+#[test]
+fn zip_entries_zipfile_refuses_are_refused() {
+    let tmp = tempdir();
+    let zip = tmp.path().join("z.zip");
+    let check = |raw: &[u8]| {
+        std::fs::write(&zip, raw).unwrap();
+        verify(&zip, "app", WIN, None, "")
+    };
+    let mut entries: [(&[u8], &[u8], &[u8]); 3] = [
+        (b"app.exe", b"app.exe", b"x"),
+        (b"LICENSE", b"LICENSE", b"l"),
+        (b"README.md", b"README.md", b"r"),
+    ];
+    let good = stored_zip(&entries);
+    assert_eq!(check(&good).unwrap(), ["app.exe", "LICENSE", "README.md"]);
+    let first = good.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    let last = good.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    let eocd = good.len() - 22;
+    let patched = |at: usize, bytes: &[u8]| {
+        let mut raw = good.clone();
+        raw[at..at + bytes.len()].copy_from_slice(bytes);
+        raw
+    };
+    let sizes = [2u8, 0, 0, 0, 2, 0, 0, 0];
+    for (raw, message) in [
+        (
+            patched(first + 8, &0x20u16.to_le_bytes()),
+            "app.exe: compressed patched data (flag bit 5)",
+        ),
+        (
+            patched(first + 8, &0x40u16.to_le_bytes()),
+            "app.exe: strong encryption (flag bit 6)",
+        ),
+        (patched(first + 6, &[64]), "zip file version 6.4"),
+        // Data that runs into the next entry, or into the central directory.
+        (
+            patched(first + 20, &sizes),
+            "Overlapped entries: 'app.exe' (possible zip bomb)",
+        ),
+        (
+            patched(last + 20, &sizes),
+            "Overlapped entries: 'README.md' (possible zip bomb)",
+        ),
+        // zipfile reads the directory that ends at the end record.
+        (
+            [&good[..eocd], b"junk", &good[eocd..]].concat(),
+            "z.zip: malformed ZIP central directory offset",
+        ),
+    ] {
+        assert_eq!(check(&raw).unwrap_err(), message);
+    }
+    // A local header that names another file than the central directory.
+    entries[0].1 = b"../evil.exe";
+    assert_eq!(
+        check(&stored_zip(&entries)).unwrap_err(),
+        "File name in directory 'app.exe' and header b'../evil.exe' differ."
+    );
 }
 
 #[test]
@@ -1744,6 +1849,16 @@ fn tar_streams_that_lie_are_refused() {
     }
 
     assert_eq!(refused(&stream[..100]), "truncated tar archive");
+    let mut trailing = stream.clone();
+    trailing.extend_from_slice(&tar_block(
+        b"PaxHeaders/x",
+        b"0000644\0",
+        b"00000000000\0",
+        b'x',
+        b"",
+    ));
+    trailing.extend_from_slice(&[0; 1024]);
+    assert_eq!(refused(&trailing), "end of file header");
     // A gzip member whose deflate data is not deflate.
     std::fs::write(&tar, b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03garbage").unwrap();
     assert_eq!(
@@ -1792,6 +1907,32 @@ fn receive_and_accept_refuse_what_does_not_match() {
     .unwrap();
     let archive = std::fs::read(&tgz).unwrap();
     let name = tgz.file_name().unwrap().to_str().unwrap().to_owned();
+    std::fs::write(execs.join("app.exe"), b"exe").unwrap();
+    for (triple, epoch, message) in [
+        (LINUX, 1 << 33, "overflow in number field"),
+        (
+            WIN,
+            4_354_819_200,
+            "epoch 4354819200 is after 2107, the last year a ZIP holds",
+        ),
+    ] {
+        let late = root.join(format!("late-{triple}"));
+        let error = package(
+            &execs,
+            "app",
+            triple,
+            stem,
+            version,
+            &root.join("crate"),
+            root,
+            epoch,
+            &late,
+            "",
+        )
+        .unwrap_err();
+        assert_eq!(error, message);
+        assert_eq!(std::fs::read_dir(&late).unwrap().count(), 0);
+    }
     let digest_line = |bytes: &[u8]| format!("{}  {name}\n", sha256(bytes)).into_bytes();
     let mut count = 0;
     let mut attempt = |archive: &[u8], digest: &[u8], source: &str| {

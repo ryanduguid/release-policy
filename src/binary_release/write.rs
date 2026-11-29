@@ -11,6 +11,10 @@ pub(super) fn ustar_header(name: &str, size: usize, mode: u32, epoch: u64) -> Re
     if name_bytes.len() > 100 {
         return Err(format!("USTAR member name too long: {name}"));
     }
+    // tarfile's USTAR mtime field holds 11 octal digits.
+    if epoch >= 1 << 33 {
+        return Err("overflow in number field".into());
+    }
     let mut header = [0u8; 512];
     header[..name_bytes.len()].copy_from_slice(name_bytes);
     write_octal(&mut header[100..108], mode as u64, 7);
@@ -167,6 +171,12 @@ pub(super) fn write_zip(
     members: &[(String, Vec<u8>, u32)],
     epoch: u64,
 ) -> Result<()> {
+    // A DOS date holds years up to 2107.
+    if epoch >= 4_354_819_200 {
+        return Err(format!(
+            "epoch {epoch} is after 2107, the last year a ZIP holds"
+        ));
+    }
     let dos = dos_datetime(epoch);
     let mut out = create_exclusive(output)?;
     let mut buf = Vec::new();

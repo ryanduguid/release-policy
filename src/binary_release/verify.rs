@@ -176,6 +176,10 @@ pub(super) fn read_tar_gz_members(archive: &Path) -> Result<BTreeMap<String, (Ve
         let data = read_tar_member_data(&mut stream, &name, size)?;
         members.insert(name, (data, mode));
     }
+    // tarfile reads the header a PAX header describes, so it fails on the end.
+    if saw_pax {
+        return Err("end of file header".into());
+    }
     Ok(members)
 }
 

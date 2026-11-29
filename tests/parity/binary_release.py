@@ -18,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +80,33 @@ def assert_parity(
             assert py.stderr == rs.stderr, (
                 f"{args}: stderr mismatch\npy={py.stderr!r}\nrs={rs.stderr!r}"
             )
+
+
+def assert_same_exit(
+    binary: Path, cwd: Path, args: list[str], env: dict[str, str] | None = None
+) -> None:
+    """For a refusal the script raises outside its handler, so prints a traceback."""
+    py, rs = run_both(binary, cwd, args, env=env)
+    assert py.returncode == rs.returncode == 1, (
+        f"{args}: rc py={py.returncode} rs={rs.returncode}\npy={py.stderr}\nrs={rs.stderr}"
+    )
+    assert rs.stderr.startswith("binary_release: "), rs.stderr
+
+
+def stored_zip(entries: list[tuple[bytes, bytes, bytes]]) -> bytes:
+    """A stored ZIP of (central directory name, local header name, data) entries."""
+    out, central = b"", b""
+    for central_name, local_name, data in entries:
+        sums = struct.pack("<III", zlib.crc32(data), len(data), len(data))
+        offset = len(out)
+        out += struct.pack("<4sHHHHH", b"PK\x03\x04", 20, 0, 0, 0, 0x21) + sums
+        out += struct.pack("<HH", len(local_name), 0) + local_name + data
+        central += struct.pack("<4sHHHHHH", b"PK\x01\x02", (3 << 8) | 20, 20, 0, 0, 0, 0x21)
+        central += sums + struct.pack("<HHHHHII", len(central_name), 0, 0, 0, 0,
+                                      0o100644 << 16, offset) + central_name
+    end = struct.pack("<4sHHHHIIH", b"PK\x05\x06", 0, 0, len(entries), len(entries),
+                      len(central), len(out), 0)
+    return out + central + end
 
 
 def macho_file(cputype: int, commands: list[tuple[int, bytes]]) -> bytes:
@@ -348,6 +376,69 @@ def main() -> int:
                 binary,
                 ws,
                 ["verify", "--binary", "demo", "--target", WIN, "--archive", str(trap_zip)],
+                env=env,
+            )
+            compared += 1
+
+        # Refusals zipfile and tarfile make that the port must keep.
+        entries = [(b"demo.exe", b"demo.exe", b"x"), (b"LICENSE", b"LICENSE", b"l"),
+                   (b"README.md", b"README.md", b"r")]
+        good = stored_zip(entries)
+        first, last, end = good.find(b"PK\x01\x02"), good.rfind(b"PK\x01\x02"), len(good) - 22
+
+        def patched(at: int, data: bytes) -> bytes:
+            return good[:at] + data + good[at + len(data):]
+
+        lying = stored_zip([(b"demo.exe", b"../evil.exe", b"x"), *entries[1:]])
+        sizes = struct.pack("<II", 2, 2)
+        for label, raw, same_text in (
+            ("lying", lying, True),
+            ("overlap", patched(first + 20, sizes), True),
+            ("overlap_cd", patched(last + 20, sizes), True),
+            ("bit5", patched(first + 8, b"\x20\x00"), False),
+            ("bit6", patched(first + 8, b"\x40\x00"), False),
+            ("version", patched(first + 6, b"\x40"), False),
+            ("gap", good[:end] + b"junk" + good[end:], False),
+        ):
+            trap_zip = ws / f"{label}.zip"
+            trap_zip.write_bytes(raw)
+            args = ["verify", "--binary", "demo", "--target", WIN, "--archive", str(trap_zip)]
+            if same_text:
+                assert_parity(binary, ws, args, env=env)
+            else:
+                assert_same_exit(binary, ws, args, env=env)
+            compared += 1
+
+        b = io.BytesIO()
+        with tarfile.open(fileobj=b, mode="w", format=tarfile.USTAR_FORMAT) as tf:
+            for name, data, mode in (("demo", b"x", 0o755), ("LICENSE", b"l", 0o644),
+                                     ("README.md", b"r", 0o644)):
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(data), mode
+                tf.addfile(info, io.BytesIO(data))
+        pax = tarfile.TarInfo("PaxHeaders/x")
+        pax.type = tarfile.XHDTYPE
+        trailing_pax = ws / "trailing_pax.tar.gz"
+        trailing_pax.write_bytes(
+            gzip.compress(b.getvalue()[: 3 * 1024] + pax.tobuf(tarfile.USTAR_FORMAT) + bytes(1024))
+        )
+        assert_parity(
+            binary,
+            ws,
+            ["verify", "--binary", "demo", "--target", LINUX, "--archive", str(trailing_pax)],
+            env=env,
+        )
+        compared += 1
+
+        for triple, epoch, check in ((LINUX, "8589934592", assert_parity),
+                                     (WIN, "4354819200", assert_same_exit)):
+            check(
+                binary,
+                ws,
+                ["package", "--binary", "demo", "--target", triple, "--stem", "demo-app",
+                 "--version", "1.2.3", "--epoch", epoch, "--executables", str(execs),
+                 "--source", str(src), "--root", str(ws), "--output-dir",
+                 str(ws / f"late_{triple}")],
                 env=env,
             )
             compared += 1
