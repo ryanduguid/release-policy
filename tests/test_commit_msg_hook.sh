@@ -317,8 +317,15 @@ for markers in 'a ab' 'ab a'; do
 abCo-authored-by: Claude'
     run block "overlapping markers $markers: repeated markers" 'Fix
 ababaCo-authored-by: Claude'
-    run allow "overlapping markers $markers: human credit" 'Fix
+    # Older Git (2.43 on Ubuntu 24.04) refuses a core.commentChar longer than
+    # one character, so the hook cannot read its identity and must fail closed.
+    if GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@example.com git var GIT_AUTHOR_IDENT >/dev/null 2>&1; then
+        run allow "overlapping markers $markers: human credit" 'Fix
 abCo-authored-by: Ryan Duguid'
+    else
+        run block "overlapping markers $markers: git refuses the marker, so the hook fails closed" 'Fix
+abCo-authored-by: Ryan Duguid'
+    fi
     git config --unset core.commentString
     git config --unset core.commentChar
 done
