@@ -1,0 +1,440 @@
+zip-z1-locator	refuse zip-z1-locator.zip: bytes follow the ZIP end of central directory record
+zip-z1b-far-record	refuse zip-z1b-far-record.zip: bytes follow the ZIP end of central directory record
+zip-comment	refuse zip-comment.zip: bytes follow the ZIP end of central directory record
+zip-appended	refuse zip-appended.zip: bytes follow the ZIP end of central directory record
+zip-lead	refuse zip-lead.zip: bytes before the first ZIP entry belong to no entry
+zip-lying	refuse File name in directory \'app.exe\' and header b\'../evil.exe\' differ.
+zip-descriptor	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-descriptor-stored	refuse app.exe: ZIP flags 0x0008 are unsupported
+zip-descriptor-local-sums	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-descriptor-wrong	refuse app.exe: the data descriptor differs from the central directory
+zip-deflate-junk	refuse app.exe: the deflate stream does not end at the entry\'s compressed size
+zip-deflate-cut	refuse app.exe: the deflate stream does not end at the entry\'s compressed size
+zip-method-12	refuse app.exe: unsupported ZIP compression method 12
+zip-extra-ut	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-extra-ux	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-extra-ntfs	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-extra-asi	refuse app.exe: ZIP extra field 756e is unsupported
+zip-extra-trailing	refuse app.exe: trailing bytes in a ZIP extra field
+zip-extra-zip64-local	refuse zip-extra-zip64-local.zip is a ZIP64 archive; release archives are not
+zip-attr-readonly	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-attr-hidden	refuse app.exe is not a regular file
+zip-attr-symlink	refuse app.exe is not a regular file
+zip-entry-comment	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-utf8-flag	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-flag-bit-4	refuse app.exe: ZIP flags 0x0010 are unsupported
+zip-z2-unicode-path	refuse NOTICE: Unicode path extra fields are unsupported
+zip-z3-local-size	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-z5-local-method	refuse NOTICE: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-z6-dos-dir	refuse NOTICE is not a regular file
+zip-z4-gap	refuse zip-z4-gap.zip: bytes after ZIP entry app.exe belong to no entry
+zip-z7-gap-last	refuse zip-z7-gap-last.zip: bytes after ZIP entry NOTICE belong to no entry
+zip-local-first-sig-zero	refuse Bad magic number for file header in zip-local-first-sig-zero.zip
+zip-local-first-sig-max	refuse Bad magic number for file header in zip-local-first-sig-max.zip
+zip-local-first-sig-plus	refuse Bad magic number for file header in zip-local-first-sig-plus.zip
+zip-local-first-sig-minus	refuse Bad magic number for file header in zip-local-first-sig-minus.zip
+zip-local-first-version-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-version-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-version-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-version-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-flags-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-flags-max	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-flags-plus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-flags-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-method-zero	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-method-max	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-method-plus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-method-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-time-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-time-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-time-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-time-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-date-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-date-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-date-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-date-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-crc-zero	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-crc-max	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-crc-plus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-crc-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-csize-zero	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-csize-max	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-csize-plus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-csize-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-usize-zero	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-usize-max	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-usize-plus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-usize-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-first-namelen-zero	refuse File name in directory \'app.exe\' and header b\'\' differ.
+zip-local-first-namelen-max	refuse zip-local-first-namelen-max.zip: truncated ZIP local header for app.exe
+zip-local-first-namelen-plus	refuse File name in directory \'app.exe\' and header b\'app.exeK\' differ.
+zip-local-first-namelen-minus	refuse File name in directory \'app.exe\' and header b\'app.ex\' differ.
+zip-local-first-extralen-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-first-extralen-max	refuse Overlapped entries: \'app.exe\' (possible zip bomb)
+zip-local-first-extralen-plus	refuse Overlapped entries: \'app.exe\' (possible zip bomb)
+zip-local-first-extralen-minus	refuse Overlapped entries: \'app.exe\' (possible zip bomb)
+zip-central-first-sig-zero	refuse zip-central-first-sig-zero.zip: malformed ZIP central directory entry
+zip-central-first-sig-max	refuse zip-central-first-sig-max.zip: malformed ZIP central directory entry
+zip-central-first-sig-plus	refuse zip-central-first-sig-plus.zip: malformed ZIP central directory entry
+zip-central-first-sig-minus	refuse zip-central-first-sig-minus.zip: malformed ZIP central directory entry
+zip-central-first-made-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-made-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-made-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-made-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-version-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-version-max	refuse zip file version 25.5
+zip-central-first-version-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-version-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-flags-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-flags-max	refuse app.exe: compressed patched data (flag bit 5)
+zip-central-first-flags-plus	refuse app.exe: encrypted ZIP entries are unsupported
+zip-central-first-flags-minus	refuse app.exe: compressed patched data (flag bit 5)
+zip-central-first-method-zero	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-method-max	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-method-plus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-method-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-time-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-time-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-time-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-time-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-date-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-date-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-date-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-date-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-crc-zero	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-crc-max	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-crc-plus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-crc-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-csize-zero	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-csize-max	refuse zip-central-first-csize-max.zip is a ZIP64 archive; release archives are not
+zip-central-first-csize-plus	refuse Overlapped entries: \'app.exe\' (possible zip bomb)
+zip-central-first-csize-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-usize-zero	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-usize-max	refuse zip-central-first-usize-max.zip is a ZIP64 archive; release archives are not
+zip-central-first-usize-plus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-usize-minus	refuse app.exe: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-first-namelen-zero	refuse zip-central-first-namelen-zero.zip: malformed ZIP central directory entry
+zip-central-first-namelen-max	refuse zip-central-first-namelen-max.zip: truncated ZIP central directory entry
+zip-central-first-namelen-plus	refuse zip-central-first-namelen-plus.zip: malformed ZIP central directory entry
+zip-central-first-namelen-minus	refuse zip-central-first-namelen-minus.zip: malformed ZIP central directory entry
+zip-central-first-extralen-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-extralen-max	refuse zip-central-first-extralen-max.zip: truncated ZIP central directory entry
+zip-central-first-extralen-plus	refuse app.exe: trailing bytes in a ZIP extra field
+zip-central-first-extralen-minus	refuse zip-central-first-extralen-minus.zip: truncated ZIP central directory entry
+zip-central-first-commentlen-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-commentlen-max	refuse zip-central-first-commentlen-max.zip: truncated ZIP central directory entry
+zip-central-first-commentlen-plus	refuse zip-central-first-commentlen-plus.zip: malformed ZIP central directory entry
+zip-central-first-commentlen-minus	refuse zip-central-first-commentlen-minus.zip: truncated ZIP central directory entry
+zip-central-first-disk-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-disk-max	refuse app.exe: multi-disk ZIP entries are unsupported
+zip-central-first-disk-plus	refuse app.exe: multi-disk ZIP entries are unsupported
+zip-central-first-disk-minus	refuse app.exe: multi-disk ZIP entries are unsupported
+zip-central-first-intattr-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-intattr-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-intattr-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-intattr-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-extattr-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-extattr-max	refuse app.exe is not a regular file
+zip-central-first-extattr-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-extattr-minus	refuse app.exe is not a regular file
+zip-central-first-offset-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-first-offset-max	refuse zip-central-first-offset-max.zip is a ZIP64 archive; release archives are not
+zip-central-first-offset-plus	refuse Bad magic number for file header in zip-central-first-offset-plus.zip
+zip-central-first-offset-minus	refuse zip-central-first-offset-minus.zip is a ZIP64 archive; release archives are not
+zip-local-last-sig-zero	refuse Bad magic number for file header in zip-local-last-sig-zero.zip
+zip-local-last-sig-max	refuse Bad magic number for file header in zip-local-last-sig-max.zip
+zip-local-last-sig-plus	refuse Bad magic number for file header in zip-local-last-sig-plus.zip
+zip-local-last-sig-minus	refuse Bad magic number for file header in zip-local-last-sig-minus.zip
+zip-local-last-version-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-version-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-version-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-version-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-flags-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-flags-max	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-flags-plus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-flags-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-method-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-method-max	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-method-plus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-method-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-time-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-time-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-time-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-time-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-date-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-date-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-date-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-date-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-crc-zero	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-crc-max	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-crc-plus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-crc-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-csize-zero	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-csize-max	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-csize-plus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-csize-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-usize-zero	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-usize-max	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-usize-plus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-usize-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-local-last-namelen-zero	refuse File name in directory \'README.md\' and header b\'\' differ.
+zip-local-last-namelen-max	refuse zip-local-last-namelen-max.zip: truncated ZIP local header for README.md
+zip-local-last-namelen-plus	refuse File name in directory \'README.md\' and header b\'README.mdr\' differ.
+zip-local-last-namelen-minus	refuse File name in directory \'README.md\' and header b\'README.m\' differ.
+zip-local-last-extralen-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-local-last-extralen-max	refuse Overlapped entries: \'README.md\' (possible zip bomb)
+zip-local-last-extralen-plus	refuse Overlapped entries: \'README.md\' (possible zip bomb)
+zip-local-last-extralen-minus	refuse Overlapped entries: \'README.md\' (possible zip bomb)
+zip-central-last-sig-zero	refuse zip-central-last-sig-zero.zip: malformed ZIP central directory entry
+zip-central-last-sig-max	refuse zip-central-last-sig-max.zip: malformed ZIP central directory entry
+zip-central-last-sig-plus	refuse zip-central-last-sig-plus.zip: malformed ZIP central directory entry
+zip-central-last-sig-minus	refuse zip-central-last-sig-minus.zip: malformed ZIP central directory entry
+zip-central-last-made-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-made-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-made-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-made-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-version-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-version-max	refuse zip file version 25.5
+zip-central-last-version-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-version-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-flags-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-flags-max	refuse README.md: compressed patched data (flag bit 5)
+zip-central-last-flags-plus	refuse README.md: encrypted ZIP entries are unsupported
+zip-central-last-flags-minus	refuse README.md: compressed patched data (flag bit 5)
+zip-central-last-method-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-method-max	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-method-plus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-method-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-time-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-time-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-time-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-time-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-date-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-date-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-date-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-date-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-crc-zero	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-crc-max	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-crc-plus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-crc-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-csize-zero	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-csize-max	refuse zip-central-last-csize-max.zip is a ZIP64 archive; release archives are not
+zip-central-last-csize-plus	refuse Overlapped entries: \'README.md\' (possible zip bomb)
+zip-central-last-csize-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-usize-zero	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-usize-max	refuse zip-central-last-usize-max.zip is a ZIP64 archive; release archives are not
+zip-central-last-usize-plus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-usize-minus	refuse README.md: the local header\'s flags, method, CRC or sizes differ from the central directory\'s
+zip-central-last-namelen-zero	refuse zip-central-last-namelen-zero.zip: trailing data in ZIP central directory
+zip-central-last-namelen-max	refuse zip-central-last-namelen-max.zip: truncated ZIP central directory entry
+zip-central-last-namelen-plus	refuse zip-central-last-namelen-plus.zip: truncated ZIP central directory entry
+zip-central-last-namelen-minus	refuse zip-central-last-namelen-minus.zip: trailing data in ZIP central directory
+zip-central-last-extralen-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-extralen-max	refuse zip-central-last-extralen-max.zip: truncated ZIP central directory entry
+zip-central-last-extralen-plus	refuse zip-central-last-extralen-plus.zip: truncated ZIP central directory entry
+zip-central-last-extralen-minus	refuse zip-central-last-extralen-minus.zip: truncated ZIP central directory entry
+zip-central-last-commentlen-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-commentlen-max	refuse zip-central-last-commentlen-max.zip: truncated ZIP central directory entry
+zip-central-last-commentlen-plus	refuse zip-central-last-commentlen-plus.zip: truncated ZIP central directory entry
+zip-central-last-commentlen-minus	refuse zip-central-last-commentlen-minus.zip: truncated ZIP central directory entry
+zip-central-last-disk-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-disk-max	refuse README.md: multi-disk ZIP entries are unsupported
+zip-central-last-disk-plus	refuse README.md: multi-disk ZIP entries are unsupported
+zip-central-last-disk-minus	refuse README.md: multi-disk ZIP entries are unsupported
+zip-central-last-intattr-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-intattr-max	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-intattr-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-intattr-minus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-extattr-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-extattr-max	refuse README.md is not a regular file
+zip-central-last-extattr-plus	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-central-last-extattr-minus	refuse README.md is not a regular file
+zip-central-last-offset-zero	refuse zip-central-last-offset-zero.zip: bytes after ZIP entry LICENSE belong to no entry
+zip-central-last-offset-max	refuse zip-central-last-offset-max.zip is a ZIP64 archive; release archives are not
+zip-central-last-offset-plus	refuse zip-central-last-offset-plus.zip: bytes after ZIP entry LICENSE belong to no entry
+zip-central-last-offset-minus	refuse Overlapped entries: \'LICENSE\' (possible zip bomb)
+zip-end-sig-zero	refuse zip-end-sig-zero.zip has no ZIP end of central directory record
+zip-end-sig-max	refuse zip-end-sig-max.zip has no ZIP end of central directory record
+zip-end-sig-plus	refuse zip-end-sig-plus.zip has no ZIP end of central directory record
+zip-end-sig-minus	refuse zip-end-sig-minus.zip has no ZIP end of central directory record
+zip-end-disk-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-end-disk-max	refuse zip-end-disk-max.zip: malformed ZIP end of central directory
+zip-end-disk-plus	refuse zip-end-disk-plus.zip: malformed ZIP end of central directory
+zip-end-disk-minus	refuse zip-end-disk-minus.zip: malformed ZIP end of central directory
+zip-end-cddisk-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-end-cddisk-max	refuse zip-end-cddisk-max.zip: malformed ZIP end of central directory
+zip-end-cddisk-plus	refuse zip-end-cddisk-plus.zip: malformed ZIP end of central directory
+zip-end-cddisk-minus	refuse zip-end-cddisk-minus.zip: malformed ZIP end of central directory
+zip-end-ondisk-zero	refuse zip-end-ondisk-zero.zip lists 3 members in a 161-byte directory
+zip-end-ondisk-max	refuse zip-end-ondisk-max.zip lists 3 members in a 161-byte directory
+zip-end-ondisk-plus	refuse zip-end-ondisk-plus.zip lists 3 members in a 161-byte directory
+zip-end-ondisk-minus	refuse zip-end-ondisk-minus.zip lists 3 members in a 161-byte directory
+zip-end-total-zero	refuse zip-end-total-zero.zip lists 0 members in a 161-byte directory
+zip-end-total-max	refuse zip-end-total-max.zip lists 65535 members in a 161-byte directory
+zip-end-total-plus	refuse zip-end-total-plus.zip lists 4 members in a 161-byte directory
+zip-end-total-minus	refuse zip-end-total-minus.zip lists 2 members in a 161-byte directory
+zip-end-cdsize-zero	refuse zip-end-cdsize-zero.zip: malformed ZIP central directory offset
+zip-end-cdsize-max	refuse zip-end-cdsize-max.zip lists 3 members in a 4294967295-byte directory
+zip-end-cdsize-plus	refuse zip-end-cdsize-plus.zip: malformed ZIP central directory offset
+zip-end-cdsize-minus	refuse zip-end-cdsize-minus.zip: malformed ZIP central directory offset
+zip-end-cdoffset-zero	refuse zip-end-cdoffset-zero.zip: malformed ZIP central directory offset
+zip-end-cdoffset-max	refuse zip-end-cdoffset-max.zip: malformed ZIP central directory offset
+zip-end-cdoffset-plus	refuse zip-end-cdoffset-plus.zip: malformed ZIP central directory offset
+zip-end-cdoffset-minus	refuse zip-end-cdoffset-minus.zip: malformed ZIP central directory offset
+zip-end-commentlen-zero	accept app.exe=ad665ec4623e7d00,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+zip-end-commentlen-max	refuse zip-end-commentlen-max.zip: malformed ZIP end of central directory
+zip-end-commentlen-plus	refuse zip-end-commentlen-plus.zip: malformed ZIP end of central directory
+zip-end-commentlen-minus	refuse zip-end-commentlen-minus.zip: malformed ZIP end of central directory
+t-lone-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-plus-zero	refuse invalid tar octal header: \"+0\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0\"
+t-plus-octal	refuse invalid tar octal header: \"+0000002000\\0\"
+t-nbsp-size	refuse invalid tar octal header: \"\\u{a0}00002000\\0\\0\"
+t-nbsp-mode	refuse invalid tar octal header: \"\\u{a0}0755\\0\\0\"
+t-bad-uid	refuse invalid tar octal header: \"zzzzzzz\\0\"
+t-mode-zero	refuse app is not executable
+t-mode-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mode-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mode-nul	refuse app is not executable
+t-mode-spaces	refuse invalid tar octal header: \"        \"
+t-mode-sign	refuse invalid tar octal header: \"+000755\\0\"
+t-mode-nbsp	refuse invalid tar octal header: \"\\u{a0}00755\\0\"
+t-mode-leadnul	refuse invalid tar octal header: \"\\0000755\\0\"
+t-mode-tab	refuse invalid tar octal header: \"\\t000755\\0\"
+t-mode-spaced	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mode-junk	refuse invalid tar octal header: \"755\\0x\\0\\0\\0\"
+t-mode-base256	refuse invalid tar octal header: \"�\\0\\0\\0\\0\\0\\u{1}�\"
+t-mode-minus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uid-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uid-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uid-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uid-nul	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uid-spaces	refuse invalid tar octal header: \"        \"
+t-uid-sign	refuse invalid tar octal header: \"+000000\\0\"
+t-uid-nbsp	refuse invalid tar octal header: \"\\u{a0}00000\\0\"
+t-uid-leadnul	refuse invalid tar octal header: \"\\0000000\\0\"
+t-uid-tab	refuse invalid tar octal header: \"\\t000000\\0\"
+t-uid-spaced	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uid-junk	refuse invalid tar octal header: \"0\\0x\\0\\0\\0\\0\\0\"
+t-uid-base256	refuse invalid tar octal header: \"�\\0\\0\\0\\0\\0\\0\\0\"
+t-gid-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gid-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gid-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gid-nul	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gid-spaces	refuse invalid tar octal header: \"        \"
+t-gid-sign	refuse invalid tar octal header: \"+000000\\0\"
+t-gid-nbsp	refuse invalid tar octal header: \"\\u{a0}00000\\0\"
+t-gid-leadnul	refuse invalid tar octal header: \"\\0000000\\0\"
+t-gid-tab	refuse invalid tar octal header: \"\\t000000\\0\"
+t-gid-spaced	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gid-junk	refuse invalid tar octal header: \"0\\0x\\0\\0\\0\\0\\0\"
+t-gid-base256	refuse invalid tar octal header: \"�\\0\\0\\0\\0\\0\\0\\0\"
+t-size-zero	refuse invalid tar header checksum
+t-size-max	refuse app exceeds the archive\'s member count or size limit
+t-size-plus	accept app=1f29b48158bdbc23,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-nul	refuse invalid tar header checksum
+t-size-spaces	refuse invalid tar octal header: \"            \"
+t-size-sign	refuse invalid tar octal header: \"+0000000004\\0\"
+t-size-nbsp	refuse invalid tar octal header: \"\\u{a0}000000004\\0\"
+t-size-leadnul	refuse invalid tar octal header: \"\\00000000004\\0\"
+t-size-tab	refuse invalid tar octal header: \"\\t0000000004\\0\"
+t-size-spaced	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-size-junk	refuse invalid tar octal header: \"4\\0x\\0\\0\\0\\0\\0\\0\\0\\0\\0\"
+t-size-base256	refuse invalid tar octal header: \"�\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0\\u{4}\"
+t-size-minus	accept app=eeea394806ada305,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mtime-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mtime-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mtime-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mtime-nul	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mtime-spaces	refuse invalid tar octal header: \"            \"
+t-mtime-sign	refuse invalid tar octal header: \"+0000000000\\0\"
+t-mtime-nbsp	refuse invalid tar octal header: \"\\u{a0}000000000\\0\"
+t-mtime-leadnul	refuse invalid tar octal header: \"\\00000000000\\0\"
+t-mtime-tab	refuse invalid tar octal header: \"\\t0000000000\\0\"
+t-mtime-spaced	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-mtime-junk	refuse invalid tar octal header: \"0\\0x\\0\\0\\0\\0\\0\\0\\0\\0\\0\"
+t-mtime-base256	refuse invalid tar octal header: \"�\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0\"
+t-chksum-zero	refuse invalid tar header checksum
+t-chksum-max	refuse invalid tar header checksum
+t-chksum-plus	refuse invalid tar header checksum
+t-chksum-nul	refuse invalid tar header checksum
+t-chksum-spaces	refuse invalid tar octal header: \"        \"
+t-chksum-sign	refuse invalid tar octal header: \"+007705\\0\"
+t-chksum-nbsp	refuse invalid tar octal header: \"\\u{a0}07705\\0\"
+t-chksum-leadnul	refuse invalid tar octal header: \"\\0007705\\0\"
+t-chksum-tab	refuse invalid tar octal header: \"\\t007705\\0\"
+t-chksum-spaced	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-chksum-junk	refuse invalid tar octal header: \"7705\\0x\\0\\0\"
+t-chksum-base256	refuse invalid tar octal header: \"�\\0\\0\\0\\0\\0\\u{f}�\"
+t-chksum-minus	refuse invalid tar header checksum
+t-devmajor-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devmajor-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devmajor-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devmajor-nul	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devmajor-spaces	refuse invalid tar octal header: \"        \"
+t-devmajor-sign	refuse invalid tar octal header: \"+000000\\0\"
+t-devmajor-nbsp	refuse invalid tar octal header: \"\\u{a0}00000\\0\"
+t-devmajor-leadnul	refuse invalid tar octal header: \"\\0000000\\0\"
+t-devmajor-tab	refuse invalid tar octal header: \"\\t000000\\0\"
+t-devmajor-spaced	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devmajor-junk	refuse invalid tar octal header: \"0\\0x\\0\\0\\0\\0\\0\"
+t-devmajor-base256	refuse invalid tar octal header: \"�\\0\\0\\0\\0\\0\\0\\0\"
+t-devminor-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devminor-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devminor-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devminor-nul	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devminor-spaces	refuse invalid tar octal header: \"        \"
+t-devminor-sign	refuse invalid tar octal header: \"+000000\\0\"
+t-devminor-nbsp	refuse invalid tar octal header: \"\\u{a0}00000\\0\"
+t-devminor-leadnul	refuse invalid tar octal header: \"\\0000000\\0\"
+t-devminor-tab	refuse invalid tar octal header: \"\\t000000\\0\"
+t-devminor-spaced	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-devminor-junk	refuse invalid tar octal header: \"0\\0x\\0\\0\\0\\0\\0\"
+t-devminor-base256	refuse invalid tar octal header: \"�\\0\\0\\0\\0\\0\\0\\0\"
+t-name-zero	refuse unsafe member name \'\'
+t-name-max	refuse \'utf-8\' codec can\'t decode byte 0xff in position 0: invalid start byte
+t-name-plus	refuse the executable app is missing
+t-name-minus	refuse the executable app is missing
+t-linkname-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-linkname-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-linkname-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-linkname-minus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-magic-zero	refuse app is not a USTAR header
+t-magic-max	refuse app is not a USTAR header
+t-magic-plus	refuse app is not a USTAR header
+t-magic-minus	refuse app is not a USTAR header
+t-version-zero	refuse app is not a USTAR header
+t-version-max	refuse app is not a USTAR header
+t-version-plus	refuse app is not a USTAR header
+t-version-minus	refuse app is not a USTAR header
+t-uname-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uname-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uname-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-uname-minus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gname-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gname-max	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gname-plus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-gname-minus	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-prefix-zero	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-prefix-max	refuse \'utf-8\' codec can\'t decode byte 0xff in position 0: invalid start byte
+t-prefix-plus	refuse unsafe member name \'\\x01/app\'
+t-prefix-minus	refuse \'utf-8\' codec can\'t decode byte 0xff in position 0: invalid start byte
+t-typeflag-00	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
+t-typeflag-ff	refuse app is not a regular file
+t-typeflag-31	refuse app is not a regular file
+t-typeflag-2f	refuse app is not a regular file
+t-typeflag-32	refuse app is not a regular file
+t-typeflag-33	refuse app is not a regular file
+t-typeflag-34	refuse app is not a regular file
+t-typeflag-35	refuse app is not a regular file
+t-typeflag-36	refuse app is not a regular file
+t-typeflag-37	refuse app is not a regular file
+t-typeflag-78	refuse LICENSE uses PAX headers; release archives are USTAR
+t-typeflag-67	refuse LICENSE uses PAX headers; release archives are USTAR
+t-typeflag-4c	refuse app is not a regular file
+t-typeflag-4b	refuse app is not a regular file
+t-typeflag-53	refuse app is not a regular file
+t-typeflag-56	refuse app is not a regular file
+t-gzip-crc	refuse corrupt gzip stream does not have a matching checksum
+t-gzip-isize	refuse corrupt gzip stream does not have a matching checksum
+t-gzip-trailing	refuse unexpected end of file
+t-gzip-two-members	accept app=770e607624d68926,LICENSE=acac86c0e609ca90,README.md=454349e422f05297

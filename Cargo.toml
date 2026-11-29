@@ -108,6 +108,10 @@ name = "binary_release"
 path = "tests/rust/binary_release.rs"
 
 [[test]]
+name = "archive_corpus"
+path = "tests/rust/archive_corpus.rs"
+
+[[test]]
 name = "verify_pypi"
 path = "tests/rust/verify_pypi.rs"
 

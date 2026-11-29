@@ -28,6 +28,7 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 | --- | --- | --- |
 | `tests/test_repin_issue.py` | `tests/rust/repin_issue.rs` | `tests/parity/repin_issue.py` (`24` inputs compared, `0` unexplained differences) |
 | `tests/test_binary_release.py` | `tests/rust/binary_release.rs` | `tests/parity/binary_release.py` (`47` inputs compared, `0` unexplained differences) |
+| (none) | `tests/rust/archive_corpus.rs` | `tests/parity/archive_corpus.py` (`440` crafted archives; every one the port accepts extracted alike by `7` readers, `0` mismatches) |
 | `tests/test_verify_pypi.py` | `tests/rust/verify_pypi.rs` | `tests/parity/verify_pypi.py` (`24` inputs compared, `0` unexplained differences) |
 
 ## Dependency and `deny.toml` changes
@@ -66,12 +67,40 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
   `-m pypi_attestations verify pypi ...` with a `600` s timeout instead of
   reimplementing Sigstore verification in Rust.
 - **Stricter archive reading**: `verify` and `receive` refuse every archive the
-  script refuses, and a few it reads: a ZIP whose central directory does not
-  end at its end record (the script reads prepended data), a ZIP entry with a
-  Unicode path extra field, a local header name that differs in bytes from the
-  central directory's, a GNU long name or a tar header past the first that
-  does not parse (the script stops reading there), and an epoch a tar or ZIP
-  timestamp cannot hold, which is refused before the archive file is created.
+  script refuses. They also refuse the following, which the script reads;
+  `package` writes none of them, and each lets a common extractor write
+  something other than the listed members or lets readers disagree:
+  - ZIP layout: bytes after the end of central directory record (a comment or
+    appended data), so the record is the file's last 22 bytes; a central
+    directory that does not end at that record (the script reads prepended
+    data); bytes before the first entry or between entries, so the entries,
+    the central directory and the end record account for every byte of the
+    file; an entry count that disagrees with the directory; a disk number in
+    the end record or in an entry.
+  - ZIP entries: a local header whose name differs in bytes from the central
+    directory's, or whose flags, method, CRC or sizes differ from it; with a
+    data descriptor (flag bit 3), local CRC and sizes other than zero, a
+    descriptor without its `PK\x07\x08` signature or with values other than
+    the central directory's, or a stored entry, whose end a streaming
+    extractor cannot find; flag bits other than 1, 2, 3 and 11; in either
+    header, an extra field other than timestamps (`0x5455`, `0x000a`) and Unix
+    owner (`0x7875`), a Unicode path field (`0x7075`) or a ZIP64 field
+    (`0x0001`), or bytes left over after the last field; MS-DOS attributes
+    other than read-only, archive and normal; a deflate stream that does not
+    end exactly at the compressed size.
+  - tar: a numeric field (mode, uid, gid, size, mtime, checksum or a device
+    number) other than ASCII spaces, octal digits and then spaces or NULs to
+    the field's end (an all-NUL field reads as 0), so a sign, a tab or other
+    white space, a leading NUL, bytes after a NUL and the base-256 form are
+    refused where the script's `int` accepts some of them; a header whose
+    magic is not USTAR's `ustar\0` `00`; types `7` and `S`; a GNU long name; a
+    truncated header; a header past the first that does not parse (the script
+    stops reading there); bytes after the gzip stream.
+  - Both: an epoch a tar or ZIP timestamp cannot hold, refused before the
+    archive file is created.
+
+  The port accepts no archive the script refuses: in the archive corpus below
+  the script accepts every archive the port accepts.
 
 ## Quirks preserved
 
@@ -117,6 +146,19 @@ Run on Linux with the toolchain `rust-toolchain.toml` pins:
 - `python3.14 tests/parity/repin_issue.py --binary <release-policy>` (`24` inputs compared, `0` unexplained differences)
 - `python3.14 tests/parity/binary_release.py --binary <release-policy>` (`47` inputs compared, `0` unexplained differences)
 - `python3.14 tests/parity/verify_pypi.py --binary <release-policy>` (`24` inputs compared, `0` unexplained differences)
+- `ARCHIVE_CORPUS_DIR=<dir> cargo test --locked --test archive_corpus`, then
+  `python3.14 tests/parity/archive_corpus.py <dir>`. The corpus holds the
+  archives earlier reviews crafted and one case per header field of a small
+  valid ZIP and tar (0, maximum, and 1 either side of its value; for tar
+  numbers also a sign, white space, NULs and base-256): `440` archives, `140`
+  accepted and `300` refused. For each accepted archive, Python 3.14.8's
+  zipfile or tarfile, bsdtar 3.8.11 (also streaming each ZIP), UnZip 6.00,
+  7-Zip 26.06 and GNU tar 1.35 exited 0 and wrote exactly the port's files
+  (`602` extractions, `0` mismatches), and the script accepted it; the script
+  also reads `139` of the refused archives. CI runs the same corpus without
+  those tools and compares each outcome with
+  `tests/rust/data/archive_corpus.txt`, which `ARCHIVE_CORPUS_BLESS=1`
+  rewrites.
 - `bash tests/test_repository_baseline.sh`, `bash tests/test_gates.sh`,
   `bash tests/test_determinism.sh`, `python3.14 -m unittest discover -s tests -p "test_*.py" -v`
   and `ruff check .`

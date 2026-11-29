@@ -42,19 +42,29 @@ pub(super) fn read_tar_exact(reader: &mut dyn Read, buf: &mut [u8]) -> Result<bo
     Ok(true)
 }
 
+/// Read a numeric header field the way GNU tar, bsdtar and tarfile all agree
+/// on: ASCII spaces, octal digits, then spaces or NULs to the field's end. An
+/// all-NUL field is 0. A sign, other white space, a leading NUL and base-256
+/// are refused, as the readers disagree on them.
 pub(super) fn parse_tar_octal(field: &[u8]) -> Result<u64> {
-    let trimmed = field
-        .iter()
-        .copied()
-        .take_while(|&b| b != 0)
-        .collect::<Vec<_>>();
-    let text = std::str::from_utf8(&trimmed)
-        .map_err(|_| "invalid tar octal header".to_owned())?
-        .trim();
-    if text.is_empty() {
+    if field.iter().all(|&b| b == 0) {
         return Ok(0);
     }
-    u64::from_str_radix(text, 8).map_err(|_| format!("invalid tar octal header: {text:?}"))
+    let start = field.iter().take_while(|&&b| b == b' ').count();
+    let digits = field[start..]
+        .iter()
+        .take_while(|b| (b'0'..=b'7').contains(b))
+        .count();
+    if digits == 0 || field[start + digits..].iter().any(|&b| b != b' ' && b != 0) {
+        return Err(format!(
+            "invalid tar octal header: {:?}",
+            String::from_utf8_lossy(field)
+        ));
+    }
+    // At most 12 digits, so 36 bits.
+    Ok(field[start..start + digits]
+        .iter()
+        .fold(0, |n, &d| n * 8 + u64::from(d - b'0')))
 }
 
 pub(super) fn tar_header_str(field: &[u8]) -> Result<String> {
@@ -131,6 +141,15 @@ pub(super) fn parse_tar_entry_meta(block: &[u8; 512]) -> Result<(u8, String, usi
     } else {
         raw_name
     };
+    // tarfile parses uid, gid, mtime and the device numbers too, and refuses
+    // the archive when one does not parse.
+    for (lo, hi) in [(108, 116), (116, 124), (136, 148), (329, 337), (337, 345)] {
+        parse_tar_octal(&block[lo..hi])?;
+    }
+    // Readers treat GNU and old headers' fields differently.
+    if &block[257..265] != b"ustar\x0000" {
+        return Err(format!("{name} is not a USTAR header"));
+    }
     let size_u64 = parse_tar_octal(&block[124..136])?;
     let size = usize::try_from(size_u64)
         .map_err(|_| format!("{name} exceeds the archive's member count or size limit"))?;

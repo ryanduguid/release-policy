@@ -606,6 +606,7 @@ fn package_and_verify_roundtrip_and_traps() {
     let mut raw = std::fs::read(&bad).unwrap();
     let cd_pos = raw.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
     raw[cd_pos + 24..cd_pos + 28].copy_from_slice(&1u32.to_le_bytes());
+    raw[22..26].copy_from_slice(&1u32.to_le_bytes());
     std::fs::write(&bad, raw).unwrap();
     assert!(
         verify(&bad, "app", WIN, None, "")
@@ -1620,21 +1621,34 @@ fn zip_structures_that_lie_are_refused() {
     raw[cd + 46] = 0xff;
     assert!(refused(&raw).contains("can't decode byte 0xff"));
 
-    // A deflated entry that inflates to fewer bytes than its directory entry states.
+    // A deflated entry that inflates to fewer or more bytes than its headers
+    // state, and one whose sizes differ between its headers.
     let deflated = built(b"0123456789", 8, &[]);
     let dcd = deflated
         .windows(4)
         .rposition(|w| w == b"PK\x01\x02")
         .unwrap();
-    let mut raw = deflated.clone();
-    raw[dcd + 24..dcd + 28].copy_from_slice(&11u32.to_le_bytes());
-    assert_eq!(refused(&raw), "app.exe: uncompressed size mismatch");
+    for size in [11u32, 9] {
+        let mut raw = deflated.clone();
+        raw[dcd + 24..dcd + 28].copy_from_slice(&size.to_le_bytes());
+        assert_eq!(
+            refused(&raw),
+            "app.exe: the local header's flags, method, CRC or sizes differ from the central directory's"
+        );
+        raw[22..26].copy_from_slice(&size.to_le_bytes());
+        assert_eq!(refused(&raw), "app.exe: uncompressed size mismatch");
+    }
 
     // Other whole extra fields are skipped; the archive then fails only for
     // its missing documents. A field cut short or naming a Unicode path is
     // refused, as zipfile refuses the one and renames the entry for the other.
-    let raw = built(b"x", 0, &[0x55, 0x54, 1, 0, 7, 0]);
+    let raw = built(b"x", 0, &[0x55, 0x54, 1, 0, 7]);
     assert!(refused(&raw).starts_with("members are ['app.exe']"));
+    let raw = built(b"x", 0, &[0x55, 0x54, 1, 0, 7, 0]);
+    assert_eq!(
+        refused(&raw),
+        "app.exe: trailing bytes in a ZIP extra field"
+    );
     let raw = built(b"x", 0, &[0x55, 0x54, 9, 0]);
     assert_eq!(refused(&raw), "Corrupt extra field 5455 (size=9)");
     let raw = built(b"x", 0, &[0x75, 0x70, 0, 0]);
@@ -2119,8 +2133,14 @@ fn smoke_macho_toolchain_and_manifest_refusals() {
         let slow = root.join("slow");
         std::fs::write(&slow, "#!/bin/sh\nexec sleep 30\n").unwrap();
         std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A child forked by another test thread can hold the script open for
+        // writing until it execs, so running it may first fail as busy.
+        let error = (0..50)
+            .map(|_| smoke_with_timeout(&slow, "1.2.3", Duration::from_secs(1)).unwrap_err())
+            .find(|e| !e.contains("Text file busy"))
+            .unwrap();
         assert_eq!(
-            smoke_with_timeout(&slow, "1.2.3", Duration::from_secs(1)).unwrap_err(),
+            error,
             format!("Command '{}' timed out after 1 seconds", slow.display())
         );
     }

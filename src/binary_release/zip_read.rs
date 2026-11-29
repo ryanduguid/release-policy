@@ -41,7 +41,15 @@ pub(super) fn zip_directory_is_small(
         .rposition(|w| w == ZIP_END)
         .filter(|&pos| tail.len() - pos >= 22)
         .ok_or_else(|| format!("{archive_name} has no ZIP end of central directory record"))?;
-
+    // The record must be the file's last 22 bytes, where every reader looks
+    // first: a comment or appended bytes let readers pick different records.
+    if end + 22 != tail.len() {
+        return Err(format!(
+            "{archive_name}: bytes follow the ZIP end of central directory record"
+        ));
+    }
+    // A ZIP64 locator would sit in the 20 bytes before the record; a file
+    // shorter than 42 bytes has no room for one.
     if end >= 20 && &tail[end - 20..end - 16] == ZIP64_LOCATOR {
         return Err(format!(
             "{archive_name} is a ZIP64 archive; release archives are not"
@@ -81,6 +89,7 @@ pub(super) fn zip_directory_is_small(
 pub(super) struct ZipCdEntry {
     name: String,
     raw_name: Vec<u8>,
+    flags: u16,
     method: u16,
     crc: u32,
     comp_size: u32,
@@ -89,10 +98,15 @@ pub(super) struct ZipCdEntry {
     local_off: u32,
 }
 
-/// Walk the extra fields as `ZipInfo._decodeExtra` does. A ZIP64 field or a
-/// Unicode path field, which would replace the entry's name, is refused.
+/// Walk a central or local extra field as `ZipInfo._decodeExtra` does. Only
+/// timestamp (0x5455, 0x000a) and Unix owner (0x7875) fields are read; a ZIP64
+/// field, a Unicode path field (which renames the entry) and any other field,
+/// which some extractor may act on, are refused, as are bytes left over.
 pub(super) fn check_zip_extra(mut extra: &[u8], name: &str, archive_name: &str) -> Result<()> {
-    while extra.len() >= 4 {
+    while !extra.is_empty() {
+        if extra.len() < 4 {
+            return Err(format!("{name}: trailing bytes in a ZIP extra field"));
+        }
         let tag = u16_le(extra, 0);
         let len = u16_le(extra, 2) as usize;
         if 4 + len > extra.len() {
@@ -107,7 +121,12 @@ pub(super) fn check_zip_extra(mut extra: &[u8], name: &str, archive_name: &str) 
             0x7075 => {
                 return Err(format!("{name}: Unicode path extra fields are unsupported"));
             }
-            _ => extra = &extra[4 + len..],
+            0x000a | 0x5455 | 0x7875 => extra = &extra[4 + len..],
+            other => {
+                return Err(format!(
+                    "{name}: ZIP extra field {other:04x} is unsupported"
+                ));
+            }
         }
     }
     Ok(())
@@ -130,6 +149,13 @@ pub(super) fn check_zip_cd_entry(
             version % 10
         ));
     }
+    // 7-Zip reads an entry whose disk number is not 0 differently.
+    if u16_le(header, 34) != 0 {
+        return Err(format!(
+            "{}: multi-disk ZIP entries are unsupported",
+            entry.name
+        ));
+    }
     check_zip_extra(extra, &entry.name, archive_name)?;
     if [entry.comp_size, entry.uncomp_size, entry.local_off].contains(&u32::MAX) {
         return Err(format!(
@@ -145,6 +171,16 @@ pub(super) fn check_zip_cd_entry(
         if flag & mask != 0 {
             return Err(format!("{}: {what}", entry.name));
         }
+    }
+    // Beyond those, only the deflate options (bits 1, 2), the data descriptor
+    // (bit 3) and UTF-8 names (bit 11) are read. A streaming extractor finds
+    // the end of a described entry from its deflate stream, which stored
+    // data does not have.
+    if flag & !0x080e != 0 || (flag & 0x08 != 0 && entry.method != 8) {
+        return Err(format!(
+            "{}: ZIP flags {flag:#06x} are unsupported",
+            entry.name
+        ));
     }
     Ok(())
 }
@@ -177,6 +213,7 @@ pub(super) fn parse_zip_cd_entry(
     let entry = ZipCdEntry {
         name,
         raw_name,
+        flags: u16_le(header, 8),
         method: u16_le(header, 10),
         crc: u32_le(header, 16),
         comp_size: u32_le(header, 20),
@@ -224,7 +261,12 @@ pub(super) fn read_zip_members(archive: &Path) -> Result<BTreeMap<String, (Vec<u
     for entry in entries {
         let mode = (entry.ext_attr >> 16) & 0o177_777;
         let kind = mode & 0o170_000;
-        if entry.name.ends_with('/') || (kind != 0 && kind != 0o100_000) {
+        // Of the MS-DOS attributes only read-only, archive and normal are a
+        // plain file; extractors turn the directory bit into a directory.
+        if entry.name.ends_with('/')
+            || (kind != 0 && kind != 0o100_000)
+            || entry.ext_attr & 0xff5e != 0
+        {
             return Err(format!("{} is not a regular file", entry.name));
         }
         admit(&members, &entry.name, entry.uncomp_size as usize)?;
@@ -239,6 +281,14 @@ pub(super) fn read_zip_members(archive: &Path) -> Result<BTreeMap<String, (Vec<u
         let data = extract_zip_entry(&mut file, &archive_name, &entry, end)?;
         members.insert(entry.name, (data, mode & 0o7777));
     }
+    // Each entry ends where the next starts, so with the first at offset 0 the
+    // entries, the directory and the end record account for every byte, and a
+    // streaming extractor meets the listed entries and nothing else.
+    if starts.iter().copied().min().unwrap_or(cd_offset) != 0 {
+        return Err(format!(
+            "{archive_name}: bytes before the first ZIP entry belong to no entry"
+        ));
+    }
     Ok(members)
 }
 
@@ -248,14 +298,29 @@ pub(super) fn decode_zip_payload(raw: Vec<u8>, entry: &ZipCdEntry) -> Result<Vec
         0 => Ok(raw),
         8 => {
             let size = entry.uncomp_size as usize;
-            let mut decoder = DeflateDecoder::new(&raw[..]);
+            let mut inflate = Decompress::new(false);
             let mut out = Vec::new();
-            (&mut decoder)
-                .take((size + 1) as u64)
-                .read_to_end(&mut out)
-                .map_err(|e| format!("{}: deflate decode failed: {e}", entry.name))?;
+            let status = loop {
+                out.reserve((size + 1 - out.len()).min(64 * 1024));
+                let used = (inflate.total_in(), inflate.total_out());
+                let status = inflate
+                    .decompress_vec(&raw[used.0 as usize..], &mut out, FlushDecompress::Finish)
+                    .map_err(|e| format!("{}: deflate decode failed: {e}", entry.name))?;
+                let stalled = (inflate.total_in(), inflate.total_out()) == used;
+                if status == Status::StreamEnd || out.len() > size || stalled {
+                    break status;
+                }
+            };
             if out.len() != size {
                 return Err(format!("{}: uncompressed size mismatch", entry.name));
+            }
+            // A stream that ends early or runs on would end elsewhere for a
+            // streaming extractor.
+            if status != Status::StreamEnd || inflate.total_in() != raw.len() as u64 {
+                return Err(format!(
+                    "{}: the deflate stream does not end at the entry's compressed size",
+                    entry.name
+                ));
             }
             Ok(out)
         }
@@ -303,11 +368,52 @@ pub(super) fn read_zip_local_header(
             py::repr_str(&String::from_utf8_lossy(&local_name))
         ));
     }
-    let payload = local_off + 30 + local_name.len() as u64 + u64::from(u16_le(&local, 28));
-    if payload + u64::from(entry.comp_size) > end {
+    let mut extra = vec![0u8; usize::from(u16_le(&local, 28))];
+    let payload = local_off + 30 + local_name.len() as u64 + extra.len() as u64;
+    let described = entry.flags & 0x08 != 0;
+    let data_end = payload + u64::from(entry.comp_size);
+    if data_end + if described { 16 } else { 0 } > end {
         return Err(format!(
             "Overlapped entries: {} (possible zip bomb)",
             py::repr_str(&entry.name)
+        ));
+    }
+    file.read_exact(&mut extra).map_err(|_| truncated())?;
+    // Extractors that read local headers take the method, sizes and extra
+    // field from here. With a data descriptor (bit 3) the local CRC and sizes
+    // are zero and the descriptor after the data holds them.
+    let sums = [entry.crc, entry.comp_size, entry.uncomp_size];
+    let local_sums = [u32_le(&local, 14), u32_le(&local, 18), u32_le(&local, 22)];
+    if u16_le(&local, 6) != entry.flags
+        || u16_le(&local, 8) != entry.method
+        || local_sums != if described { [0; 3] } else { sums }
+    {
+        return Err(format!(
+            "{}: the local header's flags, method, CRC or sizes differ from the central directory's",
+            entry.name
+        ));
+    }
+    check_zip_extra(&extra, &entry.name, archive_name)?;
+    let mut entry_end = data_end;
+    if described {
+        let mut descriptor = [0u8; 16];
+        file.seek(SeekFrom::Start(data_end))
+            .map_err(|e| e.to_string())?;
+        file.read_exact(&mut descriptor)
+            .map_err(|e| e.to_string())?;
+        let expected: Vec<u8> = sums.iter().flat_map(|v| v.to_le_bytes()).collect();
+        if &descriptor[..4] != b"PK\x07\x08" || descriptor[4..] != expected[..] {
+            return Err(format!(
+                "{}: the data descriptor differs from the central directory",
+                entry.name
+            ));
+        }
+        entry_end += 16;
+    }
+    if entry_end != end {
+        return Err(format!(
+            "{archive_name}: bytes after ZIP entry {} belong to no entry",
+            entry.name
         ));
     }
     Ok(payload)
