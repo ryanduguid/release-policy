@@ -9,6 +9,8 @@ coverage.xml
 /fuzz/artifacts/
 /fuzz/coverage/
 coverage-rust.lcov
+# Written by tests/coverage/measure.sh.
+/coverage/
 
 # Credentials must never be committed.
 .env

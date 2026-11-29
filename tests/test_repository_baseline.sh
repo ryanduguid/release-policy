@@ -70,6 +70,7 @@ CANONICAL_SHA256 = {
     ".github/actions/secrets-scan/install.sh": "d57f582e0d41e389f2435936627466c1f5db25a54bfd67006815be62a71a3ff4",
     ".github/actions/secrets-scan/action.yml": "203e6ea46dcdfb1057e3802fa53bc0424913ff276b56d1c4b294430c0a957227",
     ".github/workflows/betterleaks-release.yml": "4cfc2ace35d233dc0ef77e835af99ad4b828fd0f37da980e1f14b477f119d6b9",
+    ".github/workflows/hook-coverage.yml": "196a42e41caee4d956a74219602fa747ea8fa267892fb049051220e9312eca77",
 }
 
 # A third-party pin is hashed as action@<40 zeros> # vMAJOR, so a Dependabot minor
