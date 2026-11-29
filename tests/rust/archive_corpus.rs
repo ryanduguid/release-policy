@@ -428,6 +428,7 @@ fn zip_cases() -> Vec<(String, Vec<u8>)> {
         .map(|(name, raw)| (name.to_owned(), raw))
         .collect();
     cases.extend(round_3_zips());
+    cases.extend(deflate_distance_zips());
     for host in (0..=20).chain([30, 255]).filter(|&h| h != 0 && h != 3) {
         cases.push((format!("host-{host}"), with(&|e| e.made = (host << 8) | 20)));
     }
@@ -474,6 +475,146 @@ fn round_3_zips() -> Vec<(String, Vec<u8>)> {
         cases.push((format!("needs-{version:04x}"), needs(version)));
     }
     cases
+}
+
+#[derive(Clone, Copy)]
+enum Token {
+    /// A byte below 144, which fixed Huffman codes in 8 bits.
+    Literal(u8),
+    /// A match of length 3 to 10 at a distance from 1 to 32,768.
+    Match(usize, usize),
+}
+
+enum Block<'a> {
+    Stored(&'a [u8]),
+    Fixed(&'a [Token]),
+}
+
+#[derive(Default)]
+struct Bits {
+    out: Vec<u8>,
+    used: usize,
+}
+
+impl Bits {
+    /// Append `count` bits of `value`, least significant first.
+    fn put(&mut self, value: usize, count: usize) {
+        for i in 0..count {
+            if self.used.is_multiple_of(8) {
+                self.out.push(0);
+            }
+            *self.out.last_mut().unwrap() |= (((value >> i) & 1) as u8) << (self.used % 8);
+            self.used += 1;
+        }
+    }
+
+    /// Append a Huffman code, most significant bit first.
+    fn code(&mut self, code: usize, count: usize) {
+        for i in (0..count).rev() {
+            self.put(code >> i, 1);
+        }
+    }
+}
+
+/// The first distance of deflate distance code `code`, and its extra bits.
+fn distance_code(code: usize) -> (usize, usize) {
+    if code < 4 {
+        (code + 1, 0)
+    } else {
+        let extra = code / 2 - 1;
+        (((2 + (code & 1)) << extra) + 1, extra)
+    }
+}
+
+/// A raw deflate stream of `blocks`, the last one final, and the bytes a
+/// decoder that reads a zeroed window before the output writes.
+fn hand_deflate(blocks: &[Block]) -> (Vec<u8>, Vec<u8>) {
+    const WINDOW: usize = 32 * 1024;
+    let (mut bits, mut out) = (Bits::default(), vec![0; WINDOW]);
+    for (i, block) in blocks.iter().enumerate() {
+        let last = usize::from(i + 1 == blocks.len());
+        match block {
+            Block::Stored(data) => {
+                bits.put(last, 3);
+                bits.out.extend(u16s(&[data.len(), !data.len()]));
+                bits.out.extend(*data);
+                bits.used = bits.out.len() * 8;
+                out.extend(*data);
+            }
+            Block::Fixed(tokens) => {
+                bits.put(last | 2, 3);
+                for &token in *tokens {
+                    match token {
+                        Token::Literal(byte) => {
+                            bits.code(0x30 + usize::from(byte), 8);
+                            out.push(byte);
+                        }
+                        Token::Match(len, distance) => {
+                            bits.code(len - 2, 7);
+                            let code = (0..30)
+                                .rev()
+                                .find(|&c| distance_code(c).0 <= distance)
+                                .unwrap();
+                            let (first, extra) = distance_code(code);
+                            bits.code(code, 5);
+                            bits.put(distance - first, extra);
+                            for _ in 0..len {
+                                out.push(out[out.len() - distance]);
+                            }
+                        }
+                    }
+                }
+                bits.code(0, 7);
+            }
+        }
+    }
+    (bits.out, out.split_off(WINDOW))
+}
+
+/// Deflate streams with a match that points before the start of the output,
+/// which zlib refuses as 'invalid distance too far back', and one that points
+/// at its first byte.
+fn deflate_distance_zips() -> Vec<(String, Vec<u8>)> {
+    use Token::{Literal, Match};
+    let abc = [Literal(b'a'), Literal(b'b'), Literal(b'c')];
+    let cases: [(&str, &[Block]); 6] = [
+        ("far-distance", &[Block::Fixed(&[Match(3, 1)])]),
+        (
+            "one-past-start",
+            &[Block::Fixed(&[Literal(b'a'), Literal(b'b'), Match(3, 3)])],
+        ),
+        (
+            "beyond-output",
+            &[Block::Fixed(&[abc[0], abc[1], abc[2], Match(4, 1000)])],
+        ),
+        (
+            "beyond-output-later-block",
+            &[Block::Fixed(&abc), Block::Fixed(&[Match(4, 1000)])],
+        ),
+        (
+            "stored-then-beyond",
+            &[Block::Stored(b"abc"), Block::Fixed(&[Match(4, 4)])],
+        ),
+        (
+            "stored-then-start",
+            &[Block::Stored(b"abc"), Block::Fixed(&[Match(3, 3)])],
+        ),
+    ];
+    let [license, readme] = docs();
+    cases
+        .into_iter()
+        .map(|(name, blocks)| {
+            let (stream, data) = hand_deflate(blocks);
+            let app = Entry {
+                payload: Some(stream),
+                ..entry("app.exe", &data).deflated()
+            };
+            (
+                format!("deflate-{name}"),
+                zip(&[app, license.clone(), readme.clone()]),
+            )
+        })
+        .collect()
 }
 
 /// Deterministic bytes that deflate cannot shrink.
@@ -1028,6 +1169,29 @@ fn round_3_zip_probes_are_refused() {
     }
     let tmp = support::tempdir();
     assert!(run(tmp.path(), "probe", &cases["needs-000a"], true).is_ok());
+}
+
+/// A match that points before the start of the output is refused, as zlib
+/// (and so the script and zipfile) refuses it, in the first block, a later
+/// block and after a stored block. Inflating in several calls read a zeroed
+/// window there instead and accepted every one.
+#[test]
+fn deflate_matches_before_the_output_are_refused() {
+    let tmp = support::tempdir();
+    for (case, raw) in deflate_distance_zips() {
+        let got = run(tmp.path(), &case, &raw, true);
+        if case == "deflate-stored-then-start" {
+            got.unwrap();
+            let app = std::fs::read(tmp.path().join(format!("{case}.port/app.exe"))).unwrap();
+            assert_eq!(app, b"abcabc");
+        } else {
+            let message = got.unwrap_err();
+            assert!(
+                message.starts_with("app.exe: deflate decode failed: "),
+                "{case}: {message}"
+            );
+        }
+    }
 }
 
 /// Formats the script reads that the port refuses: no release workflow

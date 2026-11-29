@@ -312,20 +312,16 @@ pub(super) fn decode_zip_payload(raw: Vec<u8>, entry: &ZipCdEntry) -> Result<Vec
         8 => {
             let size = entry.uncomp_size as usize;
             let mut inflate = Decompress::new(false);
-            let mut out = Vec::new();
-            // `Finish` would promise an output buffer that holds the whole
-            // stream; miniz_oxide fails the stream on a smaller one.
-            let status = loop {
-                out.reserve((size + 1 - out.len()).min(64 * 1024));
-                let used = (inflate.total_in(), inflate.total_out());
-                let status = inflate
-                    .decompress_vec(&raw[used.0 as usize..], &mut out, FlushDecompress::None)
-                    .map_err(|e| format!("{}: deflate decode failed: {e}", entry.name))?;
-                let stalled = (inflate.total_in(), inflate.total_out()) == used;
-                if status == Status::StreamEnd || out.len() > size || stalled {
-                    break status;
-                }
-            };
+            // One `Finish` call into room for the declared size (which `admit`
+            // caps at 512 MiB) and 1 byte more, so longer output shows. Only
+            // when the first call passes `Finish` does miniz_oxide 0.9 refuse
+            // a match that points before the start of the output; otherwise
+            // it reads a zeroed window (pinned by the archive corpus test
+            // `deflate_matches_before_the_output_are_refused`).
+            let mut out = Vec::with_capacity(size + 1);
+            let status = inflate
+                .decompress_vec(&raw, &mut out, FlushDecompress::Finish)
+                .map_err(|e| format!("{}: deflate decode failed: {e}", entry.name))?;
             if out.len() != size {
                 return Err(format!("{}: uncompressed size mismatch", entry.name));
             }

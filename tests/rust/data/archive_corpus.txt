@@ -38,6 +38,12 @@ zip-needs-002d	refuse app.exe: ZIP version needed 0x002d is unsupported; release
 zip-needs-002e	refuse app.exe: ZIP version needed 0x002e is unsupported; release archives need 2.0 or lower
 zip-needs-003f	refuse app.exe: ZIP version needed 0x003f is unsupported; release archives need 2.0 or lower
 zip-needs-022d	refuse app.exe: ZIP version needed 0x022d is unsupported; release archives need 2.0 or lower
+zip-deflate-far-distance	refuse app.exe: deflate decode failed: deflate decompression error
+zip-deflate-one-past-start	refuse app.exe: deflate decode failed: deflate decompression error
+zip-deflate-beyond-output	refuse app.exe: deflate decode failed: deflate decompression error
+zip-deflate-beyond-output-later-block	refuse app.exe: deflate decode failed: deflate decompression error
+zip-deflate-stored-then-beyond	refuse app.exe: deflate decode failed: deflate decompression error
+zip-deflate-stored-then-start	accept app.exe=bbb59da3af939f7a,LICENSE=acac86c0e609ca90,README.md=454349e422f05297
 zip-host-1	refuse app.exe: ZIP made-by host 1 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
 zip-host-2	refuse app.exe: ZIP made-by host 2 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)
 zip-host-4	refuse app.exe: ZIP made-by host 4 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)

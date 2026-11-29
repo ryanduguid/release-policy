@@ -117,7 +117,13 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
     archive file is created.
 
   The port accepts no archive the script refuses: in the archive corpus below
-  the script accepts every archive the port accepts.
+  the script accepts every archive the port accepts. That includes a deflate
+  match that points before the start of the output, which the script's zlib
+  refuses as 'invalid distance too far back': `miniz_oxide` 0.9 checks this
+  only when the first inflate call passes `Finish`, so the port inflates each
+  member in one such call, and the corpus test
+  `deflate_matches_before_the_output_are_refused` fails if a later version
+  stops checking.
 
 ## Quirks preserved
 
@@ -168,13 +174,15 @@ Run on Linux with the toolchain `rust-toolchain.toml` pins:
   archives earlier reviews crafted and one case per header field of a small
   valid ZIP and tar (0, maximum, and 1 either side of its value; for tar
   numbers also a sign, white space, NULs and base-256), each made-by host from
-  1 to 20, 30 and 255, and an `app` member of 0 bytes, 1 byte, 65,535,
+  1 to 20, 30 and 255, hand-made deflate streams with a match before or at the
+  start of the output (first block, later block, after a stored block), and an
+  `app` member of 0 bytes, 1 byte, 65,535,
   65,536, 65,537 and 1 MiB (text and random bytes) and 5 MiB (random bytes),
-  each as a deflated and a stored ZIP and a tar: `503` archives, `170`
-  accepted and `333` refused. For each accepted archive, Python 3.14.8's
+  each as a deflated and a stored ZIP and a tar: `509` archives, `171`
+  accepted and `338` refused. For each accepted archive, Python 3.14.8's
   zipfile or tarfile, bsdtar 3.8.11 (also streaming each ZIP), UnZip 6.00,
   7-Zip 26.06 and GNU tar 1.35 exited 0 and wrote exactly the port's files
-  (`730` extractions, `0` mismatches), and the script accepted it; the script
+  (`735` extractions, `0` mismatches), and the script accepted it; the script
   also reads `172` of the refused archives. CI runs the same corpus without
   those tools and compares each outcome with
   `tests/rust/data/archive_corpus.txt`, which `ARCHIVE_CORPUS_BLESS=1`
