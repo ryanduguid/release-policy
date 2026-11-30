@@ -16,6 +16,13 @@ pub(super) fn compile(pattern: &str, ignore_case: bool) -> Regex {
         .expect("the attribution patterns compile")
 }
 
+/// A match's result. fancy-regex's VM stack holds 1,000,000 entries, so a
+/// line of more word characters than that fails where Python's re answers;
+/// the failure unwinds to `run`, past the panic hook, and refuses the commit.
+pub(super) fn checked<T>(result: Result<T, fancy_regex::Error>) -> T {
+    result.unwrap_or_else(|error| std::panic::resume_unwind(Box::new(error)))
+}
+
 /// `re.match`: anchored at the start.
 pub(super) fn compile_match(pattern: &str, ignore_case: bool) -> Regex {
     compile(&format!(r"\A(?:{pattern})"), ignore_case)
@@ -98,10 +105,7 @@ pub(super) fn finditer<'t>(regex: &Regex, text: &'t str) -> Vec<Captures<'t, str
     let mut found = Vec::new();
     let mut pos = 0;
     while pos <= text.len() {
-        let Some(captures) = regex
-            .captures_from_pos(text, pos)
-            .expect("Python's re has no backtracking limit")
-        else {
+        let Some(captures) = checked(regex.captures_from_pos(text, pos)) else {
             break;
         };
         let (start, end) = span(&captures);
@@ -115,17 +119,12 @@ pub(super) fn finditer<'t>(regex: &Regex, text: &'t str) -> Vec<Captures<'t, str
 }
 
 pub(super) fn search(regex: &Regex, text: &str) -> bool {
-    regex
-        .is_match(text)
-        .expect("Python's re has no backtracking limit")
+    checked(regex.is_match(text))
 }
 
 /// The end of a `re.match` on `text`, if it matches.
 pub(super) fn match_end(regex: &Regex, text: &str) -> Option<usize> {
-    regex
-        .find(text)
-        .expect("Python's re has no backtracking limit")
-        .map(|found| found.end())
+    checked(regex.find(text)).map(|found| found.end())
 }
 
 /// `re.split(regex, text)[-1]`.

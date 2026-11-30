@@ -457,7 +457,7 @@ fn execute(cli: Cli) -> Result<i32> {
         Command::VerifyPypi(args) => return Ok(run_verify_pypi(args)),
         Command::CommitMsg { message } => {
             return Ok(release_policy::commit_msg::run(&message, |name| {
-                std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
+                std::env::var_os(name).map(std::ffi::OsString::into_encoded_bytes)
             }));
         }
     }

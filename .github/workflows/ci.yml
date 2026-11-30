@@ -512,14 +512,21 @@ jobs:
           python-version: "3.15"
           update-environment: false
 
+      # The committed goldens and Unicode tables must be what this CPython
+      # gives now, so a change to the Python hook or a new Python cannot leave
+      # them stale.
       - name: Record the Python commit-msg check's answers on the generated corpus
         if: runner.os == 'Linux'
         env:
           PY: ${{ steps.corpus-python.outputs.python-path }}
         run: |
-          LD_LIBRARY_PATH="$(dirname "$(dirname "$PY")")/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-            "$PY" -I tests/parity/commit_msg_goldens.py --corpus "$RUNNER_TEMP/commit_msg_corpus.json"
+          export LD_LIBRARY_PATH="$(dirname "$(dirname "$PY")")/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          "$PY" -I tests/parity/commit_msg_goldens.py --corpus "$RUNNER_TEMP/commit_msg_corpus.json"
           echo "COMMIT_MSG_CORPUS=$RUNNER_TEMP/commit_msg_corpus.json" >>"$GITHUB_ENV"
+          "$PY" -I tests/parity/commit_msg_goldens.py
+          "$PY" -I tests/parity/pyunicodedata_tables.py
+          rustfmt --edition 2024 src/pyunicodedata.rs
+          git diff --exit-code -- tests/rust/data/commit_msg_goldens.json src/pyunicodedata.rs
 
       # The floor is the measured line coverage, rounded down (92.15% on
       # 19 October 2026). Raise it with the tests, never lower it to pass.

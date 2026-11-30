@@ -23,35 +23,42 @@ fn matches_the_python_check_on_every_recorded_case() {
     let goldens: Value =
         serde_json::from_str(include_str!("data/commit_msg_goldens.json")).unwrap();
     let cases = goldens.as_array().unwrap();
-    assert_eq!(cases.len(), 98);
+    assert_eq!(cases.len(), 106);
     assert_matches_python(cases);
 }
 
 /// The generated corpus whose Python answers
 /// `commit_msg_goldens.py --corpus` writes on each Linux CI run, into the
 /// file COMMIT_MSG_CORPUS names. Without it, as on a local run, the test
-/// has nothing to compare.
+/// has nothing to compare; on Linux CI its absence fails.
 #[test]
 fn matches_the_python_check_on_the_generated_corpus() {
     let Some(path) = std::env::var_os("COMMIT_MSG_CORPUS") else {
+        let linux_ci = cfg!(target_os = "linux") && std::env::var_os("CI").is_some();
+        assert!(!linux_ci, "COMMIT_MSG_CORPUS is unset on Linux CI");
         return;
     };
     let corpus: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let cases = corpus.as_array().unwrap();
-    assert_eq!(cases.len(), 7104);
+    assert_eq!(cases.len(), 7504);
     assert_matches_python(cases);
 }
 
 fn assert_matches_python(cases: &[Value]) {
     for case in cases {
         let text = |key: &str| case[key].as_str();
-        let message = bytes(text("message").unwrap());
+        let hex = |key: &str| text(key).map(bytes);
+        let (message, author, committer) = (
+            hex("message").unwrap(),
+            hex("author").unwrap(),
+            hex("committer").unwrap(),
+        );
         let failures = check(&Input {
             message: &message,
-            author: text("author").unwrap(),
-            committer: text("committer").unwrap(),
-            comment_string: text("comment_string"),
-            comment_char: text("comment_char"),
+            author: &author,
+            committer: &committer,
+            comment_string: hex("comment_string").as_deref(),
+            comment_char: hex("comment_char").as_deref(),
         });
         let (code, stderr) = if failures.is_empty() {
             (0, String::new())
@@ -64,7 +71,7 @@ fn assert_matches_python(cases: &[Value]) {
             "{}: {:?} by {:?}",
             text("label").unwrap(),
             String::from_utf8_lossy(&message),
-            text("author").unwrap()
+            String::from_utf8_lossy(&author)
         );
     }
 }
@@ -121,5 +128,49 @@ fn the_command_refuses_a_message_it_cannot_read() {
             .starts_with("commit-msg: cannot read missing.txt: "),
         "{}",
         out.stderr
+    );
+}
+
+/// The command reads the settings as bytes: one that is not UTF-8 still
+/// yields its valid part as a marker, as Python's surrogateescape does.
+#[cfg(unix)]
+#[test]
+fn the_command_peels_the_valid_part_of_a_comment_string_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = support::tempdir();
+    std::fs::write(
+        dir.path().join("msg.txt"),
+        "Fix\n\n# Claude-Session: 01ab\n",
+    )
+    .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_release-policy"))
+        .args(["commit-msg", "msg.txt"])
+        .current_dir(dir.path())
+        .env("AUTHOR_IDENT", HUMAN)
+        .env("COMMITTER_IDENT", HUMAN)
+        .env("COMMENT_STRING", std::ffi::OsStr::from_bytes(b"\xff#"))
+        .output()
+        .unwrap();
+    let expected = report(&["line 3: # Claude-Session: 01ab (session trailer)".into()]);
+    assert_eq!(
+        (out.status.code(), String::from_utf8(out.stderr).unwrap()),
+        (Some(1), expected)
+    );
+}
+
+/// A line longer than fancy-regex's VM stack refuses the commit with one
+/// line, where Python's re answers (it accepts this one).
+#[test]
+fn the_command_refuses_a_line_too_long_to_check() {
+    let dir = support::tempdir();
+    std::fs::write(dir.path().join("msg.txt"), "a".repeat(1_200_000)).unwrap();
+    let env = [("AUTHOR_IDENT", HUMAN), ("COMMITTER_IDENT", HUMAN)];
+    let out = support::cli_env(dir.path(), &["commit-msg", "msg.txt"], "", &env);
+    assert_eq!(
+        (out.code, out.stderr.as_str()),
+        (
+            1,
+            "commit-msg: the check could not finish; a line may be too long. Commit refused.\n"
+        )
     );
 }

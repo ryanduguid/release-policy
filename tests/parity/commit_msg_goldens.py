@@ -130,35 +130,65 @@ CASES = [
     ("overlapping markers", "Fix\nababaCo-authored-by: Claude\n", HUMAN, HUMAN, "a", "ab"),
     ("longer marker keeps the name", "Fix\n#Co Co-authored-by: Claude\n", HUMAN, HUMAN, "#Co", "#"),
     ("longer marker and product prose", "Fix\n#Co Publish the Claude Code plugin\n", HUMAN, HUMAN, "#Co", "#"),
+    # Settings, identities and messages that are not UTF-8: Python reads the
+    # settings and identities with surrogateescape and the message with
+    # errors="replace". Record them on Linux, where the environment holds bytes.
+    ("comment string not UTF-8", "Fix\n\n# Claude-Session: 01ab\n", HUMAN, HUMAN, b"\xff#", None),
+    ("comment char not UTF-8", "Fix\n\n; Claude-Session: 01ab\n", HUMAN, HUMAN, None, b"\xfe;"),
+    ("comment string with a broken sequence", "Fix\n\n# https://claude.ai/code/session_1\n", HUMAN, HUMAN,
+     b"\xc3#", None),
+    ("comment string of one broken byte", "Fix\n\n# Claude-Session: 01ab\n", HUMAN, HUMAN, b"\xff", None),
+    ("replaced byte before a marker", b"Fix\n\n\xff# Claude-Session: 01ab\n", HUMAN, HUMAN, b"\xff#", None),
+    ("malformed author not UTF-8", "Publish\n", b"Ryan \xff"),
+    ("author not UTF-8", "Publish\n", b"Ry\xffan <ryan@duguid.com.au> 1764460800 +1100"),
+    ("invalid UTF-8 sequences",
+     b"Fix\n\nGenerated with Claude \xe2\x82A \xf0\x80\x80 \xed\xa0\x80 \xc0\xaf \xf4\x90\x80\x80 \xe2\x82\n"),
 ]
 
 
-def check(script, case):
-    label, message, author, committer, comment_string, comment_char = case + (HUMAN, HUMAN, None, None)[len(case) - 2 :]
-    data = message if isinstance(message, bytes) else message.encode("utf-8")
-    with tempfile.TemporaryDirectory() as work:
-        path = pathlib.Path(work, "msg.txt")
-        path.write_bytes(data)
-        env = {
-            "MSG_FILE": str(path),
-            "AUTHOR_IDENT": author,
-            "COMMITTER_IDENT": committer,
-            "COMMENT_STRING": comment_string or "",
-            "COMMENT_CHAR": comment_char or "",
-            "PYTHONIOENCODING": "utf-8",
-            "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-        }
-        done = subprocess.run([sys.executable, "-I", "-"], input=script, env=env, capture_output=True, check=False)
+def unpack(case):
+    """The label, then the message, identities and settings as bytes (None when unset)."""
+    label, *inputs = case + (HUMAN, HUMAN, None, None)[len(case) - 2 :]
+    return [label] + [value.encode("utf-8") if isinstance(value, str) else value for value in inputs]
+
+
+def golden(inputs, code, stderr):
+    """One answer, with every input in hex, as some are not UTF-8."""
+    label, message, author, committer, comment_string, comment_char = inputs
     return {
         "label": label,
-        "message": data.hex(),
-        "author": author,
-        "committer": committer,
-        "comment_string": comment_string,
-        "comment_char": comment_char,
-        "code": done.returncode,
-        "stderr": done.stderr.decode("utf-8").replace("\r\n", "\n"),
+        "message": message.hex(),
+        "author": author.hex(),
+        "committer": committer.hex(),
+        "comment_string": comment_string and comment_string.hex(),
+        "comment_char": comment_char and comment_char.hex(),
+        "code": code,
+        "stderr": stderr,
     }
+
+
+def hook_env(path, inputs):
+    """The variables the hook's prelude sets, decoded as Python decodes the environment."""
+    _, _, author, committer, comment_string, comment_char = inputs
+    return {
+        "MSG_FILE": str(path),
+        "AUTHOR_IDENT": os.fsdecode(author),
+        "COMMITTER_IDENT": os.fsdecode(committer),
+        "COMMENT_STRING": os.fsdecode(comment_string or b""),
+        "COMMENT_CHAR": os.fsdecode(comment_char or b""),
+    }
+
+
+def check(script, case):
+    inputs = unpack(case)
+    with tempfile.TemporaryDirectory() as work:
+        path = pathlib.Path(work, "msg.txt")
+        path.write_bytes(inputs[1])
+        env = hook_env(path, inputs) | {"PYTHONIOENCODING": "utf-8"}
+        # Windows needs SYSTEMROOT; a CI Python kept off PATH needs its library path.
+        env |= {name: os.environ[name] for name in ("SYSTEMROOT", "LD_LIBRARY_PATH") if name in os.environ}
+        done = subprocess.run([sys.executable, "-I", "-"], input=script, env=env, capture_output=True, check=False)
+    return golden(inputs, done.returncode, done.stderr.decode("utf-8").replace("\r\n", "\n"))
 
 
 # The generated corpus: each name in 4 spellings, in each line template, as a
@@ -183,6 +213,101 @@ def git_ident(name, email):
     return done.stdout.decode("utf-8", "surrogateescape").rstrip("\n") if done.returncode == 0 else ""
 
 
+def spelled(pattern):
+    """Texts a pattern matches, together using each alternative of each group.
+
+    Reads the subset the rule tables use: literals, `\\.`-style escapes, `\\b`,
+    `(?:a|b)` groups, `[...]` classes and the quantifiers `?`, `+` and `*`. Any
+    other syntax raises, so a table cannot gain an alternative the corpus
+    skips."""
+    def sequence(pos):
+        parts = []
+        while pos < len(pattern) and pattern[pos] not in "|)":
+            char = pattern[pos]
+            if pattern.startswith("(?:", pos):
+                options, pos = group(pos + 3)
+            elif char == "[":
+                end = pattern.index("]", pos + 1)
+                body = pattern[pos + 1 : end]
+                options, pos = [c for c in body if c != "-" or body.index(c) == 0], end + 1
+            elif char == "\\":
+                escape = pattern[pos + 1]
+                if escape == "b":
+                    options = [""]
+                elif escape in ".[]-":
+                    options = [escape]
+                else:
+                    raise ValueError("cannot spell \\%s in %r" % (escape, pattern))
+                pos += 2
+            elif char in "(){}^$.*+?":
+                raise ValueError("cannot spell %r at %d in %r" % (char, pos, pattern))
+            else:
+                options, pos = [char], pos + 1
+            if pos < len(pattern) and pattern[pos] in "?*+":
+                options = options + [""] * (pattern[pos] != "+")
+                pos += 1
+            parts.append(options)
+        count = max([len(options) for options in parts] + [1])
+        return ["".join(options[i % len(options)] for options in parts) for i in range(count)], pos
+
+    def group(pos):
+        options = []
+        while True:
+            texts, pos = sequence(pos)
+            options += texts
+            if pattern[pos] == ")":
+                return options, pos + 1
+            pos += 1
+
+    options, pos = [], -1
+    while pos < len(pattern):
+        texts, pos = sequence(pos + 1)
+        options += texts
+    return options
+
+
+def rule_tables(check_path):
+    """The rule tables, from a clean run of the Python check."""
+    with tempfile.TemporaryDirectory() as work:
+        path = pathlib.Path(work, "msg.txt")
+        path.write_bytes(b"Fix\n")
+        saved = dict(os.environ)
+        os.environ.update(hook_env(path, unpack(("tables", "Fix\n"))))
+        try:
+            return runpy.run_path(str(check_path), run_name="__main__")
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+
+def alternatives(check_path):
+    """(alternative, refused?, case): a refused and an accepted line for each
+    alternative of each rule table, generated from the Python check's tables."""
+    tables = rule_tables(check_path)
+    vendor, session = tables["VENDOR"], dict(tables["PATTERNS"])["session trailer"]
+    keys = session.split(vendor + r"[-_ ]?", 1)[1].removesuffix(":")
+    for v in spelled(vendor):
+        for refused, line in ((True, "Co-authored-by: Someone %s" % v), (True, "\U0001F916 Made with %s" % v),
+                              (True, "%s-session: 01ab" % v), (False, "Publish the %s plugin" % v)):
+            yield "vendor " + v, refused, ("alternative", "Fix\n\n%s\n" % line)
+    for d in spelled(tables["DOMAIN"]):
+        for refused, line in ((True, "https://%s/x" % d), (False, "https://%s.example/x" % d)):
+            yield "domain " + d, refused, ("alternative", "Fix\n\n%s\n" % line)
+    for verb in spelled(tables["CREDIT_VERB"]):
+        for refused, line in ((True, "%s-by: Devin" % verb.title()), (True, "Docs %s by Devin" % verb),
+                              (False, "%s-by: Ryan Duguid" % verb.title())):
+            yield "credit verb " + verb, refused, ("alternative", "Fix\n\n%s\n" % line)
+    for key in spelled(keys):
+        for refused, line in ((True, "Codex-%s: 019a" % key), (False, "Ryan-%s: 019a" % key)):
+            yield "session key " + key, refused, ("alternative", "Fix\n\n%s\n" % line)
+    for name in spelled(tables["AI_NAME"].pattern):
+        for refused, ident in ((True, name), (False, name + "x")):
+            yield "AI name " + name, refused, ("alternative", "Publish\n", "%s <a@example.com> 1 +0000" % ident)
+    for email in sorted(tables["BLOCKED_EMAILS"]):
+        for refused, address in ((True, email), (False, email + ".example")):
+            yield "blocked email " + email, refused, ("alternative", "Publish\n", "Ryan <%s> 1 +0000" % address)
+
+
 def corpus():
     for vendor in VENDORS:
         spellings = [vendor, vendor.upper(), vendor.replace("i", "ı"), vendor[0] + "​" + vendor[1:]]
@@ -197,14 +322,12 @@ def corpus():
 
 def check_in_process(check_path, case):
     """check() without a process per case: the corpus is too large for one each."""
-    label, message, author, committer, comment_string, comment_char = case + (HUMAN, HUMAN, None, None)[len(case) - 2 :]
-    data = message.encode("utf-8")
+    inputs = unpack(case)
     saved_env, saved_stderr = dict(os.environ), sys.stderr
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work, "msg.txt")
-        path.write_bytes(data)
-        os.environ.update(MSG_FILE=str(path), AUTHOR_IDENT=author, COMMITTER_IDENT=committer,
-                          COMMENT_STRING=comment_string or "", COMMENT_CHAR=comment_char or "")
+        path.write_bytes(inputs[1])
+        os.environ.update(hook_env(path, inputs))
         sys.stderr = io.StringIO()
         status = 0
         try:
@@ -215,16 +338,7 @@ def check_in_process(check_path, case):
             stderr, sys.stderr = sys.stderr.getvalue(), saved_stderr
             os.environ.clear()
             os.environ.update(saved_env)
-    return {
-        "label": label,
-        "message": data.hex(),
-        "author": author,
-        "committer": committer,
-        "comment_string": comment_string,
-        "comment_char": comment_char,
-        "code": status,
-        "stderr": stderr,
-    }
+    return golden(inputs, status, stderr)
 
 
 def main():
@@ -235,6 +349,16 @@ def main():
             check_path = pathlib.Path(work, "commit_msg_check.py")
             check_path.write_bytes(script)
             goldens = [check_in_process(check_path, case) for case in corpus()]
+            # Each alternative's lines must be answered as labelled, so an
+            # alternative the Rust lacks or adds shows as a corpus difference.
+            wrong = []
+            for alternative, refused, case in alternatives(check_path):
+                answer = check_in_process(check_path, case)
+                goldens.append(answer)
+                if (answer["code"] != 0) != refused:
+                    wrong.append("%s: %r %s" % (alternative, case[1:], "accepted" if refused else "refused"))
+            if wrong:
+                sys.exit("corpus lines answered against their label:\n  " + "\n  ".join(wrong))
         out = pathlib.Path(sys.argv[2])
     else:
         goldens = [check(script, case) for case in CASES]

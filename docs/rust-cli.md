@@ -75,9 +75,15 @@ replaces `.githooks/commit-msg` once a release has the command.
 (`tests/parity/commit_msg_goldens.py` records them), and
 `tests/test_commit_msg_parity.sh` runs both hooks on every hook test case and
 fails on any difference in exit code or standard error. A generated corpus of
-7,104 credits and look-alikes is compared in one process: CI records the
+7,504 credits and look-alikes is compared in one process: CI records the
 Python check's answers with `commit_msg_goldens.py --corpus` and the corpus
-test in `tests/rust/commit_msg.rs` compares the Rust check with each.
+test in `tests/rust/commit_msg.rs` compares the Rust check with each. The
+corpus spells a refused and an accepted line for every alternative of the
+check's vendor, domain, credit verb, session key, AI name and blocked email
+tables, read from the Python check itself, and fails when a line is answered
+against its label. CI also re-records the goldens and regenerates
+`src/pyunicodedata.rs` (`tests/parity/pyunicodedata_tables.py`) with CPython
+3.15 and fails if either differs from the committed file.
 
 `scripts/build_skill_bundle.py`, which `publish-archives.yml` runs, has no Rust
 command yet. `release-policy verify-pypi` verifies the PyPI JSON and Integrity

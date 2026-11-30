@@ -15,7 +15,7 @@ mod prose;
 
 use crate::py;
 use fancy_regex::Regex;
-use pattern::{comparable, compile_full, compile_match, lstrip, match_end};
+use pattern::{checked, comparable, compile_full, compile_match, lstrip, match_end};
 use prose::prose_credit;
 use std::collections::HashSet;
 use std::path::Path;
@@ -110,26 +110,40 @@ const AUTO_MARKERS: &str = "#;@!$%^&|:";
 /// Every marker Git might treat as starting a comment line: each configured
 /// value (`auto` as every character Git may pick), `#` when none is, and the
 /// folded form of any marker that folds to something else.
-fn comment_markers(comment_string: Option<&str>, comment_char: Option<&str>) -> Vec<String> {
-    let mut markers = Vec::new();
-    for configured in [comment_string, comment_char] {
-        let configured = py::strip(configured.unwrap_or(""));
+///
+/// Python reads a setting that is not UTF-8 with surrogateescape. Its
+/// surrogates never start a line of the message, which is read with
+/// errors="replace", so such a marker peels nothing as written; comparable()
+/// drops them, so its folded form is the fold of its valid UTF-8 alone.
+fn comment_markers(comment_string: Option<&[u8]>, comment_char: Option<&[u8]>) -> Vec<String> {
+    // (the marker as written, if it can start a line; the text it folds from)
+    let mut configured_markers: Vec<(Option<String>, String)> = Vec::new();
+    for setting in [comment_string, comment_char].into_iter().flatten() {
+        let configured = String::from_utf8_lossy(setting);
+        let configured = py::strip(&configured);
         if configured.is_empty() {
             continue;
         }
         if py::casefold(configured) == "auto" {
-            markers.extend(AUTO_MARKERS.chars().map(String::from));
+            let auto = AUTO_MARKERS.chars().map(|c| (Some(c.into()), c.into()));
+            configured_markers.extend(auto);
+        } else if std::str::from_utf8(setting).is_ok() {
+            configured_markers.push((Some(configured.into()), configured.into()));
         } else {
-            markers.push(configured.to_string());
+            configured_markers.push((None, setting.utf8_chunks().map(|c| c.valid()).collect()));
         }
     }
-    if markers.is_empty() {
-        markers.push("#".to_string());
+    if configured_markers.is_empty() {
+        configured_markers.push((Some("#".into()), "#".into()));
     }
-    for marker in markers.clone() {
-        let folded = comparable(&marker);
+    let mut markers: Vec<String> = configured_markers
+        .iter()
+        .filter_map(|(marker, _)| marker.clone())
+        .collect();
+    for (marker, source) in configured_markers {
+        let folded = comparable(&source);
         let folded = py::strip(&folded);
-        if !folded.is_empty() && folded != marker {
+        if !folded.is_empty() && marker.as_deref() != Some(folded) {
             markers.push(folded.to_string());
         }
     }
@@ -166,9 +180,7 @@ fn fenced(lines: &[&str]) -> Vec<bool> {
     let mut skip = Vec::with_capacity(lines.len());
     let mut open: Option<(char, usize)> = None;
     for &line in lines {
-        let mut fence = FENCE
-            .captures(line)
-            .expect("Python's re has no backtracking limit");
+        let mut fence = checked(FENCE.captures(line));
         if let Some(captures) = &fence {
             // CommonMark: a backtick fence's info string may not contain a
             // backtick, so this line is ordinary text and opens nothing.
@@ -234,12 +246,13 @@ static AI_NAME_FULL: LazyLock<Regex> = LazyLock::new(|| compile_full(&AI_NAME, t
 
 /// The shapes and the raw-character check match the shared action, which
 /// refuses a non-printable identity before normalising it.
-fn check_identity(role: &str, ident: &str, failures: &mut Vec<String>) {
-    let Some(identity) = IDENT
-        .captures(ident)
-        .expect("Python's re has no backtracking limit")
-    else {
-        failures.push(format!("{role} identity is malformed: {ident}"));
+fn check_identity(role: &str, raw: &[u8], failures: &mut Vec<String>) {
+    // Python reads the identity with surrogateescape: a byte that is not
+    // UTF-8 becomes a surrogate, refused below as U+FFFD is, and standard
+    // error shows it as `\udcXX`.
+    let ident = String::from_utf8_lossy(raw);
+    let Some(identity) = checked(IDENT.captures(ident.as_ref())) else {
+        failures.push(format!("{role} identity is malformed: {}", escaped(raw)));
         return;
     };
     let (name, email) = (&identity[1], &identity[2]);
@@ -253,9 +266,7 @@ fn check_identity(role: &str, ident: &str, failures: &mut Vec<String>) {
     }
     let (name, email) = (comparable(name), comparable(email));
     let (name, email) = (py::strip(&name), py::strip(&email));
-    let account = ACCOUNT
-        .captures(email)
-        .expect("Python's re has no backtracking limit");
+    let account = checked(ACCOUNT.captures(email));
     if match_end(&AI_NAME_FULL, name).is_some()
         || BLOCKED_EMAILS.contains(&py::casefold(email).as_str())
         || account.is_some_and(|account| match_end(&AI_NAME_FULL, &account[1]).is_some())
@@ -264,14 +275,27 @@ fn check_identity(role: &str, ident: &str, failures: &mut Vec<String>) {
     }
 }
 
+/// The bytes as Python's standard error shows the surrogateescape string:
+/// each byte that is not UTF-8 as `\udcXX`.
+fn escaped(raw: &[u8]) -> String {
+    let mut out = String::new();
+    for chunk in raw.utf8_chunks() {
+        out.push_str(chunk.valid());
+        for byte in chunk.invalid() {
+            out.push_str(&format!("\\udc{byte:02x}"));
+        }
+    }
+    out
+}
+
 /// What the hook is given: the message file's bytes, the identities
 /// `git var` printed and the comment settings `git config` printed.
 pub struct Input<'a> {
     pub message: &'a [u8],
-    pub author: &'a str,
-    pub committer: &'a str,
-    pub comment_string: Option<&'a str>,
-    pub comment_char: Option<&'a str>,
+    pub author: &'a [u8],
+    pub committer: &'a [u8],
+    pub comment_string: Option<&'a [u8]>,
+    pub comment_char: Option<&'a [u8]>,
 }
 
 /// Every finding, in the order the hook reports them.
@@ -341,7 +365,7 @@ pub fn report(failures: &[String]) -> String {
 
 /// Check the message file with the identities and comment settings in
 /// `env`; write any report to standard error and return the exit code.
-pub fn run(message: &Path, env: impl Fn(&str) -> Option<String>) -> i32 {
+pub fn run(message: &Path, env: impl Fn(&str) -> Option<Vec<u8>>) -> i32 {
     let bytes = match std::fs::read(message) {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -351,13 +375,20 @@ pub fn run(message: &Path, env: impl Fn(&str) -> Option<String>) -> i32 {
     };
     let (author, committer) = (env("AUTHOR_IDENT"), env("COMMITTER_IDENT"));
     let (comment_string, comment_char) = (env("COMMENT_STRING"), env("COMMENT_CHAR"));
-    let failures = check(&Input {
+    let input = Input {
         message: &bytes,
         author: author.as_deref().unwrap_or_default(),
         committer: committer.as_deref().unwrap_or_default(),
         comment_string: comment_string.as_deref(),
         comment_char: comment_char.as_deref(),
-    });
+    };
+    // A match the regex engine cannot finish (pattern::checked) unwinds here.
+    let Ok(failures) = std::panic::catch_unwind(|| check(&input)) else {
+        eprintln!(
+            "commit-msg: the check could not finish; a line may be too long. Commit refused."
+        );
+        return 1;
+    };
     if failures.is_empty() {
         return 0;
     }
