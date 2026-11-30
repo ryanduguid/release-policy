@@ -520,7 +520,14 @@ fn a_gh_that_cannot_start_fails_reads_and_status_writes() {
         run_url: RUN_URL.into(),
     };
     let read = gh.fetch("endpoint").unwrap_err();
-    assert!(read.ends_with("(os error 2)"), "{read}");
+    // Unix reports the OS error; Windows' program search says "program not found".
+    assert!(
+        read.ends_with("(os error 2)") || read == "program not found",
+        "{read}"
+    );
     let write = gh.post(&head(), "success").unwrap_err();
-    assert!(write.ends_with("(os error 2)"), "{write}");
+    assert!(
+        write.ends_with("(os error 2)") || write == "program not found",
+        "{write}"
+    );
 }
