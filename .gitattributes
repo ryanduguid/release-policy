@@ -3,3 +3,5 @@
 *.sh text eol=lf
 *.yml text eol=lf
 LICENSE text eol=lf
+.githooks/commit-msg text eol=lf
+scripts/commit-msg text eol=lf

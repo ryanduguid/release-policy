@@ -1,0 +1,972 @@
+[
+ {
+  "label": "co-author trailer",
+  "message": "4669780a0a436f2d417574686f7265642d42793a20436c61756465203c6e6f7265706c7940616e7468726f7069632e636f6d3e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Co-Authored-By: Claude <noreply@anthropic.com> (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "agent by-line trailer",
+  "message": "4669780a0a52657669657765642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Reviewed-by: Claude (agent by-line trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "made-with trailer",
+  "message": "4669780a0a4d6164652d776974683a20437572736f720a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Made-with: Cursor (agent by-line trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "session trailer",
+  "message": "4669780a0a436c617564652d53657373696f6e3a2068747470733a2f2f636c617564652e61692f636f64652f73657373696f6e5f30310a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Claude-Session: https://claude.ai/code/session_01 (session trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "thread id trailer",
+  "message": "4669780a0a436f646578207468726561642d69643a20303139610a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Codex thread-id: 019a (session trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "robot emoji credit",
+  "message": "4669780a0af09fa4962047656e6572617465642077697468205b436c6175646520436f64655d2868747470733a2f2f636c617564652e636f6d2f636c617564652d636f6465290a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: \ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code) (robot emoji credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "generated-with footer",
+  "message": "4669780a0a47656e657261746564207769746820436c6175646520436f64650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with Claude Code (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "bare vendor url",
+  "message": "4669780a0a68747470733a2f2f636c617564652e61692f636f64652f73657373696f6e5f3132330a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: https://claude.ai/code/session_123 (bare vendor url)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "session id url",
+  "message": "4669780a0a636f6465782d73657373696f6e2d69643a2068747470733a2f2f636861746770742e636f6d2f636f6465782f7461736b732f310a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: codex-session-id: https://chatgpt.com/codex/tasks/1 (session trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "vendor url inside a longer host",
+  "message": "4669780a0a68747470733a2f2f636c617564652e61692e6578616d706c652e636f6d2f780a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "bot co-author account",
+  "message": "4669780a0a436f2d617574686f7265642d62793a20436f70696c6f74203c3232333535363231392b436f70696c6f744075736572732e6e6f7265706c792e6769746875622e636f6d3e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com> (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "human co-author",
+  "message": "4669780a0a436f2d617574686f7265642d62793a205279616e20447567756964203c7279616e406475677569642e636f6d2e61753e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "dependabot co-author",
+  "message": "63686f72653a2062756d7020727566660a0a436f2d617574686f7265642d62793a20646570656e6461626f745b626f745d203c34393639393333332b646570656e6461626f745b626f745d4075736572732e6e6f7265706c792e6769746875622e636f6d3e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "product reference",
+  "message": "5075626c6973682074686520736b696c6c73206173206120436c6175646520436f646520706c7567696e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "task on a product",
+  "message": "48616e646c6520436c6175646520415049206572726f727320696e2074686520696d706f727465720a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "subject naming an agent as author",
+  "message": "436c6175646520436f646520617574686f7265642074686973206368616e67650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Claude Code authored this change (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "subject crediting an agent fix",
+  "message": "436c617564652066697865642074686973206275670a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Claude fixed this bug (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "body line crediting an agent",
+  "message": "46697820726f756e64696e670a0a5772697474656e207769746820436c617564652068656c700a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Written with Claude help (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "implementation using an API",
+  "message": "4164642074686520696d706f727465722c20696d706c656d656e746564207769746820436c6175646520436f6465204150490a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "implementation credited",
+  "message": "4164642074686520696d706f727465722c20696d706c656d656e746564207769746820436c6175646520436f64650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Add the importer, implemented with Claude Code (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "cursor pagination",
+  "message": "416464206c697374696e672c20696d706c656d656e746564207769746820637572736f722d626173656420706167696e6174696f6e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "data generated by a model",
+  "message": "53746f7265207265636f7264732067656e6572617465642062792074686520436c61756465206d6f64656c0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "fix handling errors",
+  "message": "54696d656f7574732066697865642062792068616e646c696e6720436c61756465206572726f72730a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "fix credited",
+  "message": "54696d656f75747320666978656420627920436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Timeouts fixed by Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "credit with words between",
+  "message": "47656e65726174656420627920746865206e657720436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Generated by the new Claude (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "help from an agent",
+  "message": "4669786564207769746820737570706f72742066726f6d20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Fixed with support from Claude (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "task then qualifier",
+  "message": "46697865642062792068616e646c696e6720436c6175646520617320617574686f720a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Fixed by handling Claude as author (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "co-authored prose",
+  "message": "546869732077617320636f2d617574686f726564206279207468652047656d696e69206167656e740a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: This was co-authored by the Gemini agent (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "policy rejecting generated commits",
+  "message": "52656a65637420436c617564652067656e65726174656420636f6d6d6974730a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "policy rejecting this commit",
+  "message": "52656a65637420436c617564652067656e657261746564207468697320636f6d6d69740a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Reject Claude generated this commit (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "commit a tool generated",
+  "message": "436c617564652067656e657261746564207468697320636f6d6d69740a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Claude generated this commit (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "tool-generated errors",
+  "message": "48616e646c6520436c617564652d67656e657261746564206572726f72730a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "review feature",
+  "message": "537570706f727420436f70696c6f7420636f64652072657669657720696d706c656d656e74656420696e2074686520626f740a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "output without data",
+  "message": "48616e646c6520436c617564652d67656e6572617465642073747566660a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Handle Claude-generated stuff (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "author statement",
+  "message": "436c6175646520436f64652077726f746520746869730a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Claude Code wrote this (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "author statement after a product",
+  "message": "436c61756465204150492077726f746520746865207061727365720a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Claude API wrote the parser (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "byline with by",
+  "message": "4e6f7465732c20627920436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Notes, by Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "byline together",
+  "message": "5772697474656e20746f676574686572207769746820436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Written together with Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "byline plain with",
+  "message": "506169726564207769746820436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "byline and",
+  "message": "5279616e20616e6420436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "byline and authors",
+  "message": "5279616e20616e6420436c6175646520617320617574686f72730a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Ryan and Claude as authors (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "byline after a task",
+  "message": "4669782074686520706172736572207769746820436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Fix the parser with Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "byline task with product words",
+  "message": "4164642070617273696e6720737570706f7274207769746820436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "byline after an object",
+  "message": "52656a65637420436c617564652067656e65726174656420636f6d6d697473207769746820436f6465780a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Reject Claude generated commits with Codex (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "byline after an object, new clause",
+  "message": "52656a65637420436c617564652067656e65726174656420636f6d6d6974732e2050616972207769746820436f6465780a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Reject Claude generated commits. Pair with Codex (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "github possessive",
+  "message": "47656e657261746564207769746820476974487562277320436f70696c6f740a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Generated with GitHub's Copilot (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "versioned tool",
+  "message": "47656e657261746564207769746820436c6175646520342e350a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Generated with Claude 4.5 (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "zero-width split",
+  "message": "4669780a0a47656e657261746564207769746820436c61e2808b75646520436f64650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with Cla\u200bude Code (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "combining marks",
+  "message": "4669780a0a4765cc816e657261746564207769746820436c61cc817564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Ge\u0301nerated with Cla\u0301ude (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "fullwidth letters",
+  "message": "4669780a0aefbca7656e657261746564207769746820efbca36c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: \uff27enerated with \uff23laude (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "en dash trailer",
+  "message": "4669780a0a436fe28093617574686f726564e2809362793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Co\u2013authored\u2013by: Claude (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "dotless i",
+  "message": "4669780a0a436f2d617574686f7265642d62793a2047656dc4b16ec4b10a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Co-authored-by: Gem\u0131n\u0131 (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "dotted capital I",
+  "message": "4669780a0a436f2d617574686f7265642d62793a2047656dc4b06ec4b00a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Co-authored-by: Gem\u0130n\u0130 (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "tab in a trailer",
+  "message": "4669780a0a436f2d617574686f7265642d62793a09436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Co-authored-by:\tClaude (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "hangul with and without a final consonant",
+  "message": "46697820eab080eab0810a0a47656e657261746564207769746820436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with Claude (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "ligature",
+  "message": "4669780a0aefac8178656420627920436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: \ufb01xed by Claude (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "long line is cut to 120 characters",
+  "message": "4669780a0a47656e657261746564207769746820436c617564652078787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878780a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with Claude xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "CRLF line endings",
+  "message": "4669780d0a0d0a47656e657261746564207769746820436c6175646520436f64650d0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with Claude Code (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "bare CR line endings",
+  "message": "4669780d0d47656e657261746564207769746820436c6175646520436f64650d",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with Claude Code (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "folded trailer",
+  "message": "4669780a0a436f2d617574686f7265642d62793a20436f6e7472696275746f720a20202020436c61756465203c6e6f7265706c7940616e7468726f7069632e636f6d3e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Co-authored-by: Contributor Claude <noreply@anthropic.com> (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "folded tab continuation",
+  "message": "4669780a0a4e6f7465733a20736f6d6520636f6e746578740a0947656e65726174656420627920436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 4: Generated by Claude (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "folded twice",
+  "message": "4669780a0a436f2d617574686f7265642d62793a20410a2020420a2020436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Co-authored-by: A B Claude (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "continuation without a trailer",
+  "message": "4669780a0a2020696e64656e746564206c696e650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "quoted example inside a fence",
+  "message": "446f630a0a6060600a436f2d417574686f7265642d42793a20436c61756465203c6e6f7265706c7940616e7468726f7069632e636f6d3e0a6060600a0a54686174206973207468652072756c652e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "tilde fence",
+  "message": "446f630a0a7e7e7e20746578740a47656e657261746564207769746820436c6175646520436f64650a7e7e7e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "shorter fence inside a longer one",
+  "message": "446f630a0a606060600a6060600a47656e657261746564207769746820436c6175646520436f64650a606060600a6f6b0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "other fence inside a block",
+  "message": "446f630a0a6060600a7e7e7e0a47656e657261746564207769746820436c6175646520436f64650a6060600a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "closing fence with info",
+  "message": "446f630a0a6060600a60606020780a47656e657261746564207769746820436c6175646520436f64650a6060600a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "unclosed fence",
+  "message": "446f630a0a6060600a47656e657261746564207769746820436c6175646520436f64650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "four-space fence",
+  "message": "446f630a0a202020206060600a47656e657261746564207769746820436c6175646520436f64650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 4: Generated with Claude Code (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "indented closing fence",
+  "message": "446f630a0a6060600a4e6f7465733a2071756f7465640a2020206060600a47656e657261746564207769746820436c6175646520436f64650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 6: Generated with Claude Code (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "backtick info opens nothing",
+  "message": "446f630a0a60606020606e6f7420612066656e63650a47656e657261746564207769746820436c6175646520436f64650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 4: Generated with Claude Code (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "backtick info inside a block",
+  "message": "446f630a0a7e7e7e0a6060602060780a47656e657261746564207769746820436c6175646520436f64650a7e7e7e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "comment marker",
+  "message": "4669780a2320436f2d617574686f7265642d62793a20436c61756465203c6e6f7265706c7940616e7468726f7069632e636f6d3e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: # Co-authored-by: Claude <noreply@anthropic.com> (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "repeated comment markers",
+  "message": "4669780a232320436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: ## Co-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "editor template",
+  "message": "4669780a23204f6e206272616e636820636c617564652f666561747572650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "invalid UTF-8",
+  "message": "46697820fffe0a0a47656e657261746564207769746820436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with Claude (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "empty message",
+  "message": "",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "AI author name",
+  "message": "5075626c6973680a",
+  "author": "Claude <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "AI committer name",
+  "message": "5075626c6973680a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Claude Code <c@example.com> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  AI committer identity: Claude Code <c@example.com>\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "blocked author email",
+  "message": "5075626c6973680a",
+  "author": "Ryan <NoReply@Anthropic.com> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  AI author identity: Ryan <NoReply@Anthropic.com>\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "bot account email",
+  "message": "5075626c6973680a",
+  "author": "Helper <1+copilot-swe-agent[bot]@users.noreply.github.com> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  AI author identity: Helper <1+copilot-swe-agent[bot]@users.noreply.github.com>\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "human account email",
+  "message": "5075626c6973680a",
+  "author": "Ryan <1+ryanduguid@users.noreply.github.com> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "malformed author",
+  "message": "5075626c6973680a",
+  "author": "",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  author identity is malformed: \n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "non-printable author",
+  "message": "5075626c6973680a",
+  "author": "Ryan\tDuguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  author identity carries a non-printable character\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "replacement character in the email",
+  "message": "5075626c6973680a",
+  "author": "Ryan <r\ufffd@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  author identity carries a non-printable character\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "credit and AI identity",
+  "message": "4669780a0a47656e657261746564207769746820436c617564650a",
+  "author": "Claude <a@b.c> 1 +0000",
+  "committer": "Codex <a@b.c> -1 -0100",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with Claude (generated-with footer)\n  AI committer identity: Codex <a@b.c>\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "comment string",
+  "message": "4669780a3b20436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": ";",
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: ; Co-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "comment char",
+  "message": "4669780a2520436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": null,
+  "comment_char": "%",
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: % Co-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "comment string auto",
+  "message": "4669780a7c20436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": " AUTO ",
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: | Co-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "comment char auto and a string",
+  "message": "4669780a402047656e657261746564207769746820436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": "//",
+  "comment_char": "auto",
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: @ Generated with Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "fullwidth marker",
+  "message": "4669780aefbc8320436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": "\uff03",
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: \uff03 Co-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "marker folding to the same marker",
+  "message": "4669780aefbc8320436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": "#",
+  "comment_char": "\uff03",
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: \uff03 Co-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "marker folding to nothing",
+  "message": "4669780ae2808b20436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": "\u200b",
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: \u200b Co-authored-by: Claude (co-author trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "overlapping markers",
+  "message": "4669780a6162616261436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": "a",
+  "comment_char": "ab",
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: ababaCo-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "longer marker keeps the name",
+  "message": "4669780a23436f20436f2d617574686f7265642d62793a20436c617564650a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": "#Co",
+  "comment_char": "#",
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: #Co Co-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "longer marker and product prose",
+  "message": "4669780a23436f205075626c6973682074686520436c6175646520436f646520706c7567696e0a",
+  "author": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "committer": "Ryan Duguid <ryan@duguid.com.au> 1764460800 +1100",
+  "comment_string": "#Co",
+  "comment_char": "#",
+  "code": 0,
+  "stderr": ""
+ }
+]

@@ -279,7 +279,7 @@ jobs:
       - name: Shellcheck the scripts and tests
         if: matrix.python == '3.14'
         run: |
-          "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x scripts/*.sh tests/*.sh .github/actions/secrets-scan/*.sh
+          "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x scripts/*.sh tests/*.sh .github/actions/secrets-scan/*.sh scripts/commit-msg
 
       - name: Download and verify actionlint
         if: matrix.python == '3.14'
@@ -543,6 +543,18 @@ jobs:
           for harness in repin_issue binary_release verify_pypi; do
             python "tests/parity/$harness.py" --binary target/debug/release-policy
           done
+
+      # The commit-msg hook's Python runs on CPython 3.15, whose Unicode tables
+      # src/pyunicode.rs and src/pyunicodedata.rs copy.
+      - name: Set up Python for the commit-msg parity run
+        if: runner.os == 'Linux'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Compare the Rust commit-msg check with the Python hook
+        if: runner.os == 'Linux'
+        run: bash tests/test_commit_msg_parity.sh target/debug
 
       # A second, release-profile compile that no CI step uses, so pull requests
       # skip it; the tests already run the debug binary. Main, the weekly run

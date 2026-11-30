@@ -22,6 +22,12 @@ enum Command {
     /// Bind attribution statuses to one current PR snapshot and completed scan (scripts/attribution_status.py)
     #[command(name = "attribution-status", alias = "attribution_status")]
     AttributionStatus(cli_checks::AttributionArgs),
+    /// Refuse AI authorship credit in a commit message: the commit-msg hook's check (.githooks/commit-msg)
+    #[command(name = "commit-msg", alias = "commit_msg")]
+    CommitMsg {
+        /// The message file Git passes to the hook
+        message: PathBuf,
+    },
     /// Check a consumer's review index, verdict files and known-unknowns register (scripts/check_reviews.py)
     #[command(name = "check-reviews", alias = "check_reviews")]
     CheckReviews(cli_checks::ReviewsArgs),
@@ -449,6 +455,11 @@ fn execute(cli: Cli) -> Result<i32> {
         Command::RepinIssue { command } => return run_repin_issue(&cwd, command),
         Command::BinaryRelease { command } => return Ok(exec_binary_release(command)),
         Command::VerifyPypi(args) => return Ok(run_verify_pypi(args)),
+        Command::CommitMsg { message } => {
+            return Ok(release_policy::commit_msg::run(&message, |name| {
+                std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
+            }));
+        }
     }
     Ok(0)
 }

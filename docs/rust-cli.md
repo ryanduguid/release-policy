@@ -52,6 +52,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/repin_issue.py` | `release-policy repin-issue` |
 | `scripts/required_checks.py` | `release-policy required-checks` |
 | `scripts/verify_pypi.py` | `release-policy verify-pypi` |
+| `.githooks/commit-msg` (its Python check) | `release-policy commit-msg` |
 | `scripts/verify_skills.py` | `release-policy verify-skills` |
 
 For example, `python scripts/python_release.py tag --tag v1.2.3 --tag-prefix v`
@@ -63,6 +64,17 @@ release `POLICY_RELEASE` and `POLICY_COMMIT` name in `src/init.rs`. After a
 release, move both, with the goldens in `tests/data/init`, in one pull request;
 `tests/test_init_goldens.py` checks that the pin is the commit of the tag it
 names and that the release's workflows accept each golden's inputs.
+
+`release-policy commit-msg <message file>` is the commit-msg hook's check. It
+reads the author and committer identities from `AUTHOR_IDENT` and
+`COMMITTER_IDENT` and the comment settings from `COMMENT_STRING` and
+`COMMENT_CHAR`, as the Python check did, and writes the same report and exit
+code. `scripts/commit-msg` is the hook that sets them and runs it; it
+replaces `.githooks/commit-msg` once a release has the command.
+`tests/rust/data/commit_msg_goldens.json` holds the Python check's answers
+(`tests/parity/commit_msg_goldens.py` records them), and
+`tests/test_commit_msg_parity.sh` runs both hooks on every hook test case and a
+generated corpus and fails on any difference in exit code or standard error.
 
 `scripts/build_skill_bundle.py`, which `publish-archives.yml` runs, has no Rust
 command yet. `release-policy verify-pypi` verifies the PyPI JSON and Integrity

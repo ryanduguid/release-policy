@@ -14,7 +14,7 @@ use num_bigint::BigInt;
 
 use crate::pyunicode as tables;
 
-fn in_table(cp: u32, table: &[(u32, u32)]) -> bool {
+pub(crate) fn in_table(cp: u32, table: &[(u32, u32)]) -> bool {
     table
         .binary_search_by(|&(lo, hi)| {
             if hi < cp {
