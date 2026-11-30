@@ -454,7 +454,8 @@ mod tests {
             unfinished(&"boom"),
             "commit-msg: the check panicked. Commit refused."
         );
-        let error = Regex::new("(").expect_err("an unclosed group");
+        // What pattern::checked unwinds with when the VM stack runs out.
+        let error = fancy_regex::Error::RuntimeError(fancy_regex::RuntimeError::StackOverflow);
         assert!(unfinished(&error).contains("a line may be too long"));
     }
 }
