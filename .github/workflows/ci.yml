@@ -279,7 +279,7 @@ jobs:
       - name: Shellcheck the scripts and tests
         if: matrix.python == '3.14'
         run: |
-          "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x scripts/*.sh tests/*.sh .github/actions/secrets-scan/*.sh
+          "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x scripts/*.sh tests/*.sh .github/actions/secrets-scan/*.sh scripts/commit-msg
 
       - name: Download and verify actionlint
         if: matrix.python == '3.14'
@@ -474,6 +474,8 @@ jobs:
       CARGO_TERM_COLOR: never
       # rust-toolchain.toml pins the same release.
       RUST_TOOLCHAIN: "1.99.1"
+      # The commit-msg corpus test fails without its file on this leg.
+      COMMIT_MSG_CORPUS_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -499,6 +501,35 @@ jobs:
 
       - name: Lint the CLI and its tests
         run: cargo clippy --locked --all-targets -- -D warnings
+
+      # The corpus test in tests/rust/commit_msg.rs compares the Rust
+      # commit-msg check with these answers in one process. CPython 3.15 gives
+      # them, as src/pyunicode.rs and src/pyunicodedata.rs copy its tables; it
+      # stays off PATH so the tests keep the runner's Python.
+      - name: Set up Python for the commit-msg corpus
+        if: runner.os == 'Linux'
+        id: corpus-python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+          update-environment: false
+
+      # The committed goldens and Unicode tables must be what this CPython
+      # gives now, so a change to the Python hook or a new Python cannot leave
+      # them stale.
+      - name: Record the Python commit-msg check's answers on the generated corpus
+        if: runner.os == 'Linux'
+        env:
+          PY: ${{ steps.corpus-python.outputs.python-path }}
+        run: |
+          LD_LIBRARY_PATH="$(dirname "$(dirname "$PY")")/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH
+          "$PY" -I tests/parity/commit_msg_goldens.py --corpus "$RUNNER_TEMP/commit_msg_corpus.json"
+          echo "COMMIT_MSG_CORPUS=$RUNNER_TEMP/commit_msg_corpus.json" >>"$GITHUB_ENV"
+          "$PY" -I tests/parity/commit_msg_goldens.py
+          "$PY" -I tests/parity/pyunicodedata_tables.py
+          rustfmt --edition 2024 src/pyunicodedata.rs
+          git diff --exit-code -- tests/rust/data/commit_msg_goldens.json src/pyunicodedata.rs
 
       # The floor is the measured line coverage, rounded down (92.15% on
       # 19 October 2026). Raise it with the tests, never lower it to pass.
@@ -543,6 +574,18 @@ jobs:
           for harness in repin_issue binary_release verify_pypi check_gates; do
             python "tests/parity/$harness.py" --binary target/debug/release-policy
           done
+
+      # The commit-msg hook's Python runs on CPython 3.15, whose Unicode tables
+      # src/pyunicode.rs and src/pyunicodedata.rs copy.
+      - name: Set up Python for the commit-msg parity run
+        if: runner.os == 'Linux'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Compare the Rust commit-msg check with the Python hook
+        if: runner.os == 'Linux'
+        run: bash tests/test_commit_msg_parity.sh target/debug
 
       # A second, release-profile compile that no CI step uses, so pull requests
       # skip it; the tests already run the debug binary. Main, the weekly run

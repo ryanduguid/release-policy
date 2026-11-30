@@ -1,3 +1,7 @@
+# Unreleased
+
+- `release-policy commit-msg` checks a commit message and the commit's identities for AI authorship credit, with the same rules, report and exit code as the Python check in `.githooks/commit-msg`. `scripts/commit-msg` is a hook that runs it and needs no Python.
+
 # v0.6.0
 
 Released 30 November 2026.
