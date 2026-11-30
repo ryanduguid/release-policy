@@ -805,11 +805,22 @@ fn run_binary_accept(a: BinaryAcceptArgs) -> Result<String> {
 }
 
 fn run_check_gates(args: &[String]) -> i32 {
-    let variable = |name| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
-    let (results, event) = (variable("RESULTS"), variable("GITHUB_EVENT_NAME"));
+    // clap consumes a leading `--`, which the script read as WORKFLOW: put it back.
+    let dashed = std::env::args_os().nth(2).is_some_and(|word| word == "--");
+    let args = [&vec!["--".to_string(); usize::from(dashed)][..], args].concat();
+    // Lossy conversion could merge distinct keys, so a non-Unicode RESULTS fails.
+    let results = match std::env::var_os("RESULTS").map(std::ffi::OsString::into_string) {
+        Some(Err(_)) => {
+            print("release-policy: RESULTS is not valid Unicode\n", true);
+            return 1;
+        }
+        Some(Ok(text)) => Some(text),
+        None => None,
+    };
+    let event = std::env::var_os("GITHUB_EVENT_NAME").map(|v| v.to_string_lossy().into_owned());
     let mut out = String::new();
     let outcome = check_gates::run(
-        args,
+        &args,
         results.as_deref(),
         event.as_deref(),
         &check_gates::SystemGit,

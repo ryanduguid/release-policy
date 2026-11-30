@@ -447,3 +447,59 @@ fn the_underscored_alias_and_help_reach_the_check() {
         );
     }
 }
+
+/// A repository whose only workflow has the jobs `test` and `gate`, and a
+/// `check-gates` command on it that passes the arguments and `RESULTS` as bytes.
+fn run_raw(args: &[&std::ffi::OsStr], results: &std::ffi::OsStr) -> (i32, String) {
+    let jobs = "jobs:\n  test:\n    runs-on: linux\n  gate:\n    runs-on: linux\n";
+    let mut files = Map::new();
+    files.insert(".github/workflows/ci.yml".into(), json!(jobs));
+    let home = support::tempdir();
+    let root = fixture(home.path(), None, &files);
+    let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
+        .arg("check-gates")
+        .args(args)
+        .current_dir(&root)
+        .env_clear()
+        .envs(environment(home.path()))
+        .env("RESULTS", results)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n");
+    (out.status.code().unwrap(), stderr)
+}
+
+#[test]
+fn a_leading_double_dash_is_an_argument_as_in_the_script() {
+    let args = ["--", ".github/workflows/ci.yml", "gate"].map(std::ffi::OsStr::new);
+    let results = std::ffi::OsStr::new(r#"{"test":{"result":"success"}}"#);
+    let (code, stderr) = run_raw(&args, results);
+    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(
+        stderr,
+        "ValueError: expected WORKFLOW GATE [--exempt JOB ...] [--no-results]\n"
+    );
+}
+
+// Linux file systems, arguments and environments carry any bytes.
+#[cfg(target_os = "linux")]
+#[test]
+fn non_unicode_input_never_passes() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let args = [".github/workflows/ci.yml", "gate"].map(OsStr::new);
+    // The script decoded these keys lossily and failed on the second; a lossy
+    // read here would merge them and let the last, a success, win.
+    let results = b"{\"test\":{\"result\":\"success\"},\"a\xff\":{\"result\":\"failure\"},\"a\xfe\":{\"result\":\"success\"}}";
+    let (code, stderr) = run_raw(&args, OsStr::from_bytes(results));
+    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(stderr, "release-policy: RESULTS is not valid Unicode\n");
+
+    // An argument that is not UTF-8 is clap's usage error, exit 2.
+    let args = [
+        OsStr::from_bytes(b".github/workflows/ci\xff.yml"),
+        OsStr::new("gate"),
+    ];
+    let (code, stderr) = run_raw(&args, OsStr::new("{}"));
+    assert_eq!(code, 2, "{stderr}");
+}

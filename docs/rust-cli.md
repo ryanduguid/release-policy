@@ -118,7 +118,8 @@ Consumers switch after a release carries the command.
 
 ## Differences from the scripts
 
-These are the only known behaviour differences. Each keeps the exit code.
+These are the only known behaviour differences. None makes a failing run pass;
+the exit code is unchanged except where a difference below says otherwise.
 
 - Usage errors and `--help` text come from clap, not argparse; usage errors
   still exit 2. Abbreviated long options, such as `--ver` for `--version`, are
@@ -138,7 +139,14 @@ These are the only known behaviour differences. Each keeps the exit code.
   double-quoted job name `check-gates` reads it as an unknown name, which can
   only make the check stricter.
 - `check-gates` words a failed Git call as Python 3.14 did, quotes and all, and
-  takes `--help` as an argument, as the script did.
+  takes `--help` as an argument, as the script did. A leading `--` is also an
+  argument, as in the script, so `check-gates -- WORKFLOW GATE` exits 1 with the
+  script's usage error.
+- `check-gates` exits 1 with `release-policy: RESULTS is not valid Unicode` when
+  `RESULTS` holds bytes that are not UTF-8 (Linux). The script decoded them
+  lossily, so distinct keys could collapse; `toJSON(needs)` never produces such
+  bytes. A command-line argument that is not valid UTF-8 exits 2 with clap's
+  usage text, where the script accepted it: stricter, and still non-zero.
 - A TOML integer outside the 64-bit range or a float that overflows to
   infinity makes `pyproject.toml` invalid; `tomllib` accepted both.
 - A pattern passed to the library's `egress::scan_text` in place of the
