@@ -131,9 +131,10 @@ fn null_device() -> &'static str {
     if cfg!(windows) { "NUL" } else { "/dev/null" }
 }
 
-/// The isolated environment a fixture and the binary run in.
+/// The isolated environment a fixture and the binary run in; coverage runs
+/// keep the profile path so the binary's runs are measured.
 fn environment(home: &Path) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = ["PATH", "SystemRoot", "TEMP", "TMP"]
+    let mut env: Vec<(String, String)> = ["PATH", "SystemRoot", "TEMP", "TMP", "LLVM_PROFILE_FILE"]
         .into_iter()
         .filter_map(|key| {
             std::env::var(key)
@@ -419,7 +420,8 @@ fn base_with(name: &[u8], contents: &[u8]) -> Value {
     )
 }
 
-#[cfg(unix)]
+// Linux file systems keep any bytes in a name; APFS and NTFS refuse these.
+#[cfg(target_os = "linux")]
 #[test]
 fn undecodable_base_paths_fail_with_one_line() {
     let answer = base_with(b"\xff.yml", b"name: x\n");

@@ -31,7 +31,7 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 | `tests/test_binary_release.py` | `tests/rust/binary_release.rs` | `tests/parity/binary_release.py` (`47` inputs compared, `0` unexplained differences) |
 | (none) | `tests/rust/archive_corpus.rs` | `tests/parity/archive_corpus.py` (`440` crafted archives; every one the port accepts extracted alike by `7` readers, `0` mismatches) |
 | `tests/test_verify_pypi.py` | `tests/rust/verify_pypi.rs` | `tests/parity/verify_pypi.py` (`24` inputs compared, `0` unexplained differences) |
-| `tests/test_check_gates.py` and the consumers' gate tests | `tests/rust/check_gates.rs` | `tests/parity/check_gates.py` (`201` inputs compared, `0` unexplained differences) |
+| `tests/test_check_gates.py` and the consumers' gate tests | `tests/rust/check_gates.rs` | `tests/parity/check_gates.py` (`202` inputs compared, `0` unexplained differences) |
 
 ## Dependency and `deny.toml` changes
 
