@@ -806,8 +806,9 @@ fn run_binary_accept(a: BinaryAcceptArgs) -> Result<String> {
 
 fn run_check_gates(args: &[String]) -> i32 {
     // clap consumes a leading `--`, which the script read as WORKFLOW: put it back.
-    // Every argument is UTF-8 here, or clap has already refused the line.
-    let dashed = std::env::args().nth(2).is_some_and(|word| word == "--");
+    // Only the position is read; the value decides nothing but whether to add `--` back.
+    // nosemgrep: rust.lang.security.args-os.args-os
+    let dashed = std::env::args_os().nth(2).is_some_and(|word| word == "--");
     let args = [&vec!["--".to_string(); usize::from(dashed)][..], args].concat();
     // Lossy conversion could merge distinct keys, so a non-Unicode RESULTS fails.
     let results = match std::env::var_os("RESULTS").map(std::ffi::OsString::into_string) {
