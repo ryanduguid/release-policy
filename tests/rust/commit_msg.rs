@@ -24,6 +24,25 @@ fn matches_the_python_check_on_every_recorded_case() {
         serde_json::from_str(include_str!("data/commit_msg_goldens.json")).unwrap();
     let cases = goldens.as_array().unwrap();
     assert_eq!(cases.len(), 97);
+    assert_matches_python(cases);
+}
+
+/// The generated corpus whose Python answers
+/// `commit_msg_goldens.py --corpus` writes on each Linux CI run, into the
+/// file COMMIT_MSG_CORPUS names. Without it, as on a local run, the test
+/// has nothing to compare.
+#[test]
+fn matches_the_python_check_on_the_generated_corpus() {
+    let Some(path) = std::env::var_os("COMMIT_MSG_CORPUS") else {
+        return;
+    };
+    let corpus: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let cases = corpus.as_array().unwrap();
+    assert_eq!(cases.len(), 7104);
+    assert_matches_python(cases);
+}
+
+fn assert_matches_python(cases: &[Value]) {
     for case in cases {
         let text = |key: &str| case[key].as_str();
         let message = bytes(text("message").unwrap());
@@ -42,8 +61,10 @@ fn matches_the_python_check_on_every_recorded_case() {
         assert_eq!(
             (code, stderr.as_str()),
             (case["code"].as_i64().unwrap(), text("stderr").unwrap()),
-            "{}",
-            text("label").unwrap()
+            "{}: {:?} by {:?}",
+            text("label").unwrap(),
+            String::from_utf8_lossy(&message),
+            text("author").unwrap()
         );
     }
 }

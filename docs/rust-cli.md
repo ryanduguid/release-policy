@@ -73,8 +73,11 @@ code. `scripts/commit-msg` is the hook that sets them and runs it; it
 replaces `.githooks/commit-msg` once a release has the command.
 `tests/rust/data/commit_msg_goldens.json` holds the Python check's answers
 (`tests/parity/commit_msg_goldens.py` records them), and
-`tests/test_commit_msg_parity.sh` runs both hooks on every hook test case and a
-generated corpus and fails on any difference in exit code or standard error.
+`tests/test_commit_msg_parity.sh` runs both hooks on every hook test case and
+fails on any difference in exit code or standard error. A generated corpus of
+7,104 credits and look-alikes is compared in one process: CI records the
+Python check's answers with `commit_msg_goldens.py --corpus` and the corpus
+test in `tests/rust/commit_msg.rs` compares the Rust check with each.
 
 `scripts/build_skill_bundle.py`, which `publish-archives.yml` runs, has no Rust
 command yet. `release-policy verify-pypi` verifies the PyPI JSON and Integrity

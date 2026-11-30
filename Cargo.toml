@@ -119,6 +119,17 @@ path = "tests/rust/verify_pypi.rs"
 name = "commit_msg"
 path = "tests/rust/commit_msg.rs"
 
+# Unoptimised, these take about 7 seconds to compile commit-msg's Unicode
+# patterns on each run, and the hook parity run starts the debug binary 100 times.
+[profile.dev.package.regex-syntax]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.fancy-regex]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = true
