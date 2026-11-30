@@ -22,6 +22,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import runpy
 import subprocess
 import sys
@@ -108,6 +109,14 @@ CASES = [
     ("backtick info inside a block", "Doc\n\n~~~\n``` `x\nGenerated with Claude Code\n~~~\n"),
     ("comment marker", "Fix\n# Co-authored-by: Claude <noreply@anthropic.com>\n"),
     ("repeated comment markers", "Fix\n## Co-authored-by: Claude\n"),
+    ("a long run of comment markers", "Fix\n\n" + "#" * 200 + " Claude-Session: 01ab\n"),
+    ("a capitalised credit after a marker", "Fix\n#GENERATED WITH CLAUDE\n"),
+    ("a name straight after punctuation", "Docs by #Claude\n"),
+    ("a name straight after a digit", "Docs by 9Claude\n"),
+    ("a name straight after a letter", "Docs by xClaude\n"),
+    ("a name straight after an underscore", "Docs by _Claude\n"),
+    ("a name straight after a non-ASCII letter", "Docs by éClaude\n"),
+    ("a Kelvin sign starting a name", "Fix\n\nGenerated with Kiro-agent\n"),
     ("editor template", "Fix\n# On branch claude/feature\n"),
     ("invalid UTF-8", b"Fix \xff\xfe\n\nGenerated with Claude\n"),
     ("empty message", ""),
@@ -220,8 +229,21 @@ def spelled(pattern):
     `(?:a|b)` groups, `[...]` classes and the quantifiers `?`, `+` and `*`. Any
     other syntax raises, so a table cannot gain an alternative the corpus
     skips."""
+    def paired(parts, picks, source):
+        """The text of one option of each part. `\\b` is spelled as nothing, so
+        when `source` does not match that text, change the pick of one part,
+        the part with the fewest options first."""
+        trials = [picks] + [picks[:j] + [other] + picks[j + 1 :]
+                            for j in sorted(range(len(parts)), key=lambda j: len(parts[j]))
+                            for other in range(len(parts[j]))]
+        for trial in trials:
+            text = "".join(options[pick] for options, pick in zip(parts, trial))
+            if re.fullmatch(source, text, re.I):
+                return text
+        raise ValueError("cannot spell %r" % source)
+
     def sequence(pos):
-        parts = []
+        start, parts = pos, []
         while pos < len(pattern) and pattern[pos] not in "|)":
             char = pattern[pos]
             if pattern.startswith("(?:", pos):
@@ -248,7 +270,8 @@ def spelled(pattern):
                 pos += 1
             parts.append(options)
         count = max([len(options) for options in parts] + [1])
-        return ["".join(options[i % len(options)] for options in parts) for i in range(count)], pos
+        picks = [[i % len(options) for options in parts] for i in range(count)]
+        return [paired(parts, each, pattern[start:pos]) for each in picks], pos
 
     def group(pos):
         options = []
@@ -280,6 +303,18 @@ def rule_tables(check_path):
             os.environ.update(saved)
 
 
+# (word, refused?, line): each refused line is accepted once the word leaves
+# the prose grammar, apart from the descriptors, which a later pass also reads.
+PROSE_WORDS = [("via", True, "Docs generated via Devin"), ("via", False, "Docs generated via the importer"),
+               ("using", True, "Docs generated using Devin"), ("using", False, "Docs generated using the importer"),
+               ("alongside", True, "Paired alongside with Devin"), ("alongside", False, "Paired with Devin"),
+               ("assistance", True, "Docs fixed by handling Devin assistance"),
+               ("assistance", False, "Docs fixed by handling Devin errors"),
+               ("assistance", True, "Docs fixed by handling assistance from Devin"),
+               ("assistance", False, "Docs fixed by handling errors from Devin")] + [
+    (word, True, "Docs generated with the %s Devin" % word) for word in ("ai", "assistant", "agent", "bot")]
+
+
 def alternatives(check_path):
     """(alternative, refused?, case): a refused and an accepted line for each
     alternative of each rule table, generated from the Python check's tables."""
@@ -288,15 +323,23 @@ def alternatives(check_path):
     keys = session.split(vendor + r"[-_ ]?", 1)[1].removesuffix(":")
     for v in spelled(vendor):
         for refused, line in ((True, "Co-authored-by: Someone %s" % v), (True, "\U0001F916 Made with %s" % v),
-                              (True, "%s-session: 01ab" % v), (False, "Publish the %s plugin" % v)):
+                              (True, "%s-session: 01ab" % v), (False, "Publish the %s plugin" % v),
+                              (False, "Co-authored-by: Someone %s" % v[:-1])):
             yield "vendor " + v, refused, ("alternative", "Fix\n\n%s\n" % line)
+        # The AI-name suffixes without `[bot]`, which spelled() pairs them with.
+        for refused, ident in ((True, v + " agent"), (True, v + "-bot"), (False, v + " agents")):
+            yield "AI name suffix " + ident, refused, ("alternative", "Publish\n", "%s <a@example.com> 1 +0000" % ident)
     for d in spelled(tables["DOMAIN"]):
         for refused, line in ((True, "https://%s/x" % d), (False, "https://%s.example/x" % d)):
             yield "domain " + d, refused, ("alternative", "Fix\n\n%s\n" % line)
     for verb in spelled(tables["CREDIT_VERB"]):
-        for refused, line in ((True, "%s-by: Devin" % verb.title()), (True, "Docs %s by Devin" % verb),
+        # 'by', or 'with' straight after fixed or handled, refuses whatever the
+        # verb; after the comma only the credit verb refuses the line.
+        for refused, line in ((True, "%s-by: Devin" % verb.title()), (True, "Docs %s, with Devin" % verb),
                               (False, "%s-by: Ryan Duguid" % verb.title())):
             yield "credit verb " + verb, refused, ("alternative", "Fix\n\n%s\n" % line)
+    for word, refused, line in PROSE_WORDS:
+        yield "prose word " + word, refused, ("alternative", "Fix\n\n%s\n" % line)
     for key in spelled(keys):
         for refused, line in ((True, "Codex-%s: 019a" % key), (False, "Ryan-%s: 019a" % key)):
             yield "session key " + key, refused, ("alternative", "Fix\n\n%s\n" % line)

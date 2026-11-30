@@ -21,6 +21,7 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 | `scripts/repin_issue.py` | `src/repin_issue.rs`, `src/main.rs` (`RepinIssue`) | Ports `WORKFLOW`, `ACTION`, `ACTION_DIRECTORY`, `BASELINE`, `TITLE`, `BOT`, `MAX_ISSUE_PAGES`, `canonical_digest`, `system_git`, `system_gh`, `pin_is_current`, `unchanged_since`, `prepare`, `issue_body`, `open_issues`, `publish` and `prepare`/`publish` CLI subcommands. |
 | `scripts/binary_release.py` | `src/binary_release/`, `src/main.rs` (`BinaryRelease`) | Ports constants (`MAX_MEMBERS`, `MAX_MEMBER_BYTES`, `MAX_ARCHIVE_BYTES`, `MAX_DECOMPRESSED_BYTES`, `DOCUMENTS`, `REQUIRED_DOCUMENTS`, `WINDOWS_SYSTEM_DLLS`, `TARGETS`), `handoff_spec`, `asset_name`, `binaries`, `data_names`, `member_names`, `cargo_package`, `find_documents`, `resolve_path`, `find_data_files`, `package`, `verify`, `smoke`, `needed_libraries`, `macho_linkage`, `linkage`, `toolchain`, `receive`, `sbom_lists`, `handoff_names`, `digests`, `accept`, `trusted_bases`, `confined_path` and all 12 subcommands (`cargo-package`, `toolchain`, `package`, `verify`, `receive`, `smoke`, `linkage`, `macho-linkage`, `sbom-lists`, `digests`, `assets`, `accept`). |
 | `scripts/verify_pypi.py` | `src/verify_pypi/`, `src/main.rs` (`VerifyPypi`) | Ports `PYPI`, `INTEGRITY_ACCEPT`, `MAX_RESPONSE_BYTES`, `ATTEMPTS`, `DELAY`, `fetch`/`fetch_with_config`, `certificate_commit`, `verify_attestations`, `verify_publication`/`verify_publication_with` and the `verify-pypi` CLI command. |
+| `.githooks/commit-msg` (its Python check) | `src/commit_msg/`, `src/pyunicodedata.rs`, `src/main.rs` (`CommitMsg`), `scripts/commit-msg` | Ports `VENDOR`, `DOMAIN`, `AI_NAME`, `CREDIT_VERB`, `BLOCKED_EMAILS`, the 6 line patterns, the prose credit grammar, `comparable`, the comment-marker readings, fences, trailer folding and both identity checks, with the hook's report and exit code. |
 | `.github/ci/check_gates.py` | `src/check_gates/`, `src/main.rs` (`CheckGates`) | Ports `job_key`, `without_comment`, `literal_name`, `block`, `matrix_values`, `reported_names`, `start_job`, `parse_jobs`, `job_ids`, `possible_context`, `workflow_modes`, `gate_kept`, `context_sources`, `base_jobs`, `workflow_file`, `base_workflow_paths`, `git` and `main`, with the script's one-line configuration errors. |
 
 ## Test correspondence
@@ -32,6 +33,14 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 | (none) | `tests/rust/archive_corpus.rs` | `tests/parity/archive_corpus.py` (`440` crafted archives; every one the port accepts extracted alike by `7` readers, `0` mismatches) |
 | `tests/test_verify_pypi.py` | `tests/rust/verify_pypi.rs` | `tests/parity/verify_pypi.py` (`24` inputs compared, `0` unexplained differences) |
 | `tests/test_check_gates.py` and the consumers' gate tests | `tests/rust/check_gates.rs` | `tests/parity/check_gates.py` (`202` inputs compared, `0` unexplained differences) |
+| `tests/test_commit_msg_hook.sh` and `tests/test_commit_msg_hook_cases.sh` | `tests/rust/commit_msg.rs` | `tests/test_commit_msg_parity.sh` runs both hooks on every hook test case; `tests/parity/commit_msg_goldens.py` records the goldens and a `7,630`-case corpus (`0` differences) |
+
+The commit-msg port keeps 2 Python files, both test and regeneration tooling
+outside the hook path: `tests/parity/commit_msg_goldens.py` and
+`tests/parity/pyunicodedata_tables.py`. They need CPython itself: its
+`unicodedata` and `re` are the reference that `src/pyunicodedata.rs` and the
+goldens copy, and the Python hook is the parity oracle. Neither
+`scripts/commit-msg` nor the release archive carries them.
 
 ## Dependency and `deny.toml` changes
 

@@ -7,15 +7,16 @@
 //! message and identity rules of `.github/actions/no-ai-attribution/action.yml`.
 //! The patterns keep Python's spelling and `pattern::py_re` translates them, so a
 //! change to the action copies across line for line. Matching follows CPython
-//! 3.15's `re` and `unicodedata`: `\w`, `\s` and `\b` use its tables, and under
-//! `re.I` an ASCII `i` also matches U+0131, as Python's does.
+//! 3.15's `re` and `unicodedata`: `\s` uses its table, `\w` and `\b` its word
+//! table through `pattern::for_matching`, and under `re.I` an ASCII `i` also
+//! matches U+0131, as Python's does.
 
 mod pattern;
 mod prose;
 
 use crate::py;
 use fancy_regex::Regex;
-use pattern::{checked, comparable, compile_full, compile_match, lstrip, match_end};
+use pattern::{checked, comparable, compile_full, compile_match, for_matching, lstrip, match_end};
 use prose::prose_credit;
 use std::collections::HashSet;
 use std::path::Path;
@@ -64,7 +65,10 @@ const BLOCKED_EMAILS: [&str; 3] = [
     "cascade@windsurf.com",
 ];
 
-static RX: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
+static RX: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(line_rules);
+
+/// The line rules, in the order the hook tries them.
+fn line_rules() -> Vec<(&'static str, Regex)> {
     let (v, cv) = (VENDOR, CREDIT_VERB);
     [
         ("co-author trailer", format!(r"^\s*co-?authored-by:\s*.*{v}")),
@@ -91,7 +95,7 @@ static RX: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
     .into_iter()
     .map(|(name, pattern)| (name, compile_match(&pattern, true)))
     .collect()
-});
+}
 
 static FENCE: LazyLock<Regex> = LazyLock::new(|| {
     compile_match(
@@ -226,8 +230,9 @@ fn line_hit(text: &str, at: usize, markers: &[String]) -> Option<String> {
     all.extend(readings(&comparable(text), markers));
     for reading in all {
         let reading = comparable(&reading);
+        let matched = for_matching(&reading);
         for (name, rx) in RX.iter() {
-            if match_end(rx, &reading).is_some() {
+            if match_end(rx, &matched).is_some() {
                 return Some(format!("line {at}: {shown} ({name})"));
             }
         }
@@ -266,8 +271,9 @@ fn check_identity(role: &str, raw: &[u8], failures: &mut Vec<String>) {
     }
     let (name, email) = (comparable(name), comparable(email));
     let (name, email) = (py::strip(&name), py::strip(&email));
-    let account = checked(ACCOUNT.captures(email));
-    if match_end(&AI_NAME_FULL, name).is_some()
+    let matched_email = for_matching(email);
+    let account = checked(ACCOUNT.captures(matched_email.as_str()));
+    if match_end(&AI_NAME_FULL, &for_matching(name)).is_some()
         || BLOCKED_EMAILS.contains(&py::casefold(email).as_str())
         || account.is_some_and(|account| match_end(&AI_NAME_FULL, &account[1]).is_some())
     {
@@ -363,6 +369,16 @@ pub fn report(failures: &[String]) -> String {
     out
 }
 
+/// Why a check that unwound refused the commit: a match the regex engine
+/// could not finish (`pattern::checked`), or a panic.
+fn unfinished(payload: &(dyn std::any::Any + Send)) -> &'static str {
+    if payload.is::<fancy_regex::Error>() {
+        "commit-msg: the check could not finish; a line may be too long. Commit refused."
+    } else {
+        "commit-msg: the check panicked. Commit refused."
+    }
+}
+
 /// Check the message file with the identities and comment settings in
 /// `env`; write any report to standard error and return the exit code.
 pub fn run(message: &Path, env: impl Fn(&str) -> Option<Vec<u8>>) -> i32 {
@@ -382,16 +398,80 @@ pub fn run(message: &Path, env: impl Fn(&str) -> Option<Vec<u8>>) -> i32 {
         comment_string: comment_string.as_deref(),
         comment_char: comment_char.as_deref(),
     };
-    // A match the regex engine cannot finish (pattern::checked) unwinds here.
-    let Ok(failures) = std::panic::catch_unwind(|| check(&input)) else {
-        eprintln!(
-            "commit-msg: the check could not finish; a line may be too long. Commit refused."
-        );
-        return 1;
+    let failures = match std::panic::catch_unwind(|| check(&input)) {
+        Ok(failures) => failures,
+        Err(payload) => {
+            eprintln!("{}", unfinished(payload.as_ref()));
+            return 1;
+        }
     };
     if failures.is_empty() {
         return 0;
     }
     eprint!("{}", report(&failures));
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn best(run: impl Fn()) -> Duration {
+        (0..5)
+            .map(|_| {
+                let start = Instant::now();
+                run();
+                start.elapsed()
+            })
+            .min()
+            .expect("5 runs")
+    }
+
+    /// Each commit is a new process, so building the patterns is paid on every
+    /// one. Measured against compiles of CPython's `\w` table, which every `\w`
+    /// and `\b` copied before `pattern::for_matching` (about 920 copies a run),
+    /// so a loaded machine slows both sides alike. The build now costs about
+    /// 95 such compiles; before, it took 12 times as long.
+    #[test]
+    fn building_the_patterns_costs_less_than_300_compiles_of_the_full_word_class() {
+        let patterns = best(|| {
+            drop(line_rules());
+            drop(prose::build());
+            drop(compile_full(&AI_NAME, true));
+        });
+        let full = best(|| {
+            for _ in 0..300 {
+                drop(Regex::new(&py::W).expect("the class compiles"));
+            }
+        });
+        assert!(patterns < full, "{patterns:?} against {full:?}");
+    }
+
+    /// A line of comment markers is read once per marker, and each reading
+    /// scans for a tool name. Before `prose::TOOL` gained `(?=\w)`, a scan over
+    /// markers cost 16 times one over letters: 3,000 '#' took 65 s.
+    #[test]
+    fn a_name_scan_over_comment_markers_costs_about_what_one_over_letters_does() {
+        let line = |filler: &str| format!("{} Claude-Session: 01ab", filler.repeat(2000));
+        let (marks, letters) = (line("#"), line("x"));
+        let marks = best(|| {
+            std::hint::black_box(prose_credit(&marks));
+        });
+        let letters = best(|| {
+            std::hint::black_box(prose_credit(&letters));
+        });
+        assert!(marks < letters * 5, "{marks:?} against {letters:?}");
+    }
+
+    #[test]
+    fn a_panic_is_reported_as_a_panic() {
+        assert_eq!(
+            unfinished(&"boom"),
+            "commit-msg: the check panicked. Commit refused."
+        );
+        // What pattern::checked unwinds with when the VM stack runs out.
+        let error = fancy_regex::Error::RuntimeError(fancy_regex::RuntimeError::StackOverflow);
+        assert!(unfinished(&error).contains("a line may be too long"));
+    }
 }

@@ -33,27 +33,65 @@ pub(super) fn compile_full(pattern: &str, ignore_case: bool) -> Regex {
     compile(&format!(r"\A(?:{pattern})\z"), ignore_case)
 }
 
-/// One escape after a backslash: `\w`, `\s` and `\b` as CPython's tables
-/// give them, `\uXXXX` and `\UXXXXXXXX` in fancy-regex's spelling.
+/// The stand-in for every non-ASCII word character but U+0131 in the text the
+/// patterns match: a letter with no case partner and no decomposition.
+const STAND_IN: char = '\u{1C0}';
+
+/// Python's `\w` on text `for_matching` gave: ASCII word characters, U+0131
+/// (an `i` under `re.I`) and the stand-in. CPython's own table has 779 ranges,
+/// and copying it into each `\w` made building the patterns the cost of a run.
+const WORD: &str = r"0-9A-Za-z_\x{131}\x{1C0}";
+
+/// The text the patterns match: each non-ASCII word character except U+0131
+/// becomes the stand-in. No pattern names a non-ASCII word character
+/// (`assert_not_word`), so the patterns tell them apart only as word
+/// characters and answer the same on either text. Other characters stay.
+pub(super) fn for_matching(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_ascii() || c == '\u{131}' || !py::in_table(c as u32, crate::pyunicode::WORD) {
+                c
+            } else {
+                STAND_IN
+            }
+        })
+        .collect()
+}
+
+/// A pattern literal must not be a non-ASCII word character, which
+/// `for_matching` replaces.
+fn assert_not_word(c: char) {
+    assert!(
+        c.is_ascii() || !py::in_table(c as u32, crate::pyunicode::WORD),
+        "a pattern names the word character {c:?}, which for_matching replaces"
+    );
+}
+
+/// One escape after a backslash: `\w` and `\b` for `for_matching` text, `\s`
+/// as CPython's table gives it, `\uXXXX` and `\UXXXXXXXX` in fancy-regex's
+/// spelling.
 fn push_escape(out: &mut String, chars: &mut std::str::Chars, class: bool) {
     let escape = chars.next().expect("no pattern ends on a backslash");
     match escape {
         'w' | 's' => {
-            let table = if escape == 'w' {
-                crate::pyunicode::WORD
+            let body = if escape == 'w' {
+                WORD.to_string()
             } else {
-                crate::pyunicode::SPACE
+                py::class_body(crate::pyunicode::SPACE)
             };
-            let body = py::class_body(table);
             if class {
                 out.push_str(&body);
             } else {
                 out.push_str(&format!("[{body}]"));
             }
         }
-        'b' => out.push_str(&py::word_boundary()),
+        'b' => out.push_str(&format!(
+            "(?:(?<=[{WORD}])(?![{WORD}])|(?<![{WORD}])(?=[{WORD}]))"
+        )),
         'u' | 'U' => {
             let digits: String = chars.take(if escape == 'u' { 4 } else { 8 }).collect();
+            let literal = u32::from_str_radix(&digits, 16).expect("a hexadecimal escape");
+            assert_not_word(char::from_u32(literal).expect("a scalar value"));
             out.push_str(&format!("\\x{{{digits}}}"));
         }
         _ => {
@@ -63,10 +101,9 @@ fn push_escape(out: &mut String, chars: &mut std::str::Chars, class: bool) {
     }
 }
 
-/// A Python `str` pattern as a fancy-regex pattern.
+/// A Python `str` pattern as a fancy-regex pattern for `for_matching` text.
 pub(super) fn py_re(pattern: &str, ignore_case: bool) -> String {
-    let word = py::class_body(crate::pyunicode::WORD);
-    let pattern = pattern.replace(r"[\W_]", &format!("(?:[^{word}]|_)"));
+    let pattern = pattern.replace(r"[\W_]", &format!("(?:[^{WORD}]|_)"));
     let mut out = String::from(if ignore_case { "(?i)" } else { "" });
     let mut chars = pattern.chars();
     let mut class = false;
@@ -93,7 +130,10 @@ pub(super) fn py_re(pattern: &str, ignore_case: bool) -> String {
             }
             'i' | 'I' if ignore_case && !class => out.push_str("[i\u{131}]"),
             'z' if ignore_case && class && out.ends_with("a-") => out.push_str("z\u{131}"),
-            _ => out.push(c),
+            _ => {
+                assert_not_word(c);
+                out.push(c);
+            }
         }
     }
     out
@@ -177,4 +217,38 @@ pub(super) fn comparable(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// For every scalar value, the narrow `\w` on the `for_matching` text
+    /// answers as CPython's `\w` table does on the character itself, in both
+    /// case modes and inside a class, and only word characters are replaced.
+    #[test]
+    fn the_word_class_on_mapped_text_is_pythons_on_the_original() {
+        let word = [false, true].map(|i| [compile_full(r"\w", i), compile_full(r"[\w]", i)]);
+        let not_word = [false, true].map(|i| compile_full(r"[\W_]", i));
+        for c in (0..=0x10FFFF).filter_map(char::from_u32) {
+            let python = py::in_table(c as u32, crate::pyunicode::WORD);
+            let mapped = for_matching(c.encode_utf8(&mut [0; 4]));
+            let kept = !python || c.is_ascii() || c == '\u{131}';
+            assert_eq!(mapped, if kept { c } else { STAND_IN }.to_string());
+            for rx in word.iter().flatten() {
+                assert_eq!(search(rx, &mapped), python, "{c:?}");
+            }
+            for rx in &not_word {
+                assert_eq!(search(rx, &mapped), !python || c == '_', "{c:?}");
+            }
+        }
+        // The stand-in matches no ASCII letter, however the case is set.
+        assert!(!search(&compile("[a-z]", true), &STAND_IN.to_string()));
+    }
+
+    #[test]
+    #[should_panic(expected = "a pattern names the word character")]
+    fn a_pattern_may_not_name_a_word_character_for_matching_replaces() {
+        py_re("caf\u{e9}", false);
+    }
 }
