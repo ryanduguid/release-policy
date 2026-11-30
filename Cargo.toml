@@ -115,6 +115,10 @@ path = "tests/rust/archive_corpus.rs"
 name = "verify_pypi"
 path = "tests/rust/verify_pypi.rs"
 
+[[test]]
+name = "check_gates"
+path = "tests/rust/check_gates.rs"
+
 [profile.release]
 codegen-units = 1
 lto = true
