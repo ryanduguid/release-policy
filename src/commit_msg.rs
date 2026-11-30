@@ -101,7 +101,7 @@ fn py_re(pattern: &str, ignore_case: bool) -> String {
 
 /// `re.finditer`, returning each match's captures. After an empty match the
 /// search moves on one character, as Python's does.
-fn finditer<'t>(regex: &Regex, text: &'t str) -> Vec<Captures<'t>> {
+fn finditer<'t>(regex: &Regex, text: &'t str) -> Vec<Captures<'t, str>> {
     let mut found = Vec::new();
     let mut pos = 0;
     while pos <= text.len() {
@@ -143,7 +143,7 @@ fn last_split<'t>(regex: &Regex, text: &'t str) -> &'t str {
     &text[end..]
 }
 
-fn span(captures: &Captures) -> (usize, usize) {
+fn span(captures: &Captures<'_, str>) -> (usize, usize) {
     let whole = captures.get(0).expect("group 0 is the match");
     (whole.start(), whole.end())
 }
@@ -586,7 +586,7 @@ fn prose_credit(text: &str) -> bool {
 fn fenced(lines: &[&str]) -> Vec<bool> {
     let mut skip = Vec::with_capacity(lines.len());
     let mut open: Option<(char, usize)> = None;
-    for line in lines {
+    for &line in lines {
         let mut fence = FENCE
             .captures(line)
             .expect("Python's re has no backtracking limit");
