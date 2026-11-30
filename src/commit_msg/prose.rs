@@ -21,9 +21,14 @@ const DATA_NOUN: &str =
 const AUTHOR_PREFIX: &str = r"^(?:['’]s)?[\W_]*(?:(?:as|is|was|are|were|who|the|a|an)\s+)*";
 const AUTHOR: &str = r"(?:co[- ]?author(?:ed|s)?|author(?:ed|s)?|wrote)";
 
+/// The shared action's pattern plus `(?=\w)`, which changes no match: every
+/// name starts with an ASCII letter, which `\w` matches in either case mode.
+/// fancy-regex has no prefilter, so without it each position after a non-word
+/// character tried every name, and a line of 3,000 comment markers (3,001
+/// readings) took 3 times as long as the hook.
 static TOOL: LazyLock<String> = LazyLock::new(|| {
     format!(
-        r"(?<!\w)(?:{ai}|(?:github(?:['’]s)?{SEP})?{VENDOR})(?!\w)(?:{SEP}(?:code|agent|bot|assist|review|codex)(?!\w))*(?:[- ]+[0-9]+(?:\.[0-9]+)*)?(?!\w)",
+        r"(?<!\w)(?=\w)(?:{ai}|(?:github(?:['’]s)?{SEP})?{VENDOR})(?!\w)(?:{SEP}(?:code|agent|bot|assist|review|codex)(?!\w))*(?:[- ]+[0-9]+(?:\.[0-9]+)*)?(?!\w)",
         ai = *AI_NAME
     )
 });
@@ -40,6 +45,20 @@ static HANDLING: LazyLock<String> = LazyLock::new(|| {
         r"test(?:s|ed|ing)?|prevent(?:s|ed|ing)?|support(?:s|ed|ing)?|enabl(?:e|es|ed|ing))\b\s*[:\-]?\s*(?:(?!\s+-\s)[^.!?,:;|\n])*$"
     )
     .to_string()
+});
+static TECHNICAL: LazyLock<String> = LazyLock::new(|| {
+    let (tool, descriptor) = (&*TOOL, &*DESCRIPTOR);
+    format!(
+        r"\bimplemented{SEP}(?:with|via|using){SEP}{descriptor}(?:cursor[- ]+(?:based[- ]+)?pagination|cascade[- ]+deletion|{tool}(?:['’]s)?(?:\s+|-){PRODUCT})\b|\b{DATA_NOUN}{SEP}generated{SEP}by{SEP}{descriptor}{tool}(?:['’]s)?(?:\s+|-){PRODUCT}\b"
+    )
+});
+static OUTPUT_PHRASE: LazyLock<String> = LazyLock::new(|| {
+    let (tool, cv) = (&*TOOL, CREDIT_VERB);
+    format!(r"{tool}\s*[-:]\s*{cv}(?!\w)|{tool}{SEP}(?:code{SEP})?review{SEP}implemented")
+});
+static BYLINE: LazyLock<String> = LazyLock::new(|| {
+    let (tool, descriptor, end) = (&*TOOL, &*DESCRIPTOR, &*NAME_END);
+    format!(r"\b(?P<relation>by|with|via|using|and){SEP}{descriptor}{tool}{end}")
 });
 
 pub(super) struct Prose {
@@ -86,32 +105,18 @@ pub(super) fn build() -> Prose {
             &format!(r"(?<!\w){cv}{SEP}(?:by|with|via|using){SEP}"),
             true,
         ),
-        technical: compile(
-            &format!(
-                r"\bimplemented{SEP}(?:with|via|using){SEP}{descriptor}(?:cursor[- ]+(?:based[- ]+)?pagination|cascade[- ]+deletion|{tool}(?:['’]s)?(?:\s+|-){PRODUCT})\b|\b{DATA_NOUN}{SEP}generated{SEP}by{SEP}{descriptor}{tool}(?:['’]s)?(?:\s+|-){PRODUCT}\b"
-            ),
-            true,
-        ),
+        technical: compile(&TECHNICAL, true),
         handling_match: compile_match(&HANDLING, true),
         handling_search: compile(&HANDLING, true),
         handling_starts: compile(&format!(r"(?=({}))", *HANDLING), true),
-        output_phrase: compile_full(
-            &format!(r"{tool}\s*[-:]\s*{cv}(?!\w)|{tool}{SEP}(?:code{SEP})?review{SEP}implemented"),
-            true,
-        ),
+        output_phrase: compile_full(&OUTPUT_PHRASE, true),
         author_statement: compile_match(&format!(r"{AUTHOR_PREFIX}{AUTHOR}\b"), true),
         qualifier: compile_match(
             &format!(r"{AUTHOR_PREFIX}(?:{AUTHOR}|assistance|help)\b"),
             true,
         ),
         product_words: compile(r"\b(?:integration|support|pars(?:e|es|ed|ing))\b", true),
-        byline: compile(
-            &format!(
-                r"\b(?P<relation>by|with|via|using|and){SEP}{descriptor}{tool}{}",
-                *NAME_END
-            ),
-            true,
-        ),
+        byline: compile(&BYLINE, true),
         tool: compile(tool, true),
         tool_name: compile(&format!("{tool}{}", *NAME_END), true),
         task_split: compile(r"\s+-\s+|[;|,\n]|\band\b", true),

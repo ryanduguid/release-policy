@@ -760,6 +760,86 @@
   "stderr": "commit-msg: AI attribution found:\n\n  line 2: ## Co-authored-by: Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
  },
  {
+  "label": "a long run of comment markers",
+  "message": "4669780a0a232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232320436c617564652d53657373696f6e3a20303161620a",
+  "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "committer": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: ######################################################################################################################## (session trailer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "a capitalised credit after a marker",
+  "message": "4669780a2347454e455241544544205749544820434c415544450a",
+  "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "committer": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 2: #GENERATED WITH CLAUDE (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "a name straight after punctuation",
+  "message": "446f63732062792023436c617564650a",
+  "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "committer": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Docs by #Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "a name straight after a digit",
+  "message": "446f63732062792039436c617564650a",
+  "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "committer": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "a name straight after a letter",
+  "message": "446f63732062792078436c617564650a",
+  "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "committer": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "a name straight after an underscore",
+  "message": "446f6373206279205f436c617564650a",
+  "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "committer": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 1: Docs by _Claude (authorship credit)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
+  "label": "a name straight after a non-ASCII letter",
+  "message": "446f637320627920c3a9436c617564650a",
+  "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "committer": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 0,
+  "stderr": ""
+ },
+ {
+  "label": "a Kelvin sign starting a name",
+  "message": "4669780a0a47656e657261746564207769746820e284aa69726f2d6167656e740a",
+  "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "committer": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",
+  "comment_string": null,
+  "comment_char": null,
+  "code": 1,
+  "stderr": "commit-msg: AI attribution found:\n\n  line 3: Generated with \u212airo-agent (generated-with footer)\n\nCommit refused: this repository does not carry AI authorship credit.\n\nRemove the reported trailer or footer from the message. If the report names an\nauthor or committer identity, set a human identity for this repository:\n\n    git config user.name  \"Your Name\"\n    git config user.email \"you@example.com\"\n\nFor a commit that already exists, retry with:\n\n    git commit --amend --reset-author\n\n"
+ },
+ {
   "label": "editor template",
   "message": "4669780a23204f6e206272616e636820636c617564652f666561747572650a",
   "author": "5279616e20447567756964203c7279616e406475677569642e636f6d2e61753e2031373634343630383030202b31313030",

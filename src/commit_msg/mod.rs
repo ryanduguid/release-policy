@@ -448,6 +448,22 @@ mod tests {
         assert!(patterns < full, "{patterns:?} against {full:?}");
     }
 
+    /// A line of comment markers is read once per marker, and each reading
+    /// scans for a tool name. Before `prose::TOOL` gained `(?=\w)`, a scan over
+    /// markers cost 16 times one over letters: 3,000 '#' took 65 s.
+    #[test]
+    fn a_name_scan_over_comment_markers_costs_about_what_one_over_letters_does() {
+        let line = |filler: &str| format!("{} Claude-Session: 01ab", filler.repeat(2000));
+        let (marks, letters) = (line("#"), line("x"));
+        let marks = best(|| {
+            std::hint::black_box(prose_credit(&marks));
+        });
+        let letters = best(|| {
+            std::hint::black_box(prose_credit(&letters));
+        });
+        assert!(marks < letters * 5, "{marks:?} against {letters:?}");
+    }
+
     #[test]
     fn a_panic_is_reported_as_a_panic() {
         assert_eq!(
