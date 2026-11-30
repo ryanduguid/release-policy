@@ -23,7 +23,7 @@ fn matches_the_python_check_on_every_recorded_case() {
     let goldens: Value =
         serde_json::from_str(include_str!("data/commit_msg_goldens.json")).unwrap();
     let cases = goldens.as_array().unwrap();
-    assert_eq!(cases.len(), 97);
+    assert_eq!(cases.len(), 98);
     assert_matches_python(cases);
 }
 
