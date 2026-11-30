@@ -568,7 +568,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cargo build --locked --bin release-policy --bin fake-gh
-          for harness in repin_issue binary_release verify_pypi; do
+          for harness in repin_issue binary_release verify_pypi check_gates; do
             python "tests/parity/$harness.py" --binary target/debug/release-policy
           done
 

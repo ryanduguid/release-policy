@@ -1,0 +1,2727 @@
+[
+ {
+  "kind": "names",
+  "name": "names-1",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  'plain':\n    runs-on: linux\n  other:\n    name: 'It''s quoted' # comment\n",
+  "expected": {
+   "jobs": {
+    "plain": [
+     "plain"
+    ],
+    "other": [
+     "It's quoted"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-2",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package_dir }}\n    strategy:\n      matrix:\n        include:\n          - package_dir: first\n            import_name: first_import\n          - package_dir: 'second'\n            import_name: second_import\n",
+  "expected": {
+   "jobs": {
+    "build": [
+     "first",
+     "second"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package_dir }}\n    strategy:\n      matrix:\n        include:\n            import_name: first_import\n            import_name: first_import\n          - package_dir: 'second'\n            import_name: second_import\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-3",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package_dir }}\n    strategy:\n      matrix:\n        include:\n          - package_dir: ${{ inputs.package }}\n            import_name: first_import\n          - package_dir: 'second'\n            import_name: second_import\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-4",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package_dir }}\n    strategy:\n      matrix:\n        include:\n          - package_dir: *alias\n            import_name: first_import\n          - package_dir: 'second'\n            import_name: second_import\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-5",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package_dir }}\n    strategy:\n      matrix:\n        include:\n          - package_dir: first\n            package_dir: second\n            import_name: first_import\n          - package_dir: 'second'\n            import_name: second_import\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-6",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package_dir }}\n    strategy:\n      matrix:\n        os: [linux]\n        include:\n          - package_dir: first\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-7",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: 0x10\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-8",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: 1_000\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-9",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: 2026-10-15\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-10",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: .nan\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-11",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: YES\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-12",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: on\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-13",
+  "expected": true
+ },
+ {
+  "kind": "names",
+  "name": "names-14",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: ${{ matrix.os == 'linux' && 'first' || 'second' }}\n",
+  "expected": {
+   "jobs": {
+    "check": [
+     "first",
+     "second"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: ${{ matrix.os == 'linux' && 'first' || 'second' }}\n",
+  "job": "check",
+  "context": "protected",
+  "name": "possible-15",
+  "expected": false
+ },
+ {
+  "kind": "names",
+  "name": "names-16",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: ${{ matrix.os == 'other' && 'first' || 'second' }}\n",
+  "expected": {
+   "jobs": {
+    "check": [
+     "first",
+     "second"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: ${{ matrix.os == 'other' && 'first' || 'second' }}\n",
+  "job": "check",
+  "context": "protected",
+  "name": "possible-17",
+  "expected": false
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: ${{ matrix.os && '' || 'second' }}\n",
+  "job": "check",
+  "context": "protected",
+  "name": "possible-18",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: ${{ needs.build.outputs.name }}\n",
+  "job": "check",
+  "context": "protected",
+  "name": "possible-19",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: ${{ matrix.os == 'linux' && inputs.name || 'second' }}\n",
+  "job": "check",
+  "context": "protected",
+  "name": "possible-20",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: prefix (${{ inputs.name }})\n",
+  "job": "check",
+  "context": "protected",
+  "name": "possible-21",
+  "expected": false
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  check:\n    name: prefix (${{ inputs.name }})\n",
+  "job": "check",
+  "context": "prefix (protected)",
+  "name": "possible-22",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "names": [
+   "new-${{ matrix.flavour }}-gates"
+  ],
+  "context": "new-gates",
+  "name": "possible-23",
+  "expected": false
+ },
+ {
+  "kind": "possible",
+  "names": [
+   "new-${{ matrix.flavour }}gates"
+  ],
+  "context": "new-gates",
+  "name": "possible-24",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "names": [
+   "}}${{ inputs.context"
+  ],
+  "context": "protected",
+  "name": "possible-25",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "names": null,
+  "context": "anything",
+  "name": "possible-26",
+  "expected": true
+ },
+ {
+  "kind": "names",
+  "name": "names-27",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n\t# separator\n    name: protected\n  critical:\n    runs-on: linux\n",
+  "expected": {
+   "jobs": {
+    "replacement": [
+     "protected"
+    ],
+    "critical": [
+     "critical"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-28",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n\t\n    name: protected\n  critical:\n    runs-on: linux\n",
+  "expected": {
+   "jobs": {
+    "replacement": [
+     "protected"
+    ],
+    "critical": [
+     "critical"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-29",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n \t# separator\n    name: protected\n  critical:\n    runs-on: linux\n",
+  "expected": {
+   "jobs": {
+    "replacement": [
+     "protected"
+    ],
+    "critical": [
+     "critical"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [linux]\n",
+  "job": "build",
+  "context": "build (linux)",
+  "name": "possible-30",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [linux]\n",
+  "job": "build",
+  "context": "build",
+  "name": "possible-31",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [linux]\n",
+  "job": "build",
+  "context": "build-gates",
+  "name": "possible-32",
+  "expected": false
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [linux]\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-33",
+  "expected": false
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  call:\n    name: component\n    uses: ./.github/workflows/package.yml\n",
+  "job": "call",
+  "context": "component / protected",
+  "name": "possible-34",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  call:\n    name: component\n    uses: ./.github/workflows/package.yml\n",
+  "job": "call",
+  "context": "component",
+  "name": "possible-35",
+  "expected": false
+ },
+ {
+  "kind": "literal",
+  "text": "protected #gate",
+  "name": "literal-36",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "\"protected #gate\"",
+  "name": "literal-37",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "protected ",
+  "name": "literal-38",
+  "expected": null
+ },
+ {
+  "kind": "names",
+  "name": "names-39",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  plain:\n    name: protected # note\n  quoted:\n    name: \"a # literal\" # note\n",
+  "expected": {
+   "jobs": {
+    "plain": [
+     "protected"
+    ],
+    "quoted": [
+     "a # literal"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "literal",
+  "text": "\"unterminated",
+  "name": "literal-40",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "\"\"",
+  "name": "literal-41",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "\"a\\nb\"",
+  "name": "literal-42",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "\"name\" trailing",
+  "name": "literal-43",
+  "expected": null
+ },
+ {
+  "kind": "job_key",
+  "text": "job:value",
+  "name": "job_key-44",
+  "expected": null
+ },
+ {
+  "kind": "names",
+  "name": "names-45",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n\n          # fabricated rows\n          - label: first\n",
+  "expected": {
+   "jobs": {
+    "build": [
+     "first"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "matrix",
+  "text": "    strategy:\n      matrix:\n        include:\n\n          # fabricated rows\n          - label: first\n",
+  "key": "label",
+  "name": "matrix-46",
+  "expected": [
+   "first"
+  ]
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-47",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy: {matrix: {include: []}}\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-48",
+  "expected": true
+ },
+ {
+  "kind": "possible",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n\n          # fabricated rows\n         - label: first\n",
+  "job": "build",
+  "context": "protected",
+  "name": "possible-49",
+  "expected": true
+ },
+ {
+  "kind": "job_ids",
+  "text": "name: fixture\n",
+  "name": "job_ids-50",
+  "expected": {
+   "error": "Cannot find the jobs block; the gate check needs updating"
+  }
+ },
+ {
+  "kind": "job_ids",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  123:\n    runs-on: linux\n",
+  "name": "job_ids-51",
+  "expected": {
+   "error": "Cannot read the job key '  123:'; the gate check needs updating"
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-52",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  first:\n    runs-on: linux\npermissions: {}\n  ignored:\n",
+  "expected": {
+   "jobs": {
+    "first": [
+     "first"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-53",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  first:\n     name: protected\n",
+  "expected": {
+   "jobs": {
+    "first": null
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "modes",
+  "text": "on:\n  push:\n  push:\n",
+  "name": "modes-54",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "on:\n  123:\n",
+  "name": "modes-55",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "on:\n    branches: [main]\n  push:\n",
+  "name": "modes-56",
+  "expected": null
+ },
+ {
+  "kind": "names",
+  "name": "names-57",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    name: first\n      continued\n",
+  "expected": {
+   "jobs": {
+    "a": null
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-58",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    name: x\n  b:\n    name: y\n    uses: ./w.yml\n    strategy: {}\n",
+  "expected": {
+   "jobs": {
+    "a": [
+     "x"
+    ],
+    "b": [
+     "y / ${{ called-job }}"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-59",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a: &anchor\n    runs-on: linux\n",
+  "expected": {
+   "jobs": {
+    "a": null
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-60",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n   bad: indent\n",
+  "expected": {
+   "jobs": {
+    "a": null
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-61",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    runs-on: linux\n    runs-on: other\n",
+  "expected": {
+   "jobs": {
+    "a": null
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-62",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    'name': quoted key\n",
+  "expected": {
+   "jobs": {
+    "a": [
+     "quoted key"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-63",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n            label: early\n",
+  "expected": {
+   "jobs": {
+    "a": [
+     "${{ matrix.label }}"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-64",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: first\n          - other: second\n",
+  "expected": {
+   "jobs": {
+    "a": [
+     "${{ matrix.label }}"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-65",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: first\n            : bad\n",
+  "expected": {
+   "jobs": {
+    "a": [
+     "${{ matrix.label }}"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-66",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include: []\n",
+  "expected": {
+   "jobs": {
+    "a": [
+     "${{ matrix.label }}"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-67",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: ${{ inputs.x }}\n",
+  "expected": {
+   "jobs": {
+    "a": [
+     "${{ matrix.label }}"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "name": "names-68",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n    name: ${{ matrix.label }}\n    strategy:\n      matrix:\n        include:\n          - label: x\n           odd: indent\n",
+  "expected": {
+   "jobs": {
+    "a": [
+     "${{ matrix.label }}"
+    ]
+   },
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "names",
+  "text": "name: x\n",
+  "name": "names-69",
+  "expected": null
+ },
+ {
+  "kind": "names",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  9bad:\n    runs-on: linux\n  ok:\n    runs-on: linux\n",
+  "name": "names-70",
+  "expected": {
+   "jobs": {
+    "ok": [
+     "ok"
+    ]
+   },
+   "unreadable": [
+    "  9bad:"
+   ]
+  }
+ },
+ {
+  "kind": "names",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  dup:\n    runs-on: linux\n  dup:\n    runs-on: linux\n",
+  "name": "names-71",
+  "expected": {
+   "jobs": {
+    "dup": [
+     "dup"
+    ]
+   },
+   "unreadable": [
+    "  dup:"
+   ]
+  }
+ },
+ {
+  "kind": "names",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n\tnot-a-job: x\n  late:\n",
+  "name": "names-72",
+  "expected": {
+   "jobs": {},
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "literal",
+  "text": "\"ok\" # c",
+  "name": "literal-73",
+  "expected": "ok"
+ },
+ {
+  "kind": "literal",
+  "text": "'' ",
+  "name": "literal-74",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "'a' x",
+  "name": "literal-75",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "null",
+  "name": "literal-76",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "1.5",
+  "name": "literal-77",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "a: b",
+  "name": "literal-78",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "*alias",
+  "name": "literal-79",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "plain # c",
+  "name": "literal-80",
+  "expected": "plain"
+ },
+ {
+  "kind": "literal",
+  "text": "",
+  "name": "literal-81",
+  "expected": null
+ },
+ {
+  "kind": "literal",
+  "text": "a#b",
+  "name": "literal-82",
+  "expected": "a#b"
+ },
+ {
+  "kind": "literal",
+  "text": "'a'' b' # c",
+  "name": "literal-83",
+  "expected": "a' b"
+ },
+ {
+  "kind": "literal",
+  "text": "\"\\u00e9\"",
+  "name": "literal-84",
+  "expected": "é"
+ },
+ {
+  "kind": "literal",
+  "text": "٣",
+  "name": "literal-85",
+  "expected": null
+ },
+ {
+  "kind": "job_key",
+  "text": "'q': x",
+  "name": "job_key-86",
+  "expected": "q"
+ },
+ {
+  "kind": "job_key",
+  "text": "\"q\" : x",
+  "name": "job_key-87",
+  "expected": "q"
+ },
+ {
+  "kind": "job_key",
+  "text": "'q\": x",
+  "name": "job_key-88",
+  "expected": null
+ },
+ {
+  "kind": "job_key",
+  "text": "9a: x",
+  "name": "job_key-89",
+  "expected": null
+ },
+ {
+  "kind": "job_key",
+  "text": "a:\tx",
+  "name": "job_key-90",
+  "expected": "a"
+ },
+ {
+  "kind": "job_key",
+  "text": "a",
+  "name": "job_key-91",
+  "expected": null
+ },
+ {
+  "kind": "job_key",
+  "text": "a:",
+  "name": "job_key-92",
+  "expected": "a"
+ },
+ {
+  "kind": "job_key",
+  "text": "_a-1: x",
+  "name": "job_key-93",
+  "expected": "_a-1"
+ },
+ {
+  "kind": "job_ids",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  a:\n  b:\n",
+  "name": "job_ids-94",
+  "expected": {
+   "ok": [
+    "a",
+    "b"
+   ]
+  }
+ },
+ {
+  "kind": "modes",
+  "text": "on:",
+  "name": "modes-95",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "on:\n  # invocation comment\n  workflow_call:\n    inputs: {}\n",
+  "name": "modes-96",
+  "expected": [
+   "callable"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "on:\n  push:\n    branches: [main]\n",
+  "name": "modes-97",
+  "expected": [
+   "standalone"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "on: # comment",
+  "name": "modes-98",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "on: # comment\n  # invocation comment\n  workflow_call:\n    inputs: {}\n",
+  "name": "modes-99",
+  "expected": [
+   "callable"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "on: # comment\n  push:\n    branches: [main]\n",
+  "name": "modes-100",
+  "expected": [
+   "standalone"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "'on':",
+  "name": "modes-101",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "'on':\n  # invocation comment\n  workflow_call:\n    inputs: {}\n",
+  "name": "modes-102",
+  "expected": [
+   "callable"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "'on':\n  push:\n    branches: [main]\n",
+  "name": "modes-103",
+  "expected": [
+   "standalone"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "\"on\":",
+  "name": "modes-104",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "\"on\":\n  # invocation comment\n  workflow_call:\n    inputs: {}\n",
+  "name": "modes-105",
+  "expected": [
+   "callable"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "\"on\":\n  push:\n    branches: [main]\n",
+  "name": "modes-106",
+  "expected": [
+   "standalone"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: pull_request\njobs:\n  gate:\n",
+  "name": "modes-107",
+  "expected": [
+   "standalone"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: [push, workflow_call]\njobs:\n  gate:\n",
+  "name": "modes-108",
+  "expected": [
+   "callable",
+   "standalone"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: \n  workflow_call:\n    inputs: {}\njobs:\n  gate:\n",
+  "name": "modes-109",
+  "expected": [
+   "callable"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: *alias\njobs:\n  gate:\n",
+  "name": "modes-110",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: {workflow_call: {}}\njobs:\n  gate:\n",
+  "name": "modes-111",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: [push, 9x]\njobs:\n  gate:\n",
+  "name": "modes-112",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: push # c\njobs:\n  gate:\n",
+  "name": "modes-113",
+  "expected": [
+   "standalone"
+  ]
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: []\njobs:\n  gate:\n",
+  "name": "modes-114",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "name: fixture\non: 'push '\njobs:\n  gate:\n",
+  "name": "modes-115",
+  "expected": null
+ },
+ {
+  "kind": "modes",
+  "text": "on: push\non: pull_request\n",
+  "name": "modes-116",
+  "expected": null
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [linux]\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: build\n",
+  "name": "base-117",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [linux]\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: build (linux)\n",
+  "name": "base-118",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [linux]\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: build-gates\n",
+  "name": "base-119",
+  "expected": {
+   "ok": []
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  call:\n    name: component\n    uses: ./.github/workflows/package.yml\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: component / protected\n",
+  "name": "base-120",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  old:\n    name: ${{ inputs.name }}\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-121",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  old:\n    name: *alias\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-122",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  old:\n    name: |\n      protected\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-123",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  old:\n    name: !tag protected\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-124",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  first:\n    name: protected\n  second:\n    name: protected\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-125",
+  "expected": {
+   "error": "More than one base job can precede replacement; the gate check needs updating"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  old:\n    name: protected\n    name: other\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-126",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  old:\n    name: protected\n  old:\n    name: other\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-127",
+  "expected": {
+   "error": "Cannot read base workflow .github/workflows/old.yml; the gate check needs updating"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  old: {name: protected}\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-128",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/other.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: other\n",
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  original:\n    name: protected\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-129",
+  "expected": {
+   "ok": [
+    "original"
+   ]
+  }
+ },
+ {
+  "kind": "base",
+  "base": {},
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected #gate\n",
+  "name": "base-130",
+  "expected": {
+   "error": "Cannot determine the gate context; use a single-line literal name"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: old-context\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-131",
+  "expected": {
+   "ok": [
+    "critical",
+    "replacement"
+   ]
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: old-context\n  critical:\n    runs-on: linux\n",
+   ".github/workflows/two.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: old-context\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-132",
+  "expected": {
+   "error": "More than one base workflow can precede replacement; the gate check needs updating"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: old-context\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: new-context\n",
+  "head_tree": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: old-context\n  critical:\n    runs-on: linux\n"
+  },
+  "name": "base-133",
+  "expected": {
+   "ok": []
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: old-context\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: new-context\n",
+  "head_tree": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  other:\n    runs-on: linux\n"
+  },
+  "name": "base-134",
+  "expected": {
+   "ok": [
+    "critical",
+    "replacement"
+   ]
+  }
+ },
+ {
+  "kind": "base",
+  "base": {},
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: ${{ inputs.name }}\n",
+  "name": "base-135",
+  "expected": {
+   "error": "Cannot determine the gate context; use a single-line literal name"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "jobs: *alias\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-136",
+  "expected": {
+   "error": "Cannot read base workflow .github/workflows/old.yml; the gate check needs updating"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/new.yml": "name: fixture\n\non: pull_request\n\njobs:\n  existing:\n    runs-on: linux\n",
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  original:\n    name: protected\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-137",
+  "expected": {
+   "ok": [
+    "existing",
+    "original"
+   ]
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\non: *alias\njobs:\n  old:\n    name: protected\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-138",
+  "expected": {
+   "error": "Cannot determine the invocation namespace in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {},
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: [pull_request, workflow_call]\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-139",
+  "expected": {
+   "error": "Cannot determine the workflow invocation namespace; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: workflow_call\n\njobs:\n  old:\n    name: protected\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-140",
+  "expected": {
+   "ok": []
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/sub/deep.yml": "broken",
+   ".github/workflows/notes.txt": "broken",
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  original:\n    name: protected\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-141",
+  "expected": {
+   "ok": [
+    "original"
+   ]
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/new.yml": "name: fixture\n\non: pull_request\n\njobs:\n  9bad:\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-142",
+  "expected": {
+   "error": "Cannot read the job key '  9bad:'; the gate check needs updating"
+  }
+ },
+ {
+  "kind": "base",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  old:\n    name: protected\n",
+   ".github/workflows/b.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: x\n",
+   ".github/workflows/c.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: y\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "name": "base-143",
+  "expected": {
+   "ok": [
+    "old"
+   ]
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "name": "cli-144",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "ValueError: expected WORKFLOW GATE [--exempt JOB ...] [--no-results]\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {},
+  "name": "cli-145",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "KeyError: 'RESULTS'\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "not JSON"
+  },
+  "name": "cli-146",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "JSONDecodeError: Expecting value: line 1 column 1 (char 0)\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "missing"
+  ],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "name": "cli-147",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "Cannot find missing in .github/workflows/ci.yml; the gate check needs updating\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "[]"
+  },
+  "name": "cli-148",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "AttributeError: 'list' object has no attribute 'items'\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/../outside.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "name": "cli-149",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": ".github/workflows/../outside.yml is not a file in .github/workflows\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   "ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "name": "cli-150",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "ci.yml is not a file in .github/workflows\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "extra"
+  ],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "name": "cli-151",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "ValueError: expected WORKFLOW GATE [--exempt JOB ...] [--no-results]\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{}",
+   "GITHUB_EVENT_NAME": "pull_request"
+  },
+  "stderr_prefix": "CalledProcessError: Command ",
+  "name": "cli-152",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "CalledProcessError: Command "
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{}",
+   "GITHUB_EVENT_NAME": "pull_request",
+   "PATH": ""
+  },
+  "posix": true,
+  "name": "cli-153",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "FileNotFoundError: [Errno 2] No such file or directory: 'git'\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   "README.md": "no workflows\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "name": "cli-154",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "FileNotFoundError: [Errno 2] No such file or directory: '.github/workflows/'\n"
+  },
+  "posix": true
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows": "a file\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "posix": true,
+  "name": "cli-155",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "NotADirectoryError: [Errno 20] Not a directory: '.github/workflows/'\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: x\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "name": "cli-156",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "Cannot find the jobs block; the gate check needs updating\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\r\n\r\non: pull_request\r\n\r\njobs:\r\n  gate:\r\n    runs-on: linux\r\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{}"
+  },
+  "name": "cli-157",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"test\":{\"result\":\"failure\"}}"
+  },
+  "name": "cli-158",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "Jobs did not succeed: test\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"b\":{\"result\":\"cancelled\"},\"a\":{\"result\":\"skipped\"},\"test\":{\"result\":\"success\"}}"
+  },
+  "name": "cli-159",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "Jobs did not succeed: a, b\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"test\":{\"result\":\"failure\"}}"
+  },
+  "name": "cli-160",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{}"
+  },
+  "name": "cli-161",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "Add these jobs to needs: test\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--exempt",
+   "test"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{}"
+  },
+  "name": "cli-162",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "--no-results",
+   "gate",
+   "--exempt",
+   "other",
+   "--exempt",
+   "test"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{}"
+  },
+  "name": "cli-163",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"test\":\"x\"}"
+  },
+  "name": "cli-164",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "TypeError: string indices must be integers, not 'str'\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"test\":[1]}"
+  },
+  "name": "cli-165",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "TypeError: list indices must be integers or slices, not str\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"test\":1}"
+  },
+  "name": "cli-166",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "TypeError: 'int' object is not subscriptable\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"test\":null}"
+  },
+  "name": "cli-167",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "TypeError: 'NoneType' object is not subscriptable\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"test\":{}}"
+  },
+  "name": "cli-168",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "KeyError: 'result'\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{\"test\":{\"result\":1}}"
+  },
+  "name": "cli-169",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "Jobs did not succeed: test\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "[\"test\"]"
+  },
+  "name": "cli-170",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "[1, \"test\", null]"
+  },
+  "name": "cli-171",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "\"test\""
+  },
+  "name": "cli-172",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "Add these jobs to needs: test\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "[[1]]"
+  },
+  "name": "cli-173",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "TypeError: cannot use 'list' as a set element (unhashable type: 'list')\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "[{\"a\":1}]"
+  },
+  "name": "cli-174",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "TypeError: cannot use 'dict' as a set element (unhashable type: 'dict')\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "1"
+  },
+  "name": "cli-175",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "TypeError: 'int' object is not iterable\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "1"
+  },
+  "name": "cli-176",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "AttributeError: 'int' object has no attribute 'items'\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "# removed-jobs: test\nname: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results",
+   "--exempt",
+   "test"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{}"
+  },
+  "name": "cli-177",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These removed-jobs declarations name jobs that still exist: test\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "# removed-jobs: gate, test,\nname: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results",
+   "--exempt",
+   "test"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "push",
+   "RESULTS": "{}"
+  },
+  "name": "cli-178",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These removed-jobs declarations name jobs that still exist: gate, test\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n    env:\n      NOTE: |\n        # removed-jobs: critical\n  test:\n    runs-on: linux\n  critical:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{\"test\":{\"result\":\"success\"},\"critical\":{\"result\":\"success\"}}",
+   "GITHUB_EVENT_NAME": "push"
+  },
+  "name": "cli-179",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n  critical:\n    runs-on: linux\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n    env:\n      NOTE: |\n        # removed-jobs: critical\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{\"test\":{\"result\":\"success\"}}"
+  },
+  "name": "cli-180",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/ci.yml: critical. If that is intended, add the comment '# removed-jobs: critical' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": null,
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n    env:\n      NOTE: text# removed-jobs: critical\n  test:\n    runs-on: linux\n  critical:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "RESULTS": "{\"test\":{\"result\":\"success\"},\"critical\":{\"result\":\"success\"}}",
+   "GITHUB_EVENT_NAME": "push"
+  },
+  "name": "cli-181",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n  critical:\n    runs-on: linux\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n    env:\n      NOTE: text# removed-jobs: critical\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{\"test\":{\"result\":\"success\"}}"
+  },
+  "name": "cli-182",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/ci.yml: critical. If that is intended, add the comment '# removed-jobs: critical' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n  critical:\n    runs-on: linux\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "  # removed-jobs: critical\nname: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{\"test\":{\"result\":\"success\"}}"
+  },
+  "name": "cli-183",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/ci.yml: critical. If that is intended, add the comment '# removed-jobs: critical' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n  critical:\n    runs-on: linux\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "# removed-jobs: critical\nname: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{\"test\":{\"result\":\"success\"}}"
+  },
+  "name": "cli-184",
+  "expected": {
+   "code": 0,
+   "stdout": "Declared removals from .github/workflows/ci.yml: critical\n",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n  test:\n    runs-on: linux\n  critical:\n    runs-on: linux\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "# removed-jobs: critical, other\nname: fixture\n\non: pull_request\n\njobs:\n  gate:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "gate",
+   "--no-results"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{\"test\":{\"result\":\"success\"}}"
+  },
+  "name": "cli-185",
+  "expected": {
+   "code": 1,
+   "stdout": "Declared removals from .github/workflows/ci.yml: critical\n",
+   "stderr": "These jobs were removed from .github/workflows/ci.yml: test. If that is intended, add the comment '# removed-jobs: test' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/verify.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/verify.yml verify-gates --exempt codecov --exempt fuzzing\n"
+  },
+  "head": {
+   ".github/workflows/verify.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/verify.yml verify-gates --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/verify.yml",
+   "verify-gates",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{\"changes\": {\"result\": \"success\"}, \"verify\": {\"result\": \"success\"}}"
+  },
+  "name": "unchanged-workflow-accepted",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/verify.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/verify.yml verify-gates --exempt codecov --exempt fuzzing\n"
+  },
+  "head": {
+   ".github/workflows/renamed.yml": "name: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: verify-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/renamed.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "rename-rejected",
+  "posix": false,
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/renamed.yml: changes, codecov, fuzzing, verify, verify-gates. If that is intended, add the comment '# removed-jobs: changes, codecov, fuzzing, verify, verify-gates' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/verify.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/verify.yml verify-gates --exempt codecov --exempt fuzzing\n",
+   ".github/workflows/occupied.yml": "name: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: unrelated\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n"
+  },
+  "head": {
+   ".github/workflows/occupied.yml": "name: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: verify-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/occupied.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/occupied.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "occupied-destination-rejected",
+  "posix": false,
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/occupied.yml: changes, codecov, fuzzing, verify, verify-gates. If that is intended, add the comment '# removed-jobs: changes, codecov, fuzzing, verify, verify-gates' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/verify.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/verify.yml verify-gates --exempt codecov --exempt fuzzing\n"
+  },
+  "head": {
+   ".github/workflows/renamed.yml": "name: CI\n\non: pull_request\n\njobs:\n  replacement:\n\t# separator\n    name: verify-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/renamed.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "tab-comment-keeps-context",
+  "posix": false,
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/renamed.yml: changes, codecov, fuzzing, verify, verify-gates. If that is intended, add the comment '# removed-jobs: changes, codecov, fuzzing, verify, verify-gates' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/cí.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/cí.yml verify-gates --exempt codecov --exempt fuzzing\n"
+  },
+  "head": {
+   ".github/workflows/renamed.yml": "name: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: verify-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/renamed.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "git-quoted-path-keeps-removals",
+  "posix": false,
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/renamed.yml: changes, codecov, fuzzing, verify, verify-gates. If that is intended, add the comment '# removed-jobs: changes, codecov, fuzzing, verify, verify-gates' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/cí.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/cí.yml verify-gates --exempt codecov --exempt fuzzing\n"
+  },
+  "head": {
+   ".github/workflows/renamed.yml": "# removed-jobs: verify-gates, changes, codecov, fuzzing, verify\nname: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: verify-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/renamed.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "git-quoted-path-declared",
+  "posix": false,
+  "expected": {
+   "code": 0,
+   "stdout": "Declared removals from .github/workflows/renamed.yml: changes, codecov, fuzzing, verify, verify-gates\n",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/cí.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/cí.yml verify-gates --exempt codecov --exempt fuzzing\n"
+  },
+  "head": {
+   ".github/workflows/renamed.yml": "name: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: new-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/renamed.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "unrelated-new-context",
+  "posix": false,
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/verify.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/verify.yml verify-gates --exempt codecov --exempt fuzzing\n"
+  },
+  "head": {
+   ".github/workflows/verify.yml": "# removed-jobs: verify-gates, changes, codecov, fuzzing, verify\nname: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: verify-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/verify.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/verify.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "existing-path-deduplicated",
+  "posix": false,
+  "expected": {
+   "code": 0,
+   "stdout": "Declared removals from .github/workflows/verify.yml: changes, codecov, fuzzing, verify, verify-gates\n",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci\r.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py $'.github/workflows/ci\\r.yml' verify-gates --exempt codecov --exempt fuzzing\n",
+   ".github/workflows/ci\n.yml": "name: CI\n\non: pull_request\n\njobs:\n  unrelated:\n    name: unrelated\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n"
+  },
+  "head": {
+   ".github/workflows/ci\n.yml": "name: CI\n\non: pull_request\n\njobs:\n  unrelated:\n    name: unrelated\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n",
+   ".github/workflows/renamed.yml": "name: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: verify-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/renamed.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "cr-lf-paths-keep-removals",
+  "posix": true,
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/renamed.yml: changes, codecov, fuzzing, verify, verify-gates. If that is intended, add the comment '# removed-jobs: changes, codecov, fuzzing, verify, verify-gates' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci\r.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py $'.github/workflows/ci\\r.yml' verify-gates --exempt codecov --exempt fuzzing\n",
+   ".github/workflows/ci\n.yml": "name: CI\n\non: pull_request\n\njobs:\n  unrelated:\n    name: unrelated\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n"
+  },
+  "head": {
+   ".github/workflows/ci\n.yml": "name: CI\n\non: pull_request\n\njobs:\n  unrelated:\n    name: unrelated\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n",
+   ".github/workflows/renamed.yml": "# removed-jobs: verify-gates, changes, codecov, fuzzing, verify\nname: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: verify-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/renamed.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "cr-lf-paths-declared",
+  "posix": true,
+  "expected": {
+   "code": 0,
+   "stdout": "Declared removals from .github/workflows/renamed.yml: changes, codecov, fuzzing, verify, verify-gates\n",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci\r.yml": "name: CI\n\non: pull_request\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  codecov:\n    needs: verify\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  fuzzing:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n  verify-gates:\n    if: always()\n    needs: [changes, verify]\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py $'.github/workflows/ci\\r.yml' verify-gates --exempt codecov --exempt fuzzing\n",
+   ".github/workflows/ci\n.yml": "name: CI\n\non: pull_request\n\njobs:\n  unrelated:\n    name: unrelated\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n"
+  },
+  "head": {
+   ".github/workflows/ci\n.yml": "name: CI\n\non: pull_request\n\njobs:\n  unrelated:\n    name: unrelated\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n",
+   ".github/workflows/renamed.yml": "name: CI\n\non: pull_request\n\njobs:\n  replacement:\n    name: new-gates\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/renamed.yml replacement --exempt codecov --exempt fuzzing\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--exempt",
+   "codecov",
+   "--exempt",
+   "fuzzing"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "cr-lf-paths-no-invented-predecessor",
+  "posix": true,
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n  pipeline-gates:\n    needs: [build]\n    runs-on: ubuntu-latest\n",
+   ".github/workflows/ci-package.yml": "name: package\n\non:\n  workflow_call:\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  test:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  codecov:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  gates:\n    needs: [changes, test]\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/ci-package.yml gates --no-results --exempt codecov\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n  pipeline-gates:\n    needs: [build]\n    runs-on: ubuntu-latest\n",
+   ".github/workflows/renamed.yml": "name: package\n\non:\n  workflow_call:\n\njobs:\n  replacement:\n    name: gates\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--no-results",
+   "--exempt",
+   "codecov"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "renamed-callable-keeps-lineage",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/renamed.yml: changes, codecov, gates, test. If that is intended, add the comment '# removed-jobs: changes, codecov, gates, test' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n  pipeline-gates:\n    needs: [build]\n    runs-on: ubuntu-latest\n",
+   ".github/workflows/ci-package.yml": "name: package\n\non:\n  workflow_call:\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  test:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  codecov:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  gates:\n    needs: [changes, test]\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/ci-package.yml gates --no-results --exempt codecov\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n  pipeline-gates:\n    needs: [build]\n    runs-on: ubuntu-latest\n",
+   ".github/workflows/renamed.yml": "# removed-jobs: changes, test, codecov, gates\nname: package\n\non:\n  workflow_call:\n\njobs:\n  replacement:\n    name: gates\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--no-results",
+   "--exempt",
+   "codecov"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "renamed-callable-declared",
+  "expected": {
+   "code": 0,
+   "stdout": "Declared removals from .github/workflows/renamed.yml: changes, codecov, gates, test\n",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n  pipeline-gates:\n    needs: [build]\n    runs-on: ubuntu-latest\n",
+   ".github/workflows/ci-package.yml": "name: package\n\non:\n  workflow_call:\n\njobs:\n  changes:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  test:\n    needs: changes\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  codecov:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n  gates:\n    needs: [changes, test]\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 .github/ci/check_gates.py .github/workflows/ci-package.yml gates --no-results --exempt codecov\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n  pipeline-gates:\n    needs: [build]\n    runs-on: ubuntu-latest\n",
+   ".github/workflows/renamed.yml": "name: package\n\non:\n  pull_request:\n\njobs:\n  replacement:\n    name: gates\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+  },
+  "args": [
+   ".github/workflows/renamed.yml",
+   "replacement",
+   "--no-results",
+   "--exempt",
+   "codecov"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "standalone-context-skips-callee",
+  "expected": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  test:\n    runs-on: linux\n  ci-gates:\n    needs: [test]\n    runs-on: linux\n"
+  },
+  "head": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  ci-gates:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/ci.yml",
+   "ci-gates"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "removed-job-needs-declaration",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/ci.yml: test. If that is intended, add the comment '# removed-jobs: test' to that file.\n"
+  }
+ },
+ {
+  "kind": "cli",
+  "base": {
+   ".github/workflows/ci.yml": "name: fixture\n\non: pull_request\n\njobs:\n  test:\n    runs-on: linux\n  ci-gates:\n    needs: [test]\n    runs-on: linux\n"
+  },
+  "head": {
+   ".github/workflows/checks.yml": "name: fixture\n\non: pull_request\n\njobs:\n  ci-gates:\n    runs-on: linux\n"
+  },
+  "args": [
+   ".github/workflows/checks.yml",
+   "ci-gates"
+  ],
+  "env": {
+   "GITHUB_EVENT_NAME": "pull_request",
+   "RESULTS": "{}"
+  },
+  "name": "renamed-workflow-keeps-gate-jobs",
+  "expected": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "These jobs were removed from .github/workflows/checks.yml: test. If that is intended, add the comment '# removed-jobs: test' to that file.\n"
+  }
+ },
+ {
+  "kind": "base",
+  "name": "same-file-new-context",
+  "base": {
+   ".github/workflows/new.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: old-context\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "expected": {
+   "ok": [
+    "critical",
+    "replacement"
+   ]
+  }
+ }
+]

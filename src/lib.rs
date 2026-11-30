@@ -6,6 +6,7 @@ pub mod archives;
 pub mod attribution;
 pub mod binary_release;
 pub mod check_canaries;
+pub mod check_gates;
 pub mod check_reviews;
 pub mod commit_msg;
 pub mod common;

@@ -4,8 +4,8 @@
 use clap::{Args, Parser, Subcommand};
 use release_policy::binary_release::confined_path;
 use release_policy::{
-    Result, binary_release, common::*, pin_families, release::*, repin_issue, verify_pypi,
-    verify_skills,
+    Result, binary_release, check_gates, common::*, pin_families, release::*, repin_issue,
+    verify_pypi, verify_skills,
 };
 use std::path::PathBuf;
 mod cli_checks;
@@ -107,6 +107,13 @@ enum Command {
     /// Read a publication back from PyPI and compare it with the files that were built (scripts/verify_pypi.py)
     #[command(name = "verify-pypi", alias = "verify_pypi")]
     VerifyPypi(VerifyPypiArgs),
+    /// Check an aggregate gate job's needs, their results and removed jobs (.github/ci/check_gates.py)
+    #[command(name = "check-gates", alias = "check_gates", disable_help_flag = true)]
+    CheckGates {
+        /// WORKFLOW GATE [--exempt JOB ...] [--no-results], read as the script read them
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Args)]
@@ -460,6 +467,7 @@ fn execute(cli: Cli) -> Result<i32> {
                 std::env::var_os(name).map(std::ffi::OsString::into_encoded_bytes)
             }));
         }
+        Command::CheckGates { args } => return Ok(run_check_gates(&args)),
     }
     Ok(0)
 }
@@ -805,6 +813,40 @@ fn run_binary_accept(a: BinaryAcceptArgs) -> Result<String> {
         .map(|n| n.to_string_lossy())
         .collect::<Vec<_>>()
         .join("\n"))
+}
+
+fn run_check_gates(args: &[String]) -> i32 {
+    // clap consumes a leading `--`, which the script read as WORKFLOW: put it back.
+    // Only the position is read; the value decides nothing but whether to add `--` back.
+    // nosemgrep: rust.lang.security.args-os.args-os
+    let dashed = std::env::args_os().nth(2).is_some_and(|word| word == "--");
+    let args = [&vec!["--".to_string(); usize::from(dashed)][..], args].concat();
+    // Lossy conversion could merge distinct keys, so a non-Unicode RESULTS fails.
+    let results = match std::env::var_os("RESULTS").map(std::ffi::OsString::into_string) {
+        Some(Err(_)) => {
+            print("release-policy: RESULTS is not valid Unicode\n", true);
+            return 1;
+        }
+        Some(Ok(text)) => Some(text),
+        None => None,
+    };
+    let event = std::env::var_os("GITHUB_EVENT_NAME").map(|v| v.to_string_lossy().into_owned());
+    let mut out = String::new();
+    let outcome = check_gates::run(
+        &args,
+        results.as_deref(),
+        event.as_deref(),
+        &check_gates::SystemGit,
+        &mut out,
+    );
+    print(&out, false);
+    match outcome {
+        Ok(()) => 0,
+        Err(line) => {
+            print(&format!("{line}\n"), true);
+            1
+        }
+    }
 }
 
 fn main() -> std::process::ExitCode {

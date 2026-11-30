@@ -228,6 +228,15 @@ pub fn loads_bytes(raw: &[u8]) -> Result<Json, DecodeError> {
     loads(&text)
 }
 
+/// `json.JSONDecoder().raw_decode(text)` for text that opens with a string:
+/// the string and the text after it, or `None` where Python raises.
+pub fn raw_decode_string(text: &str) -> Option<(String, &str)> {
+    let chars: Vec<char> = text.chars().collect();
+    let (value, end) = scanstring(&chars, 1).ok()?;
+    let offset = text.char_indices().nth(end).map_or(text.len(), |(i, _)| i);
+    Some((value, &text[offset..]))
+}
+
 /// `json.loads(text)`.
 pub fn loads(text: &str) -> Result<Json, DecodeError> {
     let s: Vec<char> = text.chars().collect();
