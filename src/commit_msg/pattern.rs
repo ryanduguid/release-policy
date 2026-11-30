@@ -1,0 +1,181 @@
+// Copyright 2026 Ryan Duguid
+// SPDX-License-Identifier: Apache-2.0
+
+//! Python `re` and `unicodedata` behaviour for the commit-msg check.
+
+use crate::py;
+use crate::pyunicodedata as data;
+use fancy_regex::{Captures, Regex, RegexBuilder};
+
+/// Python's `re` has no backtracking limit; fancy-regex's default would
+/// refuse a long line that Python checks.
+pub(super) fn compile(pattern: &str, ignore_case: bool) -> Regex {
+    RegexBuilder::new(&py_re(pattern, ignore_case))
+        .backtrack_limit(usize::MAX)
+        .build()
+        .expect("the attribution patterns compile")
+}
+
+/// `re.match`: anchored at the start.
+pub(super) fn compile_match(pattern: &str, ignore_case: bool) -> Regex {
+    compile(&format!(r"\A(?:{pattern})"), ignore_case)
+}
+
+/// `re.fullmatch`: anchored at both ends.
+pub(super) fn compile_full(pattern: &str, ignore_case: bool) -> Regex {
+    compile(&format!(r"\A(?:{pattern})\z"), ignore_case)
+}
+
+/// One escape after a backslash: `\w`, `\s` and `\b` as CPython's tables
+/// give them, `\uXXXX` and `\UXXXXXXXX` in fancy-regex's spelling.
+fn push_escape(out: &mut String, chars: &mut std::str::Chars, class: bool) {
+    let escape = chars.next().expect("no pattern ends on a backslash");
+    match escape {
+        'w' | 's' => {
+            let table = if escape == 'w' {
+                crate::pyunicode::WORD
+            } else {
+                crate::pyunicode::SPACE
+            };
+            let body = py::class_body(table);
+            if class {
+                out.push_str(&body);
+            } else {
+                out.push_str(&format!("[{body}]"));
+            }
+        }
+        'b' => out.push_str(&py::word_boundary()),
+        'u' | 'U' => {
+            let digits: String = chars.take(if escape == 'u' { 4 } else { 8 }).collect();
+            out.push_str(&format!("\\x{{{digits}}}"));
+        }
+        _ => {
+            out.push('\\');
+            out.push(escape);
+        }
+    }
+}
+
+/// A Python `str` pattern as a fancy-regex pattern.
+pub(super) fn py_re(pattern: &str, ignore_case: bool) -> String {
+    let word = py::class_body(crate::pyunicode::WORD);
+    let pattern = pattern.replace(r"[\W_]", &format!("(?:[^{word}]|_)"));
+    let mut out = String::from(if ignore_case { "(?i)" } else { "" });
+    let mut chars = pattern.chars();
+    let mut class = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => push_escape(&mut out, &mut chars, class),
+            // A group name is copied as written, never case-widened.
+            '<' if out.ends_with("(?P") => {
+                out.push('<');
+                for name in chars.by_ref() {
+                    out.push(name);
+                    if name == '>' {
+                        break;
+                    }
+                }
+            }
+            '[' if !class => {
+                class = true;
+                out.push('[');
+            }
+            ']' if class => {
+                class = false;
+                out.push(']');
+            }
+            'i' | 'I' if ignore_case && !class => out.push_str("[i\u{131}]"),
+            'z' if ignore_case && class && out.ends_with("a-") => out.push_str("z\u{131}"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// `re.finditer`, returning each match's captures. After an empty match the
+/// search moves on one character, as Python's does.
+pub(super) fn finditer<'t>(regex: &Regex, text: &'t str) -> Vec<Captures<'t, str>> {
+    let mut found = Vec::new();
+    let mut pos = 0;
+    while pos <= text.len() {
+        let Some(captures) = regex
+            .captures_from_pos(text, pos)
+            .expect("Python's re has no backtracking limit")
+        else {
+            break;
+        };
+        let (start, end) = span(&captures);
+        pos = end;
+        if start == end {
+            pos += text[end..].chars().next().map_or(1, char::len_utf8);
+        }
+        found.push(captures);
+    }
+    found
+}
+
+pub(super) fn search(regex: &Regex, text: &str) -> bool {
+    regex
+        .is_match(text)
+        .expect("Python's re has no backtracking limit")
+}
+
+/// The end of a `re.match` on `text`, if it matches.
+pub(super) fn match_end(regex: &Regex, text: &str) -> Option<usize> {
+    regex
+        .find(text)
+        .expect("Python's re has no backtracking limit")
+        .map(|found| found.end())
+}
+
+/// `re.split(regex, text)[-1]`.
+pub(super) fn last_split<'t>(regex: &Regex, text: &'t str) -> &'t str {
+    let end = finditer(regex, text)
+        .last()
+        .map_or(0, |found| found.get(0).expect("group 0 is the match").end());
+    &text[end..]
+}
+
+pub(super) fn span(captures: &Captures<'_, str>) -> (usize, usize) {
+    let whole = captures.get(0).expect("group 0 is the match");
+    (whole.start(), whole.end())
+}
+
+pub(super) fn lstrip(text: &str) -> &str {
+    text.trim_start_matches(py::is_space)
+}
+
+/// Visible letters without hidden characters or combining marks: NFKD, then
+/// whitespace as a space and dashes as a hyphen.
+pub(super) fn comparable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut keep = |c: char| {
+        if (py::is_printable(c) || py::is_space(c)) && !py::in_table(c as u32, data::MARK) {
+            out.push(if py::is_space(c) {
+                ' '
+            } else if py::in_table(c as u32, data::DASH) {
+                '-'
+            } else {
+                c
+            });
+        }
+    };
+    for c in text.chars() {
+        let cp = c as u32;
+        if (0xAC00..=0xD7A3).contains(&cp) {
+            // Hangul syllables decompose by arithmetic, not by table.
+            let s = cp - 0xAC00;
+            keep(char::from_u32(0x1100 + s / 588).expect("a leading jamo"));
+            keep(char::from_u32(0x1161 + s % 588 / 28).expect("a vowel jamo"));
+            if !s.is_multiple_of(28) {
+                keep(char::from_u32(0x11A7 + s % 28).expect("a trailing jamo"));
+            }
+        } else {
+            match data::NFKD.binary_search_by_key(&cp, |&(key, _)| key) {
+                Ok(index) => data::NFKD[index].1.chars().for_each(&mut keep),
+                Err(_) => keep(c),
+            }
+        }
+    }
+    out
+}
