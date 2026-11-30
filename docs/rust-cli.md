@@ -44,6 +44,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/attribution_status.py` | `release-policy attribution-status` |
 | `scripts/binary_release.py` | `release-policy binary-release` |
 | `scripts/build_release_archives.py` | `release-policy build-release-archives` |
+| `.github/ci/check_gates.py` | `release-policy check-gates` |
 | `scripts/check_canaries.py` | `release-policy check-canaries` |
 | `scripts/check_egress.py` | `release-policy check-egress` |
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
@@ -71,10 +72,49 @@ API responses in Rust and hands signature verification to the Python
 
 The PR-review scripts (`scripts/pr_review*.py`) keep the PR-Agent engine
 adapter and virtual environment in Python; see [PORTING.md](../PORTING.md) for
-the Wave 2 portability notes. `.github/ci/check_gates.py` stays Python because
-consumers copy it byte for byte. Each consumer's gate tests pin its digest
-(SHA-256 after CRLF to LF), so change it here first and copy it unchanged. The
-shell scripts stay shell.
+the Wave 2 portability notes. The shell scripts stay shell.
+
+## The gate check
+
+`release-policy check-gates` is `.github/ci/check_gates.py`, which consumers
+copied byte for byte into their own `.github/ci/`. It takes the script's
+arguments and environment (`WORKFLOW GATE [--exempt JOB ...] [--no-results]`,
+`RESULTS` set to `toJSON(needs)`, `GITHUB_EVENT_NAME`) and prints the same
+lines with the same exit codes: 0 when the gate holds, 1 with one line on
+standard error for every failure, including a missing file, unreadable
+`RESULTS`, an unknown gate or a missing merge parent. The arguments a consumer
+passes are its only per-repository settings, so the command reads no
+configuration file.
+
+Until a consumer switches, the script here stays canonical: each consumer's
+gate tests pin its digest (SHA-256 after CRLF to LF), so change it here first
+and copy it unchanged. `tests/rust/data/check_gates.json` holds the consumers'
+gate test cases as data; `tests/rust/check_gates.rs` holds the binary to them
+and `tests/parity/check_gates.py` holds the script to the same answers and
+runs both on every command-line case.
+
+A consumer calls a released binary with no build step. Pin the release and the
+SHA-256 of its `x86_64-unknown-linux-musl` archive from that release's
+`SHA256SUMS`, then run the binary where the gate job ran the script:
+
+```yaml
+      - name: Check the gate
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          POLICY_VERSION: <the release, without its v>
+          POLICY_SHA256: <the archive's line in SHA256SUMS>
+        run: |
+          set -euo pipefail
+          archive="release-policy-${POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' --proto-redir '=https' -sSLO \
+            "https://github.com/ryanduguid/release-policy/releases/download/v${POLICY_VERSION}/${archive}"
+          echo "${POLICY_SHA256}  ${archive}" | sha256sum --check
+          tar -xzf "$archive" release-policy
+          ./release-policy check-gates .github/workflows/ci.yml ci-gates --exempt codecov
+```
+
+The archive holds the binary at its top level beside the licence documents.
+Consumers switch after a release carries the command.
 
 ## Differences from the scripts
 
@@ -94,7 +134,11 @@ These are the only known behaviour differences. Each keeps the exit code.
   own interpreter.
 - JSON nested deeper than the Rust parser's fixed limit is refused. Python's
   limit depended on the C stack.
-- A JSON `\u` escape for a lone UTF-16 surrogate is refused when read.
+- A JSON `\u` escape for a lone UTF-16 surrogate is refused when read. In a
+  double-quoted job name `check-gates` reads it as an unknown name, which can
+  only make the check stricter.
+- `check-gates` words a failed Git call as Python 3.14 did, quotes and all, and
+  takes `--help` as an argument, as the script did.
 - A TOML integer outside the 64-bit range or a float that overflows to
   infinity makes `pyproject.toml` invalid; `tomllib` accepted both.
 - A pattern passed to the library's `egress::scan_text` in place of the

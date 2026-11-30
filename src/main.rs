@@ -4,8 +4,8 @@
 use clap::{Args, Parser, Subcommand};
 use release_policy::binary_release::confined_path;
 use release_policy::{
-    Result, binary_release, common::*, pin_families, release::*, repin_issue, verify_pypi,
-    verify_skills,
+    Result, binary_release, check_gates, common::*, pin_families, release::*, repin_issue,
+    verify_pypi, verify_skills,
 };
 use std::path::PathBuf;
 mod cli_checks;
@@ -101,6 +101,13 @@ enum Command {
     /// Read a publication back from PyPI and compare it with the files that were built (scripts/verify_pypi.py)
     #[command(name = "verify-pypi", alias = "verify_pypi")]
     VerifyPypi(VerifyPypiArgs),
+    /// Check an aggregate gate job's needs, their results and removed jobs (.github/ci/check_gates.py)
+    #[command(name = "check-gates", alias = "check_gates", disable_help_flag = true)]
+    CheckGates {
+        /// WORKFLOW GATE [--exempt JOB ...] [--no-results], read as the script read them
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Args)]
@@ -449,6 +456,7 @@ fn execute(cli: Cli) -> Result<i32> {
         Command::RepinIssue { command } => return run_repin_issue(&cwd, command),
         Command::BinaryRelease { command } => return Ok(exec_binary_release(command)),
         Command::VerifyPypi(args) => return Ok(run_verify_pypi(args)),
+        Command::CheckGates { args } => return Ok(run_check_gates(&args)),
     }
     Ok(0)
 }
@@ -794,6 +802,27 @@ fn run_binary_accept(a: BinaryAcceptArgs) -> Result<String> {
         .map(|n| n.to_string_lossy())
         .collect::<Vec<_>>()
         .join("\n"))
+}
+
+fn run_check_gates(args: &[String]) -> i32 {
+    let variable = |name| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+    let (results, event) = (variable("RESULTS"), variable("GITHUB_EVENT_NAME"));
+    let mut out = String::new();
+    let outcome = check_gates::run(
+        args,
+        results.as_deref(),
+        event.as_deref(),
+        &check_gates::SystemGit,
+        &mut out,
+    );
+    print(&out, false);
+    match outcome {
+        Ok(()) => 0,
+        Err(line) => {
+            print(&format!("{line}\n"), true);
+            1
+        }
+    }
 }
 
 fn main() -> std::process::ExitCode {
