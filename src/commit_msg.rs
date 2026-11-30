@@ -260,7 +260,7 @@ pub fn comparable(text: &str) -> String {
             let s = cp - 0xAC00;
             keep(char::from_u32(0x1100 + s / 588).expect("a leading jamo"));
             keep(char::from_u32(0x1161 + s % 588 / 28).expect("a vowel jamo"));
-            if s % 28 != 0 {
+            if !s.is_multiple_of(28) {
                 keep(char::from_u32(0x11A7 + s % 28).expect("a trailing jamo"));
             }
         } else {
