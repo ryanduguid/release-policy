@@ -817,7 +817,8 @@ fn run_binary_accept(a: BinaryAcceptArgs) -> Result<String> {
 
 fn run_check_gates(args: &[String]) -> i32 {
     // clap consumes a leading `--`, which the script read as WORKFLOW: put it back.
-    // Only the position is read; the value decides nothing but whether to add `--` back.
+    // Element 0, the executable path the rule warns of, is never read, and clap
+    // parses this same vector.
     // nosemgrep: rust.lang.security.args-os.args-os
     let dashed = std::env::args_os().nth(2).is_some_and(|word| word == "--");
     let args = [&vec!["--".to_string(); usize::from(dashed)][..], args].concat();

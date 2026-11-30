@@ -4,8 +4,8 @@
 //! The prose credit grammar of the shared action.
 
 use super::pattern::{
-    comparable, compile, compile_full, compile_match, finditer, last_split, lstrip, match_end,
-    search, span,
+    comparable, compile, compile_full, compile_match, finditer, for_matching, last_split, lstrip,
+    match_end, search, span,
 };
 use super::{AI_NAME, CREDIT_VERB, VENDOR};
 use crate::py;
@@ -42,7 +42,7 @@ static HANDLING: LazyLock<String> = LazyLock::new(|| {
     .to_string()
 });
 
-struct Prose {
+pub(super) struct Prose {
     title_credit: Regex,
     reverse_credit: Regex,
     coauthors: Regex,
@@ -70,7 +70,10 @@ struct Prose {
     together: Regex,
 }
 
-static PROSE: LazyLock<Prose> = LazyLock::new(|| {
+static PROSE: LazyLock<Prose> = LazyLock::new(build);
+
+/// Every prose pattern, compiled.
+pub(super) fn build() -> Prose {
     let (tool, descriptor, cv) = (&*TOOL, &*DESCRIPTOR, CREDIT_VERB);
     Prose {
         title_credit: compile(
@@ -130,7 +133,7 @@ static PROSE: LazyLock<Prose> = LazyLock::new(|| {
         clause_split: compile(r"\.(?=\s|$)|[,;|\n]", false),
         together: compile(r"\b(?:together|alongside)\s*$", true),
     }
-});
+}
 
 const POLICY_ACTIONS: [&str; 9] = [
     "reject", "block", "detect", "filter", "remov", "ignor", "test", "validat", "prevent",
@@ -155,7 +158,7 @@ fn inside(objects: &[Object], (start, end): (usize, usize)) -> bool {
 /// spans the earlier ones excused.
 pub(super) fn prose_credit(text: &str) -> bool {
     let p = &*PROSE;
-    let text = comparable(text).replace('_', " ");
+    let text = for_matching(&comparable(text).replace('_', " "));
     let text = text.as_str();
     // Classify each match in the original text; removing words can join clauses.
     let mut objects: Vec<Object> = finditer(&p.technical, text)

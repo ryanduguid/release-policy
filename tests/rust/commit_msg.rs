@@ -44,7 +44,7 @@ fn matches_the_python_check_on_the_generated_corpus() {
     };
     let corpus: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let cases = corpus.as_array().unwrap();
-    assert_eq!(cases.len(), 7504);
+    assert_eq!(cases.len(), 7630);
     assert_matches_python(cases);
 }
 
