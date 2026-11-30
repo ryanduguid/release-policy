@@ -557,3 +557,17 @@ fn a_word_boundary_follows_the_unicode_word_class() {
         assert_eq!(out.code, expected, "{text:?}: {}{}", out.stdout, out.stderr);
     }
 }
+
+#[test]
+fn a_custom_pattern_that_exceeds_the_backtracking_limit_is_an_error() {
+    let line = "ab".repeat(40);
+    let error = egress::scan_text(
+        &line,
+        "x.md",
+        &[],
+        "the terms file",
+        &[("runaway", "(a|b|ab)*(?>c)")],
+    )
+    .unwrap_err();
+    assert!(error.contains("backtracking"), "{error}");
+}

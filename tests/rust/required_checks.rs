@@ -746,6 +746,48 @@ fn the_gh_wrapper_returns_json_and_fails_on_errors() {
     }
 }
 
+#[test]
+fn the_gh_wrapper_refuses_undecodable_output() {
+    let args = ["api", "-H", "X-GitHub-Api-Version: 2026-03-10", "x"];
+    let fake = support::FakeGh::new(
+        json!([{"args": args, "stdout_bytes": [255], "stderr": "", "code": 0}]),
+    );
+    refusal(
+        with_env(&fake, || rc::gh_json("x")),
+        "unexpected error: UnicodeDecodeError: ",
+    );
+}
+
+#[test]
+fn the_gh_wrapper_fails_when_gh_cannot_start() {
+    if !support::rerun_without_programs("the_gh_wrapper_fails_when_gh_cannot_start") {
+        return;
+    }
+    assert!(rc::gh_json("x").is_err());
+}
+
+/// The required-check list on standard input must be UTF-8.
+#[test]
+fn undecodable_stdin_fails_the_check() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_release-policy"))
+        .args(["required-checks", "--repository", REPO, "--commit", SHA])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"\xff\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.starts_with("FAIL ") && stderr.contains("UTF-8"),
+        "{stderr}"
+    );
+}
+
 fn with_env<T>(fake: &support::FakeGh, body: impl FnOnce() -> T) -> T {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());

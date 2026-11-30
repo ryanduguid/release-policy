@@ -613,3 +613,21 @@ fn a_package_name_that_is_already_a_stem_names_no_binary() {
     );
     assert!(!caller.contains("binary:"), "{caller}");
 }
+
+#[test]
+fn an_unknown_family_is_refused() {
+    let repo = Repo::new();
+    repo.write("VERSION", "1.2.3\n");
+    repo.commit("fixture");
+    let options = release_policy::init::Options {
+        family: Some("bogus".into()),
+        required_checks: vec![format!("{}: {}", ".github/workflows/ci.yml", "test")],
+        artifact_stem: None,
+        version_file: None,
+        force: false,
+    };
+    assert_eq!(
+        release_policy::init::init(repo.root(), &options).unwrap_err(),
+        "unknown family: 'bogus'"
+    );
+}

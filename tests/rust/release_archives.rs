@@ -682,3 +682,15 @@ fn failed_tree_and_timestamp_reads_are_unexpected_errors() {
         assert_eq!(tree(&root), before);
     }
 }
+
+#[test]
+fn a_git_that_cannot_start_is_an_os_error() {
+    if !support::rerun_without_programs("a_git_that_cannot_start_is_an_os_error") {
+        return;
+    }
+    let mut git = archives::system_git(Path::new("."));
+    let error = git(&["status".to_owned()], &[]).unwrap_err();
+    assert!(!error.is_empty());
+    #[cfg(unix)]
+    assert!(error.ends_with(": 'git'"), "{error}");
+}

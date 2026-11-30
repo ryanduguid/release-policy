@@ -69,6 +69,32 @@ pub fn io_error(error: std::io::Error, path: &Path) -> String {
     py::oserror_str(&error, &path.to_string_lossy(), py::OsStyle::Errno)
 }
 
+/// `result`, unless a unit test armed `site` with [`with_fault`]; then an
+/// injected error. It reaches I/O failures only a race or a full disk causes.
+/// Outside `cfg(test)` builds it returns `result` unchanged.
+pub(crate) fn fault_point<T>(site: &str, result: std::io::Result<T>) -> std::io::Result<T> {
+    #[cfg(test)]
+    if FAULT.with(|armed| armed.get() == Some(site)) {
+        return Err(std::io::Error::other(format!("injected fault at {site}")));
+    }
+    let _ = site;
+    result
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAULT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `body` with the [`fault_point`] named `site` failing on this thread.
+#[cfg(test)]
+pub(crate) fn with_fault<R>(site: &'static str, body: impl FnOnce() -> R) -> R {
+    FAULT.with(|armed| armed.set(Some(site)));
+    let result = body();
+    FAULT.with(|armed| armed.set(None));
+    result
+}
+
 pub fn read_bytes(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).map_err(|e| io_error(e, path))
 }
@@ -522,6 +548,7 @@ mod tests {
             ),
             (4, "OSError", "[Errno 24] Too many open files"),
             (10, "OSError", "[Errno 7] Arg list too long"),
+            (11, "OSError", "[Errno 8] Exec format error"),
             (17, "OSError", "[Errno 18] Improper link"),
             (80, "FileExistsError", "[Errno 17] File exists"),
             (

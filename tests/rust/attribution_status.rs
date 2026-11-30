@@ -509,3 +509,18 @@ fn an_invalid_current_pr_closes_owned_pending_as_failure() {
     assert!(!f.finish("success").unwrap());
     assert_eq!(f.last_post(), (head(), "failure".into()));
 }
+
+#[test]
+fn a_gh_that_cannot_start_fails_reads_and_status_writes() {
+    if !support::rerun_without_programs("a_gh_that_cannot_start_fails_reads_and_status_writes") {
+        return;
+    }
+    let mut gh = attribution::GhCli {
+        repository: REPOSITORY.into(),
+        run_url: RUN_URL.into(),
+    };
+    let read = gh.fetch("endpoint").unwrap_err();
+    assert_ne!(read, "GitHub read failed");
+    let write = gh.post(&head(), "success").unwrap_err();
+    assert_ne!(write, "GitHub status write failed");
+}

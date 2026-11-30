@@ -77,9 +77,12 @@ fn main() {
             std::fs::write(Path::new(dir).join(name), content.as_str().unwrap_or("")).unwrap();
         }
     }
-    std::io::stdout()
-        .write_all(rule["stdout"].as_str().unwrap_or("").as_bytes())
-        .unwrap();
+    // `stdout_bytes` gives output that is not UTF-8.
+    let stdout: Vec<u8> = match rule["stdout_bytes"].as_array() {
+        Some(bytes) => bytes.iter().map(|b| b.as_u64().unwrap() as u8).collect(),
+        None => rule["stdout"].as_str().unwrap_or("").as_bytes().to_vec(),
+    };
+    std::io::stdout().write_all(&stdout).unwrap();
     std::io::stderr()
         .write_all(rule["stderr"].as_str().unwrap_or("").as_bytes())
         .unwrap();
