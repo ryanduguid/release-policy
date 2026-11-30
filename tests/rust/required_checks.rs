@@ -763,7 +763,8 @@ fn the_gh_wrapper_fails_when_gh_cannot_start() {
     if !support::rerun_without_programs("the_gh_wrapper_fails_when_gh_cannot_start") {
         return;
     }
-    assert!(rc::gh_json("x").is_err());
+    let error = rc::gh_json("x").unwrap_err().to_string();
+    assert!(error.contains("'gh'"), "{error}");
 }
 
 /// The required-check list on standard input must be UTF-8.

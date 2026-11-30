@@ -899,7 +899,7 @@ mod tests {
             "{message}"
         );
         // A high surrogate followed by text, or by an escape that is no low surrogate.
-        for text in [r#""\ud800A""#, r#""\ud800A""#] {
+        for text in [r#""\ud800A""#, r#""\ud800\u0041""#] {
             let message = err(text);
             assert!(
                 message.contains("Unpaired surrogate in \\uXXXX escape"),

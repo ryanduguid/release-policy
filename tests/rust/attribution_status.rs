@@ -520,7 +520,7 @@ fn a_gh_that_cannot_start_fails_reads_and_status_writes() {
         run_url: RUN_URL.into(),
     };
     let read = gh.fetch("endpoint").unwrap_err();
-    assert_ne!(read, "GitHub read failed");
+    assert!(read.ends_with("(os error 2)"), "{read}");
     let write = gh.post(&head(), "success").unwrap_err();
-    assert_ne!(write, "GitHub status write failed");
+    assert!(write.ends_with("(os error 2)"), "{write}");
 }
