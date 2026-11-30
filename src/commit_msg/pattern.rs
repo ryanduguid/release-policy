@@ -234,8 +234,7 @@ mod tests {
             let python = py::in_table(c as u32, crate::pyunicode::WORD);
             let mapped = for_matching(c.encode_utf8(&mut [0; 4]));
             let kept = !python || c.is_ascii() || c == '\u{131}';
-            assert_eq!(mapped.chars().eq([c]), kept, "{c:?}");
-            assert!(kept || mapped == STAND_IN.to_string(), "{c:?}");
+            assert_eq!(mapped, if kept { c } else { STAND_IN }.to_string());
             for rx in word.iter().flatten() {
                 assert_eq!(search(rx, &mapped), python, "{c:?}");
             }
