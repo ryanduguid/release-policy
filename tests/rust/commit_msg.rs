@@ -30,12 +30,16 @@ fn matches_the_python_check_on_every_recorded_case() {
 /// The generated corpus whose Python answers
 /// `commit_msg_goldens.py --corpus` writes on each Linux CI run, into the
 /// file COMMIT_MSG_CORPUS names. Without it, as on a local run, the test
-/// has nothing to compare; on Linux CI its absence fails.
+/// has nothing to compare; where CI sets COMMIT_MSG_CORPUS_REQUIRED, its absence fails.
 #[test]
 fn matches_the_python_check_on_the_generated_corpus() {
     let Some(path) = std::env::var_os("COMMIT_MSG_CORPUS") else {
-        let linux_ci = cfg!(target_os = "linux") && std::env::var_os("CI").is_some();
-        assert!(!linux_ci, "COMMIT_MSG_CORPUS is unset on Linux CI");
+        let required =
+            std::env::var_os("COMMIT_MSG_CORPUS_REQUIRED").is_some_and(|v| !v.is_empty());
+        assert!(
+            !required,
+            "COMMIT_MSG_CORPUS is unset where CI records the corpus"
+        );
         return;
     };
     let corpus: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();

@@ -9,7 +9,7 @@ rustfmt; CI does so on 3.15 and fails when the committed file differs:
 """
 
 import pathlib
-import platform
+import sys
 import unicodedata
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -42,8 +42,8 @@ def nfkd():
 
 def main():
     header = [
-        "// Generated from CPython %s (Unicode %s) by unicodedata. Do not edit." % (
-            platform.python_version(), unicodedata.unidata_version),
+        "// Generated from CPython %d.%d (Unicode %s) by unicodedata. Do not edit." % (
+            *sys.version_info[:2], unicodedata.unidata_version),
         "// MARK: category M*; DASH: category Pd; NFKD: each character's",
         "// normalize('NFKD', c) where it differs, Hangul syllables aside.",
     ]

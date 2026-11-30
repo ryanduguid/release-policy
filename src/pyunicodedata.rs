@@ -1,4 +1,4 @@
-// Generated from CPython 3.15.0 (Unicode 17.0.0) by unicodedata. Do not edit.
+// Generated from CPython 3.15 (Unicode 17.0.0) by unicodedata. Do not edit.
 // MARK: category M*; DASH: category Pd; NFKD: each character's
 // normalize('NFKD', c) where it differs, Hangul syllables aside.
 

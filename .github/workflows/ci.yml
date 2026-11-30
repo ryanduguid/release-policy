@@ -474,6 +474,8 @@ jobs:
       CARGO_TERM_COLOR: never
       # rust-toolchain.toml pins the same release.
       RUST_TOOLCHAIN: "1.99.1"
+      # The commit-msg corpus test fails without its file on this leg.
+      COMMIT_MSG_CORPUS_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -520,7 +522,8 @@ jobs:
         env:
           PY: ${{ steps.corpus-python.outputs.python-path }}
         run: |
-          export LD_LIBRARY_PATH="$(dirname "$(dirname "$PY")")/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          LD_LIBRARY_PATH="$(dirname "$(dirname "$PY")")/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH
           "$PY" -I tests/parity/commit_msg_goldens.py --corpus "$RUNNER_TEMP/commit_msg_corpus.json"
           echo "COMMIT_MSG_CORPUS=$RUNNER_TEMP/commit_msg_corpus.json" >>"$GITHUB_ENV"
           "$PY" -I tests/parity/commit_msg_goldens.py
