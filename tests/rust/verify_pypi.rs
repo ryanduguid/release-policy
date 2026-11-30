@@ -778,7 +778,7 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
             "--project",
             "demo_pkg",
             "--version",
-            "not-a-version",
+            "not a version",
             "--repository",
             REPOSITORY,
             "--commit",
@@ -791,8 +791,10 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
         "",
     );
     assert_eq!(out_no_url.code, 1);
-    assert!(out_no_url.stderr.starts_with("verify_pypi: "));
-    assert!(out_no_url.stderr.contains("not-a-version"));
+    assert_eq!(
+        out_no_url.stderr,
+        "verify_pypi: 'not a version' is not a valid version\n"
+    );
 
     // Cross-platform CLI refusals for --base-url / --ca-cert, and full Unix stub tests.
     let base_url = format!("http://127.0.0.1:{port}");
