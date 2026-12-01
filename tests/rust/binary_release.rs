@@ -1823,19 +1823,9 @@ fn archive_entries_that_escape_the_archive_root_are_refused() {
         let tar_error = verify(&tar, "app", LINUX, Some(&out), "").unwrap_err();
         build_single_zip(&zip, name, b"x", 0o100_644 << 16, 0, 0, &[], false, false);
         let zip_error = verify(&zip, "app", WIN, Some(&out), "").unwrap_err();
-        if name == "C:app" {
-            // No separator, so it is a single name, but only expected names
-            // are kept or extracted.
-            assert!(
-                tar_error.starts_with("members are ['C:app', "),
-                "{tar_error}"
-            );
-            assert_eq!(zip_error, "the executable app.exe is missing");
-        } else {
-            let unsafe_name = format!("unsafe member name {}", release_policy::py::repr_str(name));
-            assert_eq!(tar_error, unsafe_name);
-            assert_eq!(zip_error, unsafe_name);
-        }
+        let unsafe_name = format!("unsafe member name {}", release_policy::py::repr_str(name));
+        assert_eq!(tar_error, unsafe_name);
+        assert_eq!(zip_error, unsafe_name);
         assert!(!out.exists());
     }
     // A USTAR prefix joins into a path, which is refused like any other.
@@ -2579,7 +2569,14 @@ fn binary_release_cli_refuses_escaping_archive_members() {
     let out = root.join("extracted");
     let tar = root.join("escape.tar.gz");
     let zip = root.join("escape.zip");
-    for name in ["../app", "/etc/passwd", "\\root\\app", "sub/app"] {
+    for name in [
+        "../app",
+        "/etc/passwd",
+        "\\root\\app",
+        "sub/app",
+        "C:app",
+        "\\\\server\\share\\app",
+    ] {
         write_tar_raw(
             &tar,
             &[
@@ -2615,6 +2612,42 @@ fn binary_release_cli_refuses_escaping_archive_members() {
             );
             assert!(!out.exists());
         }
+    }
+    for bad_nul in ["LICENSE\0../app", "LICENSE\0"] {
+        build_single_zip(
+            &zip,
+            bad_nul,
+            b"x",
+            0o100_644 << 16,
+            0,
+            0,
+            &[],
+            false,
+            false,
+        );
+        let res = support::cli(
+            root,
+            &[
+                "binary-release",
+                "verify",
+                "--archive",
+                zip.to_str().unwrap(),
+                "--binary",
+                "app",
+                "--target",
+                WIN,
+                "--extract-dir",
+                out.to_str().unwrap(),
+            ],
+            "",
+        );
+        assert_ne!(res.code, 0, "{bad_nul:?}: {}", res.stderr);
+        assert!(
+            res.stderr.contains("unsafe member name"),
+            "{bad_nul:?}: {}",
+            res.stderr
+        );
+        assert!(!out.exists());
     }
 }
 
