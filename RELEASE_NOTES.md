@@ -1,6 +1,11 @@
-# Unreleased
+# v0.7.0
 
-- `release-policy commit-msg` checks a commit message and the commit's identities for AI authorship credit, with the same rules, report and exit code as the Python check in `.githooks/commit-msg`. `scripts/commit-msg` is a hook that runs it and needs no Python.
+Released 1 December 2026.
+
+New subcommands and a faster start-up; no change a caller must act on.
+
+- `release-policy check-gates` is `.github/ci/check_gates.py` as a native subcommand. (#350)
+- `release-policy commit-msg` checks a commit message and the commit's identities for AI authorship credit, with the same rules, report and exit code as the Python check in `.githooks/commit-msg`. `scripts/commit-msg` is a hook that runs it and needs no Python, and starts in 55 ms instead of 669 ms. (#348, #351)
 
 # v0.6.0
 
