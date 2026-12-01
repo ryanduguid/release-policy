@@ -10,6 +10,7 @@ on:
       # One exact tag per reviewed run. Its release is deleted once checked, and
       # an immutable release's tag cannot be reused, so the trigger then lapses.
       - "disposable-binary-canary/v0.0.4"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,11 +28,12 @@ jobs:
       attestations: write # Record provenance and SBOM attestations for release assets.
       contents: write # Create the draft release, upload assets and publish it.
       id-token: write # Obtain the OIDC identity required to sign attestations.
-    uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@c35725073e82d8afc6ee2a0b0e0fd5d9a3efad38 # 6-target binary release family (#295), main at c357250
+    uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@398e623b1076cb738587b54c7471fe0072a4649e # Dry-run binary release family (#359), main at 398e623
     with:
       artifact-stem: disposable-binary-canary
       source-directory: canaries/disposable-binary-canary
       tag-prefix: disposable-binary-canary
+      dry-run: ${{ github.event_name == 'workflow_dispatch' }}
       required-checks: |
         .github/workflows/no-ai-attribution.yml: Attribution policy / Attribution policy runner
         .github/workflows/ci.yml: ci-gates

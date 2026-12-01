@@ -445,6 +445,13 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         )
         self.assertIn('--source-ref "$SOURCE_REF"', dry_run)
         self.assertEqual(1 + len(TARGETS), dry_run.count("sbom-path:"))
+        canary = (ROOT / ".github/workflows/release-disposable-binary-canary.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", canary)
+        self.assertIn("dry-run: ${{ github.event_name == 'workflow_dispatch' }}", canary)
+        self.assertRegex(
+            canary,
+            r"uses:\s+ryanduguid/release-policy/\.github/workflows/release-binary\.yml@[0-9a-f]{40}\b",
+        )
 
     def test_dry_run_gate_rehearses_without_creating_or_requiring_a_tag(self) -> None:
         bash = shutil.which("bash")

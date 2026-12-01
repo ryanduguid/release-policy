@@ -46,7 +46,7 @@ CANONICAL_SHA256 = {
     ".github/workflows/publish-archives.yml": "8284b63bd40f6750d61ce183617a877f09e7c4760763345d49490a984c9f41ef",
     ".github/workflows/release-archive.yml": "21dee8370a36f36d406a83197c2d42ce98d929eb87ce8bd086d740eca5faaac4",
     ".github/workflows/release-binary.yml": "65c95a892ebf1dbb26c565d5d69c91fd444ff47beef831e7e66a94bc1fe42663",
-    ".github/workflows/release-disposable-binary-canary.yml": "66a983e188dd86e7c10d25c87c9dec576b358d12ce4150b0611382fa76431174",
+    ".github/workflows/release-disposable-binary-canary.yml": "ef854cbacad2751e93dcc3a819ac59e4bf1c3bc7f0a6098a00c78cb44acfe5d8",
     ".github/workflows/release-python.yml": "51f9376b932510a1dde761a1eaa2d6cc613f5b68a41a02a4ba27dcd3e230089d",
     ".github/workflows/release.yml": "418295f8db5cb3c68db3a93dc8cbdb6c59ee712045e133fa301ebe49ca111c37",
     ".github/workflows/release-skills.yml": "08294e3b687f3549dc5d6fdb3f686f34ae94d7ca44983e2701afe0a086a1434e",
