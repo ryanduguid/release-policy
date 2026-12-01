@@ -764,7 +764,11 @@ fn the_gh_wrapper_fails_when_gh_cannot_start() {
         return;
     }
     let error = rc::gh_json("x").unwrap_err().to_string();
-    assert!(error.contains("'gh'"), "{error}");
+    // Unix names the program; Windows' program search says "program not found".
+    assert!(
+        error.contains("'gh'") || error == "program not found",
+        "{error}"
+    );
 }
 
 /// The required-check list on standard input must be UTF-8.
