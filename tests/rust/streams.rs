@@ -275,3 +275,60 @@ finally:
         .unwrap();
     assert!(output.status.success(), "{output:?}");
 }
+
+/// Help reaches a terminal whole; unbuffered, a terminal write that fails is
+/// dropped as argparse dropped it, and nothing is left to fail at exit.
+#[cfg(target_os = "linux")]
+#[test]
+fn terminal_help_is_written_or_dropped_without_failing() {
+    let output = Command::new("python3")
+        .args([
+            "-c",
+            r#"import errno, fcntl, os, pty, select, subprocess, sys, termios
+binary = sys.argv[1]
+env = dict(os.environ)
+env.pop('PYTHONUNBUFFERED', None)
+master, slave = pty.openpty()
+try:
+    child = subprocess.Popen([binary, '--help'], stdout=slave, stderr=subprocess.PIPE, env=env)
+    os.close(slave)
+    slave = None
+    content = b''
+    while True:
+        assert select.select([master], [], [], 10)[0], 'terminal read timed out'
+        try:
+            chunk = os.read(master, 4096)
+        except OSError as error:
+            if error.errno == errno.EIO:
+                break
+            raise
+        if not chunk:
+            break
+        content += chunk
+    assert child.wait(timeout=10) == 0
+    assert child.stderr.read() == b''
+    assert b'release-policy' in content, content
+finally:
+    if slave is not None:
+        os.close(slave)
+    os.close(master)
+
+master, slave = pty.openpty()
+try:
+    fcntl.fcntl(slave, fcntl.F_SETFL, os.O_NONBLOCK)
+    termios.tcflow(slave, termios.TCOOFF)
+    env['PYTHONUNBUFFERED'] = '1'
+    result = subprocess.run([binary, '--help'], stdout=slave, stderr=subprocess.PIPE,
+        env=env, timeout=10)
+    assert result.returncode == 0, result
+    assert result.stderr == b'', result
+finally:
+    os.close(slave)
+    os.close(master)
+"#,
+            env!("CARGO_BIN_EXE_release-policy"),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}

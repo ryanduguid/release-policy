@@ -396,10 +396,7 @@ pub fn loads(text: &str) -> Result<Json, DecodeError> {
                             comma,
                         ));
                     }
-                    let next_key = read_key(&mut idx)?;
-                    if let Some(Frame::Object(_, key)) = stack.last_mut() {
-                        *key = next_key;
-                    }
+                    *key = read_key(&mut idx)?;
                     continue 'value;
                 }
             }
@@ -900,6 +897,27 @@ mod tests {
         assert!(
             message.contains("Unpaired surrogate in \\uXXXX escape"),
             "{message}"
+        );
+        // A high surrogate followed by text, or by an escape that is no low surrogate.
+        for text in [r#""\ud800A""#, r#""\ud800\u0041""#] {
+            let message = err(text);
+            assert!(
+                message.contains("Unpaired surrogate in \\uXXXX escape"),
+                "{text}: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_non_hex_digit_in_a_unicode_escape_is_refused() {
+        assert_eq!(
+            err(r#""\u12g4""#),
+            "Invalid \\uXXXX escape: line 1 column 3 (char 2)"
+        );
+        // The same for the second half of a surrogate pair.
+        assert_eq!(
+            err(r#""\ud800\u12g4""#),
+            "Invalid \\uXXXX escape: line 1 column 9 (char 8)"
         );
     }
 

@@ -509,3 +509,25 @@ fn an_invalid_current_pr_closes_owned_pending_as_failure() {
     assert!(!f.finish("success").unwrap());
     assert_eq!(f.last_post(), (head(), "failure".into()));
 }
+
+#[test]
+fn a_gh_that_cannot_start_fails_reads_and_status_writes() {
+    if !support::rerun_without_programs("a_gh_that_cannot_start_fails_reads_and_status_writes") {
+        return;
+    }
+    let mut gh = attribution::GhCli {
+        repository: REPOSITORY.into(),
+        run_url: RUN_URL.into(),
+    };
+    let read = gh.fetch("endpoint").unwrap_err();
+    // Unix reports the OS error; Windows' program search says "program not found".
+    assert!(
+        read.ends_with("(os error 2)") || read == "program not found",
+        "{read}"
+    );
+    let write = gh.post(&head(), "success").unwrap_err();
+    assert!(
+        write.ends_with("(os error 2)") || write == "program not found",
+        "{write}"
+    );
+}

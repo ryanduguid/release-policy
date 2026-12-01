@@ -223,6 +223,29 @@ fn wait_until_executable(path: &Path) {
     panic!("the fake executable stayed busy");
 }
 
+/// Run the integration test `test` again in a child process whose PATH names
+/// only an empty directory, so `git` and `gh` cannot start. True in that
+/// child, which runs the test's body; false in the parent once the child passed.
+/// The child, not this process, loses PATH, so concurrent tests keep theirs.
+pub fn rerun_without_programs(test: &str) -> bool {
+    const CHILD: &str = "RELEASE_POLICY_TEST_WITHOUT_PROGRAMS";
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let empty = tempdir();
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env(CHILD, "1")
+        .env("PATH", empty.path())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+        "{out:?}"
+    );
+    false
+}
+
 /// One fake `gh` answer.
 pub fn rule(args: &[&str], stdout: &str, stderr: &str, code: i32) -> serde_json::Value {
     serde_json::json!({"args": args, "stdout": stdout, "stderr": stderr, "code": code})

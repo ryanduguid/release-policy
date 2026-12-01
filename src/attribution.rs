@@ -7,7 +7,7 @@
 //! filesystem and executable search path must share the status token's trust;
 //! the snapshot fingerprint does not authenticate an untrusted file writer.
 
-use crate::common::{REPOSITORY, SHA, full, sha256};
+use crate::common::{REPOSITORY, SHA, fault_point, full, sha256};
 use crate::py;
 use crate::pyjson::{self, Dump, Json};
 use std::path::Path;
@@ -100,8 +100,9 @@ pub fn prepare(
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options.open(path).map_err(|e| e.to_string())?;
-    std::io::Write::write_all(&mut file, pyjson::dumps(&value, Dump::default()).as_bytes())
-        .map_err(|e| e.to_string())?;
+    let written =
+        std::io::Write::write_all(&mut file, pyjson::dumps(&value, Dump::default()).as_bytes());
+    fault_point("attribution::snapshot_write", written).map_err(|e| e.to_string())?;
     drop(file);
     github.post(
         value.get("head_sha").and_then(Json::as_str).unwrap(),
@@ -193,5 +194,57 @@ impl GitHub for GhCli {
             return Err("GitHub status write failed".into());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::with_fault;
+
+    const PR: &str = r#"{"number": 1, "title": "Clean title", "body": null,
+        "head": {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "repo": {"full_name": "example/fork"}},
+        "base": {"sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ref": "main",
+                 "repo": {"full_name": "example/policy"}}}"#;
+
+    /// Answers the PR read and records status writes.
+    struct Stub(Vec<String>);
+
+    impl GitHub for Stub {
+        fn fetch(&mut self, _endpoint: &str) -> Result<Json, String> {
+            Ok(pyjson::loads(PR).ok().unwrap())
+        }
+        fn post(&mut self, _head: &str, state: &str) -> Result<(), String> {
+            self.0.push(state.to_owned());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_snapshot_that_cannot_be_written_posts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let number = num_bigint::BigInt::from(1);
+        let mut github = Stub(Vec::new());
+        let failed = with_fault("attribution::snapshot_write", || {
+            prepare(
+                "example/policy",
+                &number,
+                &dir.path().join("a.json"),
+                &mut github,
+            )
+        });
+        assert_eq!(
+            failed.unwrap_err(),
+            "injected fault at attribution::snapshot_write"
+        );
+        assert!(github.0.is_empty());
+        prepare(
+            "example/policy",
+            &number,
+            &dir.path().join("b.json"),
+            &mut github,
+        )
+        .unwrap();
+        assert_eq!(github.0, ["pending"]);
     }
 }
