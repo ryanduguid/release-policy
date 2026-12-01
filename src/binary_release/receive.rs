@@ -39,7 +39,7 @@ pub(super) fn read_incoming_digest(
     archive: &Path,
     name: &str,
 ) -> Result<String> {
-    if std::fs::metadata(digest_file)
+    if fault_point("receive::digest_size", std::fs::metadata(digest_file))
         .map_err(|e| e.to_string())?
         .len()
         > MAX_DIGEST_BYTES
@@ -274,4 +274,20 @@ pub fn accept(
         kept.push(own);
     }
     Ok(kept)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_digest_file_whose_size_cannot_be_read_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let digest = dir.path().join("a.tar.gz.sha256");
+        std::fs::write(&digest, b"").unwrap();
+        let read = with_fault("receive::digest_size", || {
+            read_incoming_digest(&digest, &digest, "a.tar.gz")
+        });
+        assert_eq!(read.unwrap_err(), "injected fault at receive::digest_size");
+    }
 }

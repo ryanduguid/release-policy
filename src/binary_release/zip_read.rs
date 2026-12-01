@@ -24,14 +24,13 @@ pub(super) fn zip_directory_is_small(
     archive: &Path,
     archive_name: &str,
 ) -> Result<(u16, u32, u32)> {
-    let size = std::fs::metadata(archive)
+    let size = fault_point("zip::size", std::fs::metadata(archive))
         .map_err(|e| py::oserror_str(&e, &archive.to_string_lossy(), OsStyle::Native))?
         .len();
     let mut handle = File::open(archive)
         .map_err(|e| py::oserror_str(&e, &archive.to_string_lossy(), OsStyle::Native))?;
     let start = size.saturating_sub((ZIP_END_SEARCH + 20) as u64);
-    handle
-        .seek(SeekFrom::Start(start))
+    fault_point("zip::tail_seek", handle.seek(SeekFrom::Start(start)))
         .map_err(|e| e.to_string())?;
     let mut tail = Vec::new();
     handle.read_to_end(&mut tail).map_err(|e| e.to_string())?;
@@ -244,12 +243,12 @@ pub(super) fn read_zip_central_dir(
     archive_name: &str,
 ) -> Result<(File, u16, Vec<u8>, u64)> {
     let (total, cd_size, cd_offset) = zip_directory_is_small(archive, archive_name)?;
-    let mut file = File::open(archive)
+    let mut file = fault_point("zip::reopen", File::open(archive))
         .map_err(|e| py::oserror_str(&e, &archive.to_string_lossy(), OsStyle::Native))?;
-    file.seek(SeekFrom::Start(u64::from(cd_offset)))
-        .map_err(|e| e.to_string())?;
+    let seek = file.seek(SeekFrom::Start(u64::from(cd_offset)));
+    fault_point("zip::directory_seek", seek).map_err(|e| e.to_string())?;
     let mut cd = vec![0u8; cd_size as usize];
-    file.read_exact(&mut cd)
+    fault_point("zip::directory_read", file.read_exact(&mut cd))
         .map_err(|_| format!("{archive_name}: truncated ZIP central directory"))?;
     Ok((file, total, cd, u64::from(cd_offset)))
 }
@@ -361,7 +360,7 @@ pub(super) fn read_zip_local_header(
     if local_off + 30 > end {
         return Err(truncated());
     }
-    file.seek(SeekFrom::Start(local_off))
+    fault_point("zip::local_seek", file.seek(SeekFrom::Start(local_off)))
         .map_err(|e| e.to_string())?;
     let mut local = [0u8; 30];
     file.read_exact(&mut local).map_err(|_| truncated())?;
@@ -408,9 +407,9 @@ pub(super) fn read_zip_local_header(
     let mut entry_end = data_end;
     if described {
         let mut descriptor = [0u8; 16];
-        file.seek(SeekFrom::Start(data_end))
+        fault_point("zip::descriptor_seek", file.seek(SeekFrom::Start(data_end)))
             .map_err(|e| e.to_string())?;
-        file.read_exact(&mut descriptor)
+        fault_point("zip::descriptor_read", file.read_exact(&mut descriptor))
             .map_err(|e| e.to_string())?;
         let expected: Vec<u8> = sums.iter().flat_map(|v| v.to_le_bytes()).collect();
         if &descriptor[..4] != b"PK\x07\x08" || descriptor[4..] != expected[..] {
@@ -440,11 +439,11 @@ pub(super) fn extract_zip_entry(
     if entry.method == 0 && entry.comp_size != entry.uncomp_size {
         return Err(format!("{}: uncompressed size mismatch", entry.name));
     }
-    file.seek(SeekFrom::Start(payload_off))
+    fault_point("zip::payload_seek", file.seek(SeekFrom::Start(payload_off)))
         .map_err(|e| e.to_string())?;
     let mut raw = vec![0u8; entry.comp_size as usize];
     // The data ends before the central directory, so it is in the file.
-    file.read_exact(&mut raw).map_err(|e| e.to_string())?;
+    fault_point("zip::payload_read", file.read_exact(&mut raw)).map_err(|e| e.to_string())?;
     let data = decode_zip_payload(raw, entry)?;
     let mut hasher = Hasher::new();
     hasher.update(&data);
@@ -452,4 +451,71 @@ pub(super) fn extract_zip_entry(
         return Err(format!("Bad CRC-32 for file '{}'", entry.name));
     }
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One deflated member `a` whose CRC and sizes follow it in a data descriptor.
+    fn described_zip(path: &Path) {
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(b"x").unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut hasher = Hasher::new();
+        hasher.update(b"x");
+        let sums: Vec<u8> = [hasher.finalize(), compressed.len() as u32, 1]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let mut local = b"PK\x03\x04\x14\0\x08\0\x08\0\0\0\x21\0".to_vec();
+        local.extend_from_slice(&[0; 12]);
+        local.extend_from_slice(b"\x01\0\0\0a");
+        local.extend_from_slice(&compressed);
+        local.extend_from_slice(b"PK\x07\x08");
+        local.extend_from_slice(&sums);
+        let mut central = b"PK\x01\x02\x14\x03\x14\0\x08\0\x08\0\0\0\x21\0".to_vec();
+        central.extend_from_slice(&sums);
+        central.extend_from_slice(b"\x01\0");
+        central.extend_from_slice(&[0; 8]);
+        central.extend_from_slice(&(0o100_644u32 << 16).to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(b"a");
+        let mut end = b"PK\x05\x06\0\0\0\0\x01\0\x01\0".to_vec();
+        end.extend_from_slice(&(central.len() as u32).to_le_bytes());
+        end.extend_from_slice(&(local.len() as u32).to_le_bytes());
+        end.extend_from_slice(&[0, 0]);
+        std::fs::write(path, [local, central, end].concat()).unwrap();
+    }
+
+    #[test]
+    fn io_failures_after_the_checks_reach_the_caller() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.zip");
+        described_zip(&path);
+        assert_eq!(
+            read_zip_members(&path).unwrap()["a"],
+            (b"x".to_vec(), 0o644)
+        );
+        for site in [
+            "zip::size",
+            "zip::tail_seek",
+            "zip::reopen",
+            "zip::directory_seek",
+            "zip::local_seek",
+            "zip::descriptor_seek",
+            "zip::descriptor_read",
+            "zip::payload_seek",
+            "zip::payload_read",
+        ] {
+            assert_eq!(
+                with_fault(site, || read_zip_members(&path)).unwrap_err(),
+                format!("injected fault at {site}")
+            );
+        }
+        assert_eq!(
+            with_fault("zip::directory_read", || read_zip_members(&path)).unwrap_err(),
+            "a.zip: truncated ZIP central directory"
+        );
+    }
 }
