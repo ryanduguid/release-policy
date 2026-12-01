@@ -73,7 +73,9 @@ Set the input, then add a second job:
               VERSION: ${{ needs.release.outputs.version }}
             run: |
               set -euo pipefail
-              python policy/scripts/python_release.py verify-candidate \
+              . policy/scripts/gates.sh
+              RELEASE_POLICY="$(release_policy_bin)"
+              "$RELEASE_POLICY" python-release verify-candidate \
                 --directory candidate --stem "$STEM" --version "$VERSION" \
                 --tag "$GITHUB_REF_NAME" --repository "$GITHUB_REPOSITORY" \
                 --commit "$GITHUB_SHA" --policy-sha "$POLICY_SHA" \

@@ -731,6 +731,10 @@ run_case "a list refuses * other than as a whole last segment" \
   expand_refuse "'pack/*/a-skill' is not a safe relative path" 'pack/*/a-skill'
 run_case "a list refuses * inside the last segment" \
   expand_refuse "'pack/a*' is not a safe relative path" 'pack/a*'
+missing_policy_bin() {
+  RELEASE_POLICY_BIN="$HERE/missing-release-policy" release_policy_bin
+}
+expect_fail "missing RELEASE_POLICY_BIN fails closed" missing_policy_bin
 
 # Windows CI runs each publication family on its own runner and sets this.
 if [[ "${GATES_SKIP_PUBLICATION:-0}" != 1 ]]; then

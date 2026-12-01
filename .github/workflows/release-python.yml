@@ -347,8 +347,10 @@ jobs:
             --run-id "$GITHUB_RUN_ID"
             --run-attempt "$GITHUB_RUN_ATTEMPT"
           )
-          python "$GITHUB_WORKSPACE/policy/scripts/python_release.py" create-candidate "${common[@]}"
-          python "$GITHUB_WORKSPACE/policy/scripts/python_release.py" verify-candidate "${common[@]}"
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          RELEASE_POLICY="$(release_policy_bin)"
+          "$RELEASE_POLICY" python-release create-candidate "${common[@]}"
+          "$RELEASE_POLICY" python-release verify-candidate "${common[@]}"
 
       - name: Preserve the immutable candidate
         id: candidate
@@ -477,7 +479,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python "$GITHUB_WORKSPACE/policy/scripts/python_release.py" verify-candidate \
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          RELEASE_POLICY="$(release_policy_bin)"
+          "$RELEASE_POLICY" python-release verify-candidate \
             --directory candidate \
             --stem "${{ needs.build.outputs.stem }}" \
             --version "${{ needs.build.outputs.version }}" \

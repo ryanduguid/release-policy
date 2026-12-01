@@ -12,8 +12,9 @@ schedule.
 
 ## Local checks
 
-Python 3.14 or newer; `scripts/python_release.py` reads pyproject metadata
-with `tomllib`. CI runs the suite on Python 3.14 and 3.15. Install the pinned
+Python 3.14 or newer; the remaining policy scripts and tests target that
+minimum (pyproject metadata parsing now lives in `release-policy
+python-release`). CI runs the suite on Python 3.14 and 3.15. Install the pinned
 tools, then run what `.github/workflows/ci.yml` runs:
 
 ```bash

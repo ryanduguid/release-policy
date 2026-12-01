@@ -49,15 +49,15 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_egress.py` | `release-policy check-egress` |
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
 | `scripts/pin_families.py` | `release-policy pin-families` |
-| `scripts/python_release.py` | `release-policy python-release` |
+| `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` | `release-policy repin-issue` |
 | `scripts/required_checks.py` | `release-policy required-checks` |
 | `scripts/verify_pypi.py` | `release-policy verify-pypi` |
 | `.githooks/commit-msg` (its Python check) | `release-policy commit-msg` |
 | `scripts/verify_skills.py` | `release-policy verify-skills` |
 
-For example, `python scripts/python_release.py tag --tag v1.2.3 --tag-prefix v`
-becomes `release-policy python-release tag --tag v1.2.3 --tag-prefix v`.
+For example, the retired `python scripts/python_release.py tag --tag v1.2.3 --tag-prefix v`
+is now `release-policy python-release tag --tag v1.2.3 --tag-prefix v`.
 
 `release-policy init` has no script behind it: it writes a consumer's
 release caller ([Quickstart](quickstart.md)). It pins that caller to the

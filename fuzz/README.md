@@ -1,8 +1,8 @@
-The Atheris target exercises release-tag identity, required-check selectors and
-relative-path parsing with fabricated bytes. It checks canonical round trips,
-duplicate rejection and path containment. Expected `ValueError` rejections are
-allowed; unexpected exceptions and failed invariants fail the run. A cargo-fuzz
-target, described below, applies the same checks to the Rust CLI's parsers.
+The Atheris target exercises required-check selectors with fabricated bytes. It
+checks canonical round trips and duplicate rejection. Expected `ValueError`
+rejections are allowed; unexpected exceptions and failed invariants fail the run.
+A cargo-fuzz target, described below, applies these checks plus release-tag
+identity and relative-path parsing to the Rust CLI's parsers.
 
 On Linux with Python 3.14, run from the repository root:
 

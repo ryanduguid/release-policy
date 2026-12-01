@@ -8,7 +8,6 @@ set -euo pipefail
 
 PYTHON="${PYTHON:-python3}"
 GH="${GH:-gh}"
-GATES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 gate_tag_format() {
   local tag="$1" tag_prefix="${2:-}"
@@ -18,14 +17,114 @@ gate_tag_format() {
   fi
 }
 
+RELEASE_POLICY_VERSION="0.7.0"
+RELEASE_POLICY_ARCHIVE_BASE_URL="https://github.com/ryanduguid/release-policy/releases/download/v${RELEASE_POLICY_VERSION}"
+
+_release_policy_target() {
+  local os arch
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  case "$os" in
+    Linux)
+      case "$arch" in
+        x86_64|amd64) echo "x86_64-unknown-linux-musl tar.gz release-policy 5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ;;
+        aarch64|arm64) echo "aarch64-unknown-linux-musl tar.gz release-policy 79c060bf50ec0755501d88996cdd460cb84f3eea2184d0f7a24c4aca41aa3e21 2f6b77c759679bb00cfe1e895a6cfc22fab2ffd178c604f8d82edc435168735a" ;;
+        *) echo "release-policy: unsupported Linux architecture: $arch" >&2; return 1 ;;
+      esac
+      ;;
+    Darwin)
+      case "$arch" in
+        x86_64|amd64) echo "x86_64-apple-darwin tar.gz release-policy 657fb8aec7d804e07b777a53ae868f11030655e5a4e95c871d33cf88e9e582c2 4cd4a7b62e94172306ff65e4befede22410332b2b36a928da949786b4752a579" ;;
+        aarch64|arm64) echo "aarch64-apple-darwin tar.gz release-policy 748149582145ff29b0022c8ee36327b897317bd993c613a88726af3f2905fb4d 94a99ea8057fd0aa08321892dd82da1e60c0076f06bb4d8bee0b5eac5c45c726" ;;
+        *) echo "release-policy: unsupported macOS architecture: $arch" >&2; return 1 ;;
+      esac
+      ;;
+    MINGW*|MSYS*|CYGWIN*)
+      case "$arch" in
+        x86_64|amd64) echo "x86_64-pc-windows-msvc zip release-policy.exe 659f9aa9129658bcd0b531cc118153b542f127561f2f3cf85893ac1e508f5fe7 8db19cc3ca4b9e7999357f1bded7fc2ecf2addccb1294c808f7d996959bde558" ;;
+        aarch64|arm64) echo "aarch64-pc-windows-msvc zip release-policy.exe 2f6de6752b98f20a62793e5d2d6e2709ee189c9217215b06b6d123583ef75410 9e9aef67bd7a0dc2b9945d50c9a97d74626c9fee06cfd6c18c114898cea88511" ;;
+        *) echo "release-policy: unsupported Windows architecture: $arch" >&2; return 1 ;;
+      esac
+      ;;
+    *) echo "release-policy: unsupported OS: $os" >&2; return 1 ;;
+  esac
+}
+
+_release_policy_sha256_check() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum --check --strict - >/dev/null
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 --check --status -
+  else
+    echo "release-policy: sha256sum or shasum is required" >&2
+    return 1
+  fi
+}
+
+release_policy_bin() {
+  if [ -n "${RELEASE_POLICY_BIN:-}" ]; then
+    if [ ! -f "$RELEASE_POLICY_BIN" ] || [ ! -x "$RELEASE_POLICY_BIN" ]; then
+      echo "release-policy: RELEASE_POLICY_BIN is not an executable file: $RELEASE_POLICY_BIN" >&2
+      return 1
+    fi
+    printf '%s\n' "$RELEASE_POLICY_BIN"
+    return 0
+  fi
+
+  local target_spec target ext bin_name archive_sha256 bin_sha256 cache_root dest_dir dest_bin
+  target_spec="$(_release_policy_target)" || return 1
+  read -r target ext bin_name archive_sha256 bin_sha256 <<< "$target_spec"
+
+  cache_root="${RUNNER_TEMP:-${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}}"
+  if [ -z "$cache_root" ]; then
+    echo "release-policy: set RELEASE_POLICY_BIN, RUNNER_TEMP, XDG_CACHE_HOME or HOME" >&2
+    return 1
+  fi
+  dest_dir="$cache_root/release-policy-$RELEASE_POLICY_VERSION-$target"
+  dest_bin="$dest_dir/$bin_name"
+
+  if [ -f "$dest_bin" ] && [ -x "$dest_bin" ]; then
+    if (cd "$dest_dir" && printf '%s  %s\n' "$bin_sha256" "$bin_name" | _release_policy_sha256_check); then
+      printf '%s\n' "$dest_bin"
+      return 0
+    fi
+  fi
+
+  (umask 077 && mkdir -p "$dest_dir") || return 1
+  (
+    set -euo pipefail
+    local tmp_dir archive stage_bin
+    tmp_dir="$(mktemp -d "$dest_dir/.dl.XXXXXX")"
+    trap 'rm -rf "$tmp_dir"' EXIT
+    archive="release-policy-${RELEASE_POLICY_VERSION}-${target}.${ext}"
+    curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+      -o "$tmp_dir/$archive" \
+      "$RELEASE_POLICY_ARCHIVE_BASE_URL/$archive"
+    (cd "$tmp_dir" && printf '%s  %s\n' "$archive_sha256" "$archive" | _release_policy_sha256_check)
+    if [ "$ext" = "zip" ]; then
+      unzip -q -o "$tmp_dir/$archive" "$bin_name" -d "$tmp_dir"
+    else
+      tar -xzf "$tmp_dir/$archive" -C "$tmp_dir" "$bin_name"
+    fi
+    (cd "$tmp_dir" && printf '%s  %s\n' "$bin_sha256" "$bin_name" | _release_policy_sha256_check)
+    chmod 0755 "$tmp_dir/$bin_name"
+    stage_bin="$(mktemp "$dest_dir/.stage.XXXXXX")"
+    cp "$tmp_dir/$bin_name" "$stage_bin"
+    chmod 0755 "$stage_bin"
+    mv -f "$stage_bin" "$dest_bin"
+  ) || return 1
+  printf '%s\n' "$dest_bin"
+}
+
 validate_release_inputs() {
-  local source_directory="$1" tag_prefix="$2"
-  "$PYTHON" "$GATES_DIR/python_release.py" validate-inputs \
+  local source_directory="$1" tag_prefix="$2" rp
+  rp="$(release_policy_bin)" || return 1
+  (set -o pipefail; "$rp" python-release validate-inputs \
     --root . \
     --source-directory "$source_directory" \
     --tag-prefix "$tag_prefix" \
     --format lines \
-    | tr -d '\r'
+    | tr -d '\r')
 }
 
 write_release_input_outputs() {
@@ -48,12 +147,13 @@ write_release_input_outputs() {
 }
 
 derive_release_tag() {
-  local tag="$1" tag_prefix="$2"
-  "$PYTHON" "$GATES_DIR/python_release.py" tag \
+  local tag="$1" tag_prefix="$2" rp
+  rp="$(release_policy_bin)" || return 1
+  (set -o pipefail; "$rp" python-release tag \
     --tag "$tag" \
     --tag-prefix "$tag_prefix" \
     --format lines \
-    | tr -d '\r'
+    | tr -d '\r')
 }
 
 gate_component_identity() {
@@ -227,13 +327,14 @@ gate_no_existing_release() {
 }
 
 derive_name_version() {
-  local version_parser="$1" version_file="$2" source_directory="${3:-.}"
-  "$PYTHON" "$GATES_DIR/python_release.py" metadata \
+  local version_parser="$1" version_file="$2" source_directory="${3:-.}" rp
+  rp="$(release_policy_bin)" || return 1
+  (set -o pipefail; "$rp" python-release metadata \
     --root "$source_directory" \
     --version-parser "$version_parser" \
     --version-file "$version_file" \
     --format lines \
-    | tr -d '\r'
+    | tr -d '\r')
 }
 
 derive_archive_metadata() {

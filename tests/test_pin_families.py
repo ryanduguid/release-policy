@@ -162,8 +162,9 @@ class PinFamilyTests(unittest.TestCase):
     def test_the_real_release_python_family_is_the_audited_set(self) -> None:
         found = pin_families.inputs(".github/workflows/release-python.yml", "HEAD")
         self.assertTrue({".github/workflows/release-python.yml", "scripts/gates.sh",
-                         "scripts/required_checks.py", "scripts/python_release.py",
+                         "scripts/required_checks.py",
                          "scripts/publish_python.sh", "scripts/publish_common.sh"} <= found, found)
+        self.assertNotIn("scripts/python_release.py", found)
         self.assertNotIn(".github/workflows/attribution-policy.yml", found)
 
     def test_prints_one_verdict_per_family(self) -> None:

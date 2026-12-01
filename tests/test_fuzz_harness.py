@@ -21,14 +21,9 @@ class FuzzHarnessTests(unittest.TestCase):
                 policy_parsers.test_one_input(seed.read_bytes())
 
     def test_unexpected_parser_errors_escape(self) -> None:
-        with mock.patch.object(policy_parsers, "derive_release_tag", side_effect=RuntimeError("bug")):
+        with mock.patch.object(policy_parsers, "parse_required_checks", side_effect=RuntimeError("bug")):
             with self.assertRaisesRegex(RuntimeError, "bug"):
-                policy_parsers.test_one_input(b"1.2.3")
-
-    def test_inconsistent_tag_round_trip_is_a_failure(self) -> None:
-        with mock.patch.object(policy_parsers, "parse_release_tag", return_value=None):
-            with self.assertRaises(AssertionError):
-                policy_parsers.test_one_input(b"1.2.3")
+                policy_parsers.test_one_input(b".github/workflows/ci.yml: lint")
 
     def test_duplicate_check_acceptance_is_a_failure(self) -> None:
         parser = policy_parsers.parse_required_checks
