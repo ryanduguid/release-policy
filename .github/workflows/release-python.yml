@@ -320,8 +320,10 @@ jobs:
           set -euo pipefail
           whl="dist/$STEM-$VERSION-py3-none-any.whl"
           sdist="dist/$STEM-$VERSION.tar.gz"
-          test -f "$whl" && test ! -L "$whl"
-          test -f "$sdist" && test ! -L "$sdist"
+          test -f "$whl"
+          test ! -L "$whl"
+          test -f "$sdist"
+          test ! -L "$sdist"
           mapfile -t entries < <(find dist -mindepth 1 | LC_ALL=C sort)
           test "${#entries[@]}" -eq 2
 
@@ -454,21 +456,47 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.build.outputs.raw-id }}
-          path: candidate
+          path: raw
+          skip-decompress: true
 
       - name: Require only the exact built wheel and source distribution
         env:
+          RAW_DIGEST: ${{ needs.build.outputs.raw-digest }}
           STEM: ${{ steps.release.outputs.stem }}
           VERSION: ${{ steps.release.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          whl="candidate/$STEM-$VERSION-py3-none-any.whl"
-          sdist="candidate/$STEM-$VERSION.tar.gz"
-          test -f "$whl" && test ! -L "$whl"
-          test -f "$sdist" && test ! -L "$sdist"
-          test "$whl" != "$sdist"
-          mapfile -t entries < <(find candidate -mindepth 1 | LC_ALL=C sort)
+          raw_listing="$(find raw -mindepth 1 | LC_ALL=C sort)"
+          mapfile -t zips <<< "$raw_listing"
+          test "${#zips[@]}" -eq 1
+          zip_file="${zips[0]}"
+          test -f "$zip_file"
+          test ! -L "$zip_file"
+          printf '%s  %s\n' "$RAW_DIGEST" "$zip_file" | sha256sum --check --strict - >/dev/null
+          whl_name="$STEM-$VERSION-py3-none-any.whl"
+          sdist_name="$STEM-$VERSION.tar.gz"
+          raw_members="$(unzip -Z1 "$zip_file" | LC_ALL=C sort)"
+          mapfile -t members <<< "$raw_members"
+          test "${#members[@]}" -eq 2
+          expected_members="$(printf '%s\n%s\n' "$whl_name" "$sdist_name" | LC_ALL=C sort)"
+          actual_members="$(printf '%s\n%s\n' "${members[0]}" "${members[1]}")"
+          test "$actual_members" = "$expected_members"
+          zip_listing="$(unzip -Z "$zip_file")"
+          if grep -Eq '^l' <<< "$zip_listing"; then
+            echo "refusing symbolic link member in raw artefact zip" >&2
+            exit 1
+          fi
+          mkdir -p candidate
+          unzip -q "$zip_file" "$whl_name" "$sdist_name" -d candidate
+          whl="candidate/$whl_name"
+          sdist="candidate/$sdist_name"
+          test -f "$whl"
+          test ! -L "$whl"
+          test -f "$sdist"
+          test ! -L "$sdist"
+          cand_listing="$(find candidate -mindepth 1 | LC_ALL=C sort)"
+          mapfile -t entries <<< "$cand_listing"
           test "${#entries[@]}" -eq 2
 
       - name: Generate SPDX SBOM for the wheel

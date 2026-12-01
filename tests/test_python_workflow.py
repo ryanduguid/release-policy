@@ -3,12 +3,33 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "release-python.yml"
+
+
+def step_run_script(job: str, step_name: str) -> str:
+    pattern = (
+        rf"(?ms)^      - name: {re.escape(step_name)}\n"
+        rf".*?^        run: \|\n(.*?)(?=\n      - name: |\n  [a-zA-Z0-9_-]+:\n|\Z)"
+    )
+    match = re.search(pattern, job)
+    if match is None:
+        raise AssertionError(f"step {step_name!r} run block is missing")
+    return textwrap.dedent(match.group(1)) + "\n"
 
 
 def job_block(workflow: str, name: str) -> str:
@@ -290,6 +311,8 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
 
         self.assertIn("repos/$GITHUB_REPOSITORY/actions/artifacts/$RAW_ID", candidate)
         self.assertIn("artifact-ids: ${{ needs.build.outputs.raw-id }}", candidate)
+        self.assertIn("path: raw", candidate)
+        self.assertIn("skip-decompress: true", candidate)
         self.assertIn("id: candidate", candidate)
         self.assertIn("artifact-id", candidate)
         self.assertIn("artifact-digest", candidate)
@@ -323,15 +346,24 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
 
         # Candidate executes no consumer code, isolates build outputs on a fresh
         # runner, re-derives release metadata from the clean source checkout,
-        # binds raw-id/raw-digest to this workflow run and commit, and checks
-        # that only the 2 expected regular files exist before SBOM/manifest steps.
+        # binds raw-id/raw-digest to this workflow run and commit, and validates
+        # raw archive digest + members before extracting candidate files.
         self.assertIn("needs: build", candidate)
-        self.assertIn("test \"$SOURCE_SHA\" = \"$GITHUB_SHA\"", candidate)
+        self.assertIn('test "$SOURCE_SHA" = "$GITHUB_SHA"', candidate)
         self.assertIn(".workflow_run.id == $run_id", candidate)
         self.assertIn(".workflow_run.head_sha == $source_sha", candidate)
         self.assertIn(".digest == $digest", candidate)
-        self.assertIn('test -f "$whl" && test ! -L "$whl"', candidate)
-        self.assertIn('test -f "$sdist" && test ! -L "$sdist"', candidate)
+        self.assertIn("skip-decompress: true", candidate)
+        self.assertIn("sha256sum --check --strict -", candidate)
+        self.assertIn('unzip -Z1 "$zip_file"', candidate)
+        for job in (build, candidate):
+            self.assertIn('test -f "$whl"\n', job)
+            self.assertIn('test ! -L "$whl"\n', job)
+            self.assertIn('test -f "$sdist"\n', job)
+            self.assertIn('test ! -L "$sdist"\n', job)
+            self.assertNotIn('test -f "$whl" &&', job)
+            self.assertNotIn('test -f "$sdist" &&', job)
+        self.assertNotIn('test "$whl" != "$sdist"', candidate)
         self.assertIn('test "${#entries[@]}" -eq 2', candidate)
         self.assertLess(
             candidate.index("- name: Require only the exact built wheel and source distribution"),
@@ -347,6 +379,173 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("needs.build.outputs.commit", candidate)
         self.assertNotIn("needs.build.outputs", publish)
 
+    @unittest.skipUnless(
+        sys.platform != "win32" and shutil.which("bash") and shutil.which("jq"),
+        "POSIX bash and jq are required",
+    )
+    def test_raw_binding_jq_predicate_rejects_mismatched_artefact_metadata(self) -> None:
+        candidate = job_block(self.workflow, "candidate")
+        bind_script = step_run_script(
+            candidate, "Bind the raw distribution artefact to this run and source commit"
+        )
+        expr_match = re.search(r"'(\.id == .*?)'", bind_script, re.S)
+        self.assertIsNotNone(expr_match)
+        assert expr_match is not None
+        jq_expr = expr_match.group(1)
+        valid_digest = "a" * 64
+        valid_sha = "b" * 40
+        valid_payload = {
+            "id": 12345,
+            "name": "raw-python-pkg-v1.0.0-999-1",
+            "expired": False,
+            "digest": f"sha256:{valid_digest}",
+            "workflow_run": {"id": 999, "head_sha": valid_sha},
+        }
+
+        def eval_jq(payload: dict[str, object]) -> int:
+            proc = subprocess.run(
+                [
+                    "jq",
+                    "-e",
+                    "--argjson",
+                    "artifact_id",
+                    "12345",
+                    "--arg",
+                    "name",
+                    "raw-python-pkg-v1.0.0-999-1",
+                    "--arg",
+                    "digest",
+                    f"sha256:{valid_digest}",
+                    "--argjson",
+                    "run_id",
+                    "999",
+                    "--arg",
+                    "source_sha",
+                    valid_sha,
+                    jq_expr,
+                ],
+                input=json.dumps(payload),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            return proc.returncode
+
+        self.assertEqual(eval_jq(valid_payload), 0)
+        for bad_patch in (
+            {"id": 99999},
+            {"name": "raw-python-other-v1.0.0-999-1"},
+            {"expired": True},
+            {"digest": f"sha256:{'c' * 64}"},
+            {"workflow_run": {"id": 1000, "head_sha": valid_sha}},
+            {"workflow_run": {"id": 999, "head_sha": "d" * 40}},
+        ):
+            with self.subTest(bad_patch=bad_patch):
+                mutated = dict(valid_payload)
+                mutated.update(bad_patch)
+                self.assertNotEqual(eval_jq(mutated), 0)
+
+    @unittest.skipUnless(
+        sys.platform != "win32"
+        and shutil.which("bash")
+        and shutil.which("unzip")
+        and shutil.which("sha256sum"),
+        "POSIX bash, unzip and sha256sum are required",
+    )
+    def test_pre_sbom_distribution_guards_reject_missing_symlink_dir_and_traversal(self) -> None:
+        build_script = step_run_script(
+            job_block(self.workflow, "build"),
+            "Verify only expected wheel and source distribution were built",
+        )
+        cand_script = step_run_script(
+            job_block(self.workflow, "candidate"),
+            "Require only the exact built wheel and source distribution",
+        )
+        whl_name = "pkg-1.0.0-py3-none-any.whl"
+        sdist_name = "pkg-1.0.0.tar.gz"
+        base_env = {"STEM": "pkg", "VERSION": "1.0.0"}
+
+        def run_bash(script: str, cwd: Path, extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                ["bash", "-c", script],
+                cwd=cwd,
+                env={**os.environ, **base_env, **extra_env},
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for case in ("valid", "missing_sdist", "dir_entry", "symlink_entry", "extra_file"):
+                case_dir = root / f"build-{case}" / "dist"
+                case_dir.mkdir(parents=True)
+                (case_dir / whl_name).write_bytes(b"wheel")
+                if case == "valid":
+                    (case_dir / sdist_name).write_bytes(b"sdist")
+                elif case == "missing_sdist":
+                    (case_dir / "unrelated.txt").write_bytes(b"decoy")
+                elif case == "dir_entry":
+                    (case_dir / sdist_name).mkdir()
+                elif case == "symlink_entry":
+                    (case_dir / "target.txt").write_bytes(b"target")
+                    (case_dir / sdist_name).symlink_to(case_dir / "target.txt")
+                elif case == "extra_file":
+                    (case_dir / sdist_name).write_bytes(b"sdist")
+                    (case_dir / "extra.txt").write_bytes(b"extra")
+                res = run_bash(build_script, case_dir.parent, {})
+                if case == "valid":
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                else:
+                    self.assertNotEqual(res.returncode, 0, f"expected failure for {case}")
+
+        def build_zip(path: Path, entries: list[tuple[str, bytes, int]]) -> str:
+            with zipfile.ZipFile(path, "w") as zf:
+                for name, data, mode in entries:
+                    info = zipfile.ZipInfo(name)
+                    if mode:
+                        info.external_attr = (mode & 0xFFFF) << 16
+                    zf.writestr(info, data)
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for case in (
+                "valid",
+                "digest_mismatch",
+                "missing_sdist_decoy",
+                "dir_member",
+                "symlink_member",
+                "traversal_member",
+                "extra_member",
+            ):
+                work = root / f"cand-{case}"
+                (work / "raw").mkdir(parents=True)
+                zip_path = work / "raw" / "raw-python-pkg-v1.0.0-1-1.zip"
+                if case in ("valid", "digest_mismatch"):
+                    entries = [(whl_name, b"w", 0o100644), (sdist_name, b"s", 0o100644)]
+                elif case == "missing_sdist_decoy":
+                    entries = [(whl_name, b"w", 0o100644), ("unrelated.txt", b"d", 0o100644)]
+                elif case == "dir_member":
+                    entries = [(whl_name, b"w", 0o100644), (f"{sdist_name}/", b"", 0o040755)]
+                elif case == "symlink_member":
+                    entries = [(whl_name, b"w", 0o100644), (sdist_name, b"/etc/passwd", stat.S_IFLNK | 0o777)]
+                elif case == "traversal_member":
+                    entries = [(whl_name, b"w", 0o100644), (sdist_name, b"s", 0o100644), ("../escaped.txt", b"x", 0o100644)]
+                else:
+                    entries = [(whl_name, b"w", 0o100644), (sdist_name, b"s", 0o100644), ("extra.txt", b"x", 0o100644)]
+                digest = build_zip(zip_path, entries)
+                if case == "digest_mismatch":
+                    digest = ("0" if digest[0] != "0" else "1") + digest[1:]
+                res = run_bash(cand_script, work, {"RAW_DIGEST": digest})
+                if case == "valid":
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertEqual(sorted(p.name for p in (work / "candidate").iterdir()), [whl_name, sdist_name])
+                else:
+                    self.assertNotEqual(res.returncode, 0, f"expected failure for {case}")
+                    self.assertFalse((work / "candidate").exists(), f"candidate leaked on {case}")
+                    self.assertFalse((root / "escaped.txt").exists())
+
     def test_consumer_policy_and_candidate_use_isolated_sibling_directories(self) -> None:
         test = job_block(self.workflow, "test")
         build = job_block(self.workflow, "build")
@@ -361,7 +560,7 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("working-directory: source", test)
         self.assertIn("working-directory: source", build)
         self.assertIn("working-directory: source", candidate)
-        self.assertIn("path: candidate", candidate)
+        self.assertIn("path: raw", candidate)
         self.assertIn("--directory candidate", candidate)
         self.assertIn("path: candidate", publish)
         self.assertIn("--directory candidate", publish)
