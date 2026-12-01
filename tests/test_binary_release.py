@@ -307,6 +307,33 @@ class VerifyTests(Fixture):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 binary_release.verify(archive=self.tar(members), binary="example", triple=LINUX,
                                       extract_dir=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            extract = Path(tmp) / "out"
+            tar_only = ("/", "example/")
+            shared = ("../example", "/etc/passwd", "sub/example", "\\evil", "C:\\app", ".", "..")
+            for name in (*shared, *tar_only):
+                with self.subTest(format="tar", name=name):
+                    with self.assertRaisesRegex(ValueError, "unsafe member name"):
+                        binary_release.verify(
+                            archive=self.tar([(self.info(name, 0o755), b"x"), exe, *docs]),
+                            binary="example", triple=LINUX, extract_dir=extract,
+                        )
+                    self.assertFalse(extract.exists())
+            for name in shared:
+                with self.subTest(format="zip", name=name):
+                    archive_zip = Path(tmp) / "escape.zip"
+                    archive_zip.unlink(missing_ok=True)
+                    with zipfile.ZipFile(archive_zip, "w") as zf:
+                        for entry_name, mode in ((name, 0o100755), ("example.exe", 0o100755),
+                                                 ("LICENSE", 0o100644), ("README.md", 0o100644)):
+                            info = zipfile.ZipInfo(entry_name)
+                            info.external_attr = mode << 16
+                            zf.writestr(info, b"x")
+                    with self.assertRaisesRegex(ValueError, "unsafe member name"):
+                        binary_release.verify(
+                            archive=archive_zip, binary="example", triple=WINDOWS, extract_dir=extract,
+                        )
+                    self.assertFalse(extract.exists())
         missing_readme = [exe, docs[0]]
         with self.assertRaisesRegex(ValueError, "expected"):
             binary_release.verify(archive=self.tar(missing_readme), binary="example",

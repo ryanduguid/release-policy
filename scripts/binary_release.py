@@ -43,7 +43,7 @@ import time
 import tomllib
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import IO, Sequence, cast
 
 _STEM = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -424,8 +424,7 @@ def verify(
     documents = sorted(set(members) - {*executables, *data})
     expected = member_names(binary, triple, documents, data)
     for name in members:
-        path = PurePosixPath(name)
-        if len(path.parts) != 1 or name in {".", ".."} or "\\" in name:
+        if not name or "/" in name or "\\" in name or name in {".", ".."}:
             raise ValueError(f"unsafe member name {name!r}")
     for kind, names in (("executable", executables), ("data file", data)):
         for name in names:

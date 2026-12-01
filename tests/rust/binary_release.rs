@@ -1800,8 +1800,10 @@ fn archive_entries_that_escape_the_archive_root_are_refused() {
     // Absolute, parent, drive-relative, drive-absolute and UNC names, in both formats.
     let names = [
         "/app",
+        "/etc/passwd",
         "..",
         "../app",
+        "LICENSE/../app",
         "C:app",
         "C:\\app",
         "\\\\server\\share\\app",
@@ -2567,6 +2569,52 @@ fn receive_and_accept_report_inputs_they_cannot_open() {
     if let Some(_hold) = hold_unreadable(&incoming.join(sbom)) {
         let error = accept(&incoming, &own, stem, version, &outputs).unwrap_err();
         assert!(error.contains(sbom.as_str()), "{error}");
+    }
+}
+
+#[test]
+fn binary_release_cli_refuses_escaping_archive_members() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    let out = root.join("extracted");
+    let tar = root.join("escape.tar.gz");
+    let zip = root.join("escape.zip");
+    for name in ["../app", "/etc/passwd", "\\root\\app", "sub/app"] {
+        write_tar_raw(
+            &tar,
+            &[
+                (name, b"x", b'0', 0o755, b""),
+                ("app", b"x", b'0', 0o755, b""),
+                ("LICENSE", b"l", b'0', 0o644, b""),
+                ("README.md", b"r", b'0', 0o644, b""),
+            ],
+        );
+        build_single_zip(&zip, name, b"x", 0o100_644 << 16, 0, 0, &[], false, false);
+        for (archive, target) in [(&tar, LINUX), (&zip, WIN)] {
+            let res = support::cli(
+                root,
+                &[
+                    "binary-release",
+                    "verify",
+                    "--archive",
+                    archive.to_str().unwrap(),
+                    "--binary",
+                    "app",
+                    "--target",
+                    target,
+                    "--extract-dir",
+                    out.to_str().unwrap(),
+                ],
+                "",
+            );
+            assert_ne!(res.code, 0, "{name}: {}", res.stderr);
+            assert!(
+                res.stderr.contains("unsafe member name"),
+                "{name}: {}",
+                res.stderr
+            );
+            assert!(!out.exists());
+        }
     }
 }
 

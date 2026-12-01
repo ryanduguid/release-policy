@@ -10,6 +10,7 @@ on:
       # One exact tag per reviewed run. Its release is deleted once checked, and
       # an immutable release's tag cannot be reused, so the trigger then lapses.
       - "disposable-binary-canary/v0.0.4"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,6 +33,7 @@ jobs:
       artifact-stem: disposable-binary-canary
       source-directory: canaries/disposable-binary-canary
       tag-prefix: disposable-binary-canary
+      dry-run: ${{ github.event_name == 'workflow_dispatch' }}
       required-checks: |
         .github/workflows/no-ai-attribution.yml: Attribution policy / Attribution policy runner
         .github/workflows/ci.yml: ci-gates

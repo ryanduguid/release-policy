@@ -52,7 +52,7 @@ LOCKFILE_AUDIT = ROOT / "scripts" / "audit_lockfiles.sh"
 LANES = ROOT / "scripts" / "rustsec_lanes.sh"
 CARGO_AUDIT = "0.22.2"
 INPUTS = ("artifact-stem", "binary", "data-files", "source-directory", "tag-prefix",
-          "required-checks")
+          "required-checks", "dry-run")
 # Every release asset, as publish_binaries.sh uploads it.
 ASSETS = (
     "$zip", "$tar", "$sbom",
@@ -91,6 +91,10 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertEqual(INPUTS, self.mapping_keys(inputs, indent=6))
         self.assertEqual("true", self.mapping_value(
             self.mapping_block(inputs, "required-checks", indent=6), "required", indent=8))
+        dry_run = self.mapping_block(inputs, "dry-run", indent=6)
+        self.assertEqual("false", self.mapping_value(dry_run, "required", indent=8))
+        self.assertEqual("boolean", self.mapping_value(dry_run, "type", indent=8))
+        self.assertEqual("false", self.mapping_value(dry_run, "default", indent=8))
         self.assertEqual({"contents": "read"}, self.permission_map(self.workflow, indent=0))
         jobs = self.mapping_block(self.workflow, "jobs", indent=0)
         self.assertEqual(("checks", "build", "admit", "publish"), self.mapping_keys(jobs, indent=2))
@@ -410,6 +414,80 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 attest = self.step(publish, f"Attest the {label} binary's SPDX SBOM")
                 self.assertIn(f"-{target}.spdx.json\n", attest)
         self.assertIn('bash "$GITHUB_WORKSPACE/policy/scripts/publish_binaries.sh"', publish)
+        remote_recheck = self.step(publish, "Re-check the remote tag, main and release absence")
+        publish_step = self.step(publish, "Create, inspect and publish the immutable release")
+        dry_report = self.step(publish, "Report dry-run verification without creating a tag or release")
+        self.assertIn("if: ${{ !inputs.dry-run }}\n", remote_recheck)
+        self.assertIn("if: ${{ !inputs.dry-run }}\n", publish_step)
+        self.assertIn("if: ${{ inputs.dry-run }}\n", dry_report)
+        self.assertIn('--source-ref "$SOURCE_REF"', publish)
+        canary = (ROOT / ".github/workflows/release-disposable-binary-canary.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", canary)
+        self.assertIn("dry-run: ${{ github.event_name == 'workflow_dispatch' }}", canary)
+
+    def test_dry_run_gate_rehearses_without_creating_or_requiring_a_tag(self) -> None:
+        bash = shutil.which("bash")
+        if os.name == "nt" or bash is None:
+            self.skipTest("POSIX bash required")
+        publish = self.job("publish")
+        gate_step = self.step(publish, "Require a release-ready tag, repository and archive contract")
+        script = gate_step.split("run: |\n", 1)[1]
+        lines = [line[10:] if line.startswith("          ") else "" for line in script.splitlines()]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            consumer = root / "consumer"
+            consumer.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=consumer, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=consumer, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=consumer, check=True)
+            (consumer / "VERSION").write_text("0.0.4\n", encoding="utf-8")
+            (consumer / "RELEASE_NOTES.md").write_text("# v0.0.4\n\nNotes.\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=consumer, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=consumer, check=True)
+            sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=consumer, text=True).strip()
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            fake_gh = fake_bin / "gh"
+            fake_gh.write_text(
+                f"#!/usr/bin/env bash\n"
+                f"if [[ \"$*\" == *'repos/owner/repo/git/ref/heads/main'* ]]; then echo '{sha}'; exit 0; fi\n"
+                f"echo 'unexpected gh call' >&2; exit 1\n",
+                encoding="utf-8",
+            )
+            fake_gh.chmod(0o755)
+            out_file = root / "github_output.txt"
+            gate_script = root / "gate.sh"
+            gate_script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            env = {
+                **os.environ,
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+                "GITHUB_WORKSPACE": str(root / "ws"),
+                "GITHUB_WORKFLOW_REF": "owner/repo/.github/workflows/release.yml@refs/heads/main",
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_REF_NAME": "main",
+                "GITHUB_SHA": sha,
+                "GITHUB_REPOSITORY": "owner/repo",
+                "GITHUB_OUTPUT": str(out_file),
+                "ARTIFACT_STEM": "example-tool",
+                "SOURCE_DIRECTORY": ".",
+                "TAG_PREFIX": "",
+                "DRY_RUN": "true",
+            }
+            policy_scripts = root / "ws" / "policy" / "scripts"
+            policy_scripts.parent.mkdir(parents=True)
+            shutil.copytree(ROOT / "scripts", policy_scripts)
+            res = subprocess.run([bash, str(gate_script)], cwd=consumer, env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(0, res.returncode, res.stderr)
+            tags = subprocess.check_output(["git", "tag"], cwd=consumer, text=True).strip()
+            self.assertEqual("", tags)
+            outputs = dict(line.split("=", 1) for line in out_file.read_text(encoding="utf-8").splitlines())
+            self.assertEqual("refs/heads/main", outputs["source-ref"])
+            self.assertEqual("0.0.4", outputs["version"])
+            self.assertEqual("example-tool", outputs["stem"])
+            fail_res = subprocess.run([bash, str(gate_script)], cwd=consumer,
+                                      env={**env, "DRY_RUN": "false"}, capture_output=True, text=True)
+            self.assertNotEqual(0, fail_res.returncode)
 
     def test_publication_script_uploads_exactly_the_inventory(self) -> None:
         self.assertIn("assets=(\n", self.publisher)
