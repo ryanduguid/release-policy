@@ -53,7 +53,9 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("python_release.py", self.workflow)
         self.assertIn("python-release create-candidate", job_block(self.workflow, "build"))
         self.assertIn("python-release verify-candidate", job_block(self.workflow, "build"))
+        self.assertIn("unset RELEASE_POLICY_BIN", job_block(self.workflow, "build"))
         self.assertIn("python-release verify-candidate", job_block(self.workflow, "publish"))
+        self.assertNotIn("actions/setup-python", job_block(self.workflow, "publish"))
         self.assertIn("gh attestation verify", guide)
         pypi_permissions = guide.split("\n      pypi:", 1)[1].split("        steps:", 1)[0]
         self.assertIn("attestations: read", pypi_permissions)

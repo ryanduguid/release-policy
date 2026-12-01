@@ -11,8 +11,10 @@ between source review, recorded canary evidence and a verified release. Read
 `canaries.json` when making a claim about a completed consumer run.
 
 The Rust CLI (`src/`, [docs/rust-cli.md](docs/rust-cli.md)) must keep the
-ported scripts' exact behaviour; change both together. The workflows still
-call the scripts until a reviewed change switches them to a published binary.
+ported scripts' exact behaviour; change both together. `release-python.yml`
+and `scripts/gates.sh` now call the published `v0.7.0` binary for
+`python-release`; the remaining workflows still call the other Python scripts
+until reviewed changes switch them over.
 
 Before handoff, run the applicable checks from CONTRIBUTING.md and
 [ci.yml](.github/workflows/ci.yml). Use fabricated evidence in tests. A passing

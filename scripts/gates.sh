@@ -93,25 +93,22 @@ release_policy_bin() {
   (umask 077 && mkdir -p "$dest_dir") || return 1
   (
     set -euo pipefail
-    local tmp_dir archive stage_bin
-    tmp_dir="$(mktemp -d "$dest_dir/.dl.XXXXXX")"
-    trap 'rm -rf "$tmp_dir"' EXIT
+    local tmp_dir="" archive
+    trap 'if [ -n "$tmp_dir" ]; then rm -rf "$tmp_dir"; fi' EXIT
+    tmp_dir="$(mktemp -d "$dest_dir/.dl.XXXXXX")" || exit 1
     archive="release-policy-${RELEASE_POLICY_VERSION}-${target}.${ext}"
     curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
       -o "$tmp_dir/$archive" \
-      "$RELEASE_POLICY_ARCHIVE_BASE_URL/$archive"
-    (cd "$tmp_dir" && printf '%s  %s\n' "$archive_sha256" "$archive" | _release_policy_sha256_check)
+      "$RELEASE_POLICY_ARCHIVE_BASE_URL/$archive" || exit 1
+    (cd "$tmp_dir" && printf '%s  %s\n' "$archive_sha256" "$archive" | _release_policy_sha256_check) || exit 1
     if [ "$ext" = "zip" ]; then
-      unzip -q -o "$tmp_dir/$archive" "$bin_name" -d "$tmp_dir"
+      unzip -q -o "$tmp_dir/$archive" "$bin_name" -d "$tmp_dir" || exit 1
     else
-      tar -xzf "$tmp_dir/$archive" -C "$tmp_dir" "$bin_name"
+      tar -xzf "$tmp_dir/$archive" -C "$tmp_dir" "$bin_name" || exit 1
     fi
-    (cd "$tmp_dir" && printf '%s  %s\n' "$bin_sha256" "$bin_name" | _release_policy_sha256_check)
-    chmod 0755 "$tmp_dir/$bin_name"
-    stage_bin="$(mktemp "$dest_dir/.stage.XXXXXX")"
-    cp "$tmp_dir/$bin_name" "$stage_bin"
-    chmod 0755 "$stage_bin"
-    mv -f "$stage_bin" "$dest_bin"
+    (cd "$tmp_dir" && printf '%s  %s\n' "$bin_sha256" "$bin_name" | _release_policy_sha256_check) || exit 1
+    chmod 0755 "$tmp_dir/$bin_name" || exit 1
+    mv -f "$tmp_dir/$bin_name" "$dest_bin" || exit 1
   ) || return 1
   printf '%s\n' "$dest_bin"
 }

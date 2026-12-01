@@ -76,8 +76,6 @@ jobs:
       contents: read
       actions: read # Read this repository's own workflow runs for the release commit.
     steps:
-      # This job never checks out or executes consumer code, so the Actions
-      # read scope the gate needs is not held by any job that runs it.
       - name: Check out release-policy at the calling pin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -274,6 +272,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
 
@@ -289,6 +288,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           run_release_gates \
             "$GITHUB_REF_NAME" \
@@ -347,6 +347,7 @@ jobs:
             --run-id "$GITHUB_RUN_ID"
             --run-attempt "$GITHUB_RUN_ATTEMPT"
           )
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           RELEASE_POLICY="$(release_policy_bin)"
           "$RELEASE_POLICY" python-release create-candidate "${common[@]}"
@@ -411,11 +412,6 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: policy
           persist-credentials: false
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
 
       - name: Require an immutable policy pin
         env:

@@ -62,7 +62,8 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 is the latest release: the `release-policy` executable for Linux, macOS and
 Windows, each for x86_64 and arm64, with SBOMs, provenance attestations and
 `SHA256SUMS`, built and published by this repository's own `release-binary.yml`.
-The workflows still run the Python scripts, not that executable. It adds the
+`release-python.yml` and `scripts/gates.sh` now run the `v0.7.0` binary for
+`python-release`; the other workflows still run the remaining Python scripts. It adds the
 `repin-issue`, `binary-release` and `verify-pypi` subcommands and is the first
 release under Apache-2.0.
 
