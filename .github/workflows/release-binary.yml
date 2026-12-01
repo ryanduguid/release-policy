@@ -379,7 +379,7 @@ jobs:
             --output-base "$SOURCE_PATH/dist/$STEM-$VERSION"
 
       - name: Generate an SPDX SBOM for the source ZIP archive
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           file: ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.zip
           format: spdx-json
@@ -479,7 +479,7 @@ jobs:
       # from the workspace root, outside the consumer tree, so no consumer
       # file configures it.
       - name: Generate the Linux binary's SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: ${{ runner.temp }}/sbom/x86_64-unknown-linux-musl
           format: spdx-json
@@ -489,7 +489,7 @@ jobs:
           upload-release-assets: false
 
       - name: Generate the Linux arm64 binary's SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: ${{ runner.temp }}/sbom/aarch64-unknown-linux-musl
           format: spdx-json
@@ -499,7 +499,7 @@ jobs:
           upload-release-assets: false
 
       - name: Generate the macOS x86_64 binary's SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: ${{ runner.temp }}/sbom/x86_64-apple-darwin
           format: spdx-json
@@ -509,7 +509,7 @@ jobs:
           upload-release-assets: false
 
       - name: Generate the macOS arm64 binary's SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: ${{ runner.temp }}/sbom/aarch64-apple-darwin
           format: spdx-json
@@ -519,7 +519,7 @@ jobs:
           upload-release-assets: false
 
       - name: Generate the Windows binary's SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: ${{ runner.temp }}/sbom/x86_64-pc-windows-msvc
           format: spdx-json
@@ -529,7 +529,7 @@ jobs:
           upload-release-assets: false
 
       - name: Generate the Windows arm64 binary's SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: ${{ runner.temp }}/sbom/aarch64-pc-windows-msvc
           format: spdx-json
