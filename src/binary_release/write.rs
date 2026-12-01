@@ -66,11 +66,9 @@ pub(super) fn write_tar_gz(
     let mut encoder = GzBuilder::new()
         .mtime(0)
         .write(file, Compression::default());
-    encoder
-        .write_all(&tar)
+    fault_point("write::tar_gz_data", encoder.write_all(&tar))
         .map_err(|e| py::oserror_str(&e, &output.to_string_lossy(), OsStyle::Native))?;
-    encoder
-        .finish()
+    fault_point("write::tar_gz_finish", encoder.finish())
         .map_err(|e| py::oserror_str(&e, &output.to_string_lossy(), OsStyle::Native))?;
     Ok(())
 }
@@ -203,7 +201,7 @@ pub(super) fn write_zip(
         );
     }
     write_zip_eocd(&mut buf, &central, members.len() as u16);
-    out.write_all(&buf)
+    fault_point("write::zip", out.write_all(&buf))
         .map_err(|e| py::oserror_str(&e, &output.to_string_lossy(), OsStyle::Native))
 }
 
@@ -273,4 +271,30 @@ pub(super) fn admit(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_failures_reach_the_caller() {
+        let dir = tempfile::tempdir().unwrap();
+        let members = [("app".to_owned(), b"x".to_vec(), 0o755)];
+        for (site, name) in [
+            ("write::tar_gz_data", "a.tar.gz"),
+            ("write::tar_gz_finish", "b.tar.gz"),
+            ("write::zip", "c.zip"),
+        ] {
+            let output = dir.path().join(name);
+            let written = with_fault(site, || {
+                if name.ends_with(".zip") {
+                    write_zip(&output, &members, 0)
+                } else {
+                    write_tar_gz(&output, &members, 0)
+                }
+            });
+            assert_eq!(written.unwrap_err(), format!("injected fault at {site}"));
+        }
+    }
 }

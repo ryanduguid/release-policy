@@ -604,3 +604,19 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
     assert_eq!(out_broken.code, 1);
     assert_eq!(out_broken.stderr, "release-policy: early exit\n");
 }
+
+#[test]
+fn git_and_gh_that_cannot_start_are_os_errors() {
+    if !support::rerun_without_programs("git_and_gh_that_cannot_start_are_os_errors") {
+        return;
+    }
+    let dir = tempdir();
+    let git = release_policy::repin_issue::system_git(dir.path())(&["status"]).unwrap_err();
+    let gh = system_gh(&["api", "user"], None).unwrap_err();
+    // Windows reports a program it cannot find without an OS error code.
+    assert!(
+        git.ends_with(": 'git'") || git == "program not found",
+        "{git}"
+    );
+    assert!(gh.ends_with(": 'gh'") || gh == "program not found", "{gh}");
+}

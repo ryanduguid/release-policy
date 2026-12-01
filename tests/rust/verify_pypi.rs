@@ -990,6 +990,44 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
             out_fail.stderr,
             format!("verify_pypi: provenance for {WHEEL} does not verify: bad signature\n")
         );
+
+        // With no Python on PATH the helper cannot start, and the run says so.
+        let empty_bin = dir.join("empty_bin");
+        std::fs::create_dir(&empty_bin).unwrap();
+        let out_missing = support::cli_env(
+            dir,
+            &[
+                "verify-pypi",
+                "--project",
+                "demo_pkg",
+                "--version",
+                "1.2.3",
+                "--repository",
+                REPOSITORY,
+                "--commit",
+                COMMIT,
+                "--workflow",
+                WORKFLOW,
+                "--file",
+                wheel_p.to_str().unwrap(),
+                "--base-url",
+                &base_url,
+                "--attempts",
+                "1",
+                "--delay-ms",
+                "0",
+            ],
+            "",
+            &[("PATH", empty_bin.to_str().unwrap())],
+        );
+        assert_eq!(out_missing.code, 1);
+        assert!(
+            out_missing
+                .stderr
+                .contains("pypi-attestations could not be run: "),
+            "stderr: {}",
+            out_missing.stderr
+        );
     }
 
     // verify_attestations fails cleanly on non-existent helper / Path.
