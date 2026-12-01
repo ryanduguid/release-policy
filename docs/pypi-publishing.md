@@ -138,6 +138,9 @@ checking the candidate and its attestations. Only the verified wheel and sdist
 enter the PyPI upload directory. Existing callers must adopt these steps when
 upgrading their policy pin; their old name-only download does not meet this contract. Consumer tests and the build
 run on separate `contents: read` jobs with sibling source and policy checkouts.
+A fresh `candidate` job binds the built wheel and sdist without executing
+consumer code, generates the SPDX SBOM and writes the verified candidate
+manifest.
 The publication job keeps source, policy and candidate data in 3 sibling
 directories, downloads by immutable Actions artefact ID, verifies the API
 digest, run and source identity, then verifies the policy-owned candidate

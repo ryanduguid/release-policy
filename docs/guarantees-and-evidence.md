@@ -30,9 +30,11 @@
   named check that matches more than one job in a run is refused as ambiguous,
   because a display name is not an identifier and choosing between the matched
   jobs would let a failed job hide behind a passing namesake.
-- Consumer tests, wheel and sdist build run without repository write, OIDC or
-  attestation authority. Publication receives only the immutable candidate
-  artefact ID produced by that job.
+- Consumer tests, wheel and sdist build run without `actions: read`,
+  repository write, OIDC or attestation authority. A fresh job (`candidate`)
+  that never runs consumer code binds the built wheel and source distribution,
+  generates the SBOM and writes the verified candidate manifest before handing
+  only the immutable candidate artefact ID to publication.
 - Exact wheel, sdist and SPDX SBOM inventory, canonical release manifest,
   verified `SHA256SUMS`, Actions artefact API digest and run/source binding.
 - Provenance attestation on every release asset and an SBOM attestation on the

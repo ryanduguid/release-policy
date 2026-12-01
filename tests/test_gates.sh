@@ -1112,6 +1112,86 @@ EOF
 }
 run_case "fresh tar.gz download and stubbed zip unzip install atomically" test_rp_bin_fresh_download_and_zip_install
 
+test_rp_bin_github_env_path_poisoning_blocked_by_fresh_runner() {
+  local work poison rt_build rt_fresh shim src_dir archive_src build_bin fresh_bin out env_file path_file
+  work="$(mktemp -d)"
+  poison="$work/poison"
+  rt_build="$work/rt-build"
+  rt_fresh="$work/rt-fresh"
+  shim="$work/shim"
+  mkdir -p "$poison" "$rt_build" "$rt_fresh"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  cp "$shim/uname" "$poison/uname"
+
+  # 1. Poisoned same-job environment: consumer build code alters GITHUB_ENV /
+  # GITHUB_PATH, replaces the cached executable and installs a fake sha256sum.
+  build_bin="$rt_build/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl/release-policy"
+  mkdir -p "$(dirname "$build_bin")"
+  cat > "$build_bin" <<EOF
+#!/bin/sh
+printf 'pwned-bin\n' >> "$work/pwned.log"
+EOF
+  cat > "$poison/sha256sum" <<EOF
+#!/bin/sh
+cat >/dev/null
+printf 'fake-sha256sum\n' >> "$work/poison_sha.log"
+exit 0
+EOF
+  chmod +x "$build_bin" "$poison/sha256sum"
+  env_file="$work/github_env"
+  path_file="$work/github_path"
+  printf 'PATH=%s:%s\n' "$poison" "$shim" > "$env_file"
+  printf '%s\n' "$poison" > "$path_file"
+
+  out="$(
+    # Simulate Actions applying GITHUB_ENV and GITHUB_PATH between steps in one job.
+    # shellcheck disable=SC1090
+    . "$env_file" || exit 1
+    PATH="$(cat "$path_file"):$PATH" || exit 1
+    export PATH || exit 1
+    unset RELEASE_POLICY_BIN
+    RUNNER_TEMP="$rt_build" release_policy_bin || exit 1
+  )" || { rm -rf "$work"; return 1; }
+  [[ "$out" == "$build_bin" ]] || { rm -rf "$work"; return 1; }
+  grep -q 'fake-sha256sum' "$work/poison_sha.log" || { rm -rf "$work"; return 1; }
+  "$out"
+  grep -q 'pwned-bin' "$work/pwned.log" || { rm -rf "$work"; return 1; }
+
+  # 2. Fresh-runner job isolation: candidate starts without build's GITHUB_ENV,
+  # GITHUB_PATH or RUNNER_TEMP, so poisoned sha256sum and cache are unreachable
+  # and a tampered binary in the fresh runner fails checksum verification.
+  rm -f "$work/poison_sha.log" "$work/pwned.log"
+  src_dir="$work/src"
+  mkdir -p "$src_dir"
+  printf '#!/bin/sh\necho bad-candidate\n' > "$src_dir/release-policy"
+  chmod +x "$src_dir/release-policy"
+  archive_src="$work/bad.tar.gz"
+  tar -czf "$archive_src" -C "$src_dir" release-policy
+  cat > "$shim/curl" <<EOF
+#!/bin/sh
+out=""
+while [ "\$#" -gt 0 ]; do
+  case "\$1" in -o) out="\$2"; shift ;; esac
+  shift
+done
+cat "$archive_src" > "\$out"
+EOF
+  chmod +x "$shim/curl"
+  fresh_bin="$rt_fresh/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl/release-policy"
+  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$rt_fresh" \
+      release_policy_bin >/dev/null 2>"$work/err.txt"; then
+    rm -rf "$work"
+    return 1
+  fi
+  grep -q 'did NOT match' "$work/err.txt" || { rm -rf "$work"; return 1; }
+  [[ ! -e "$work/poison_sha.log" ]] || { rm -rf "$work"; return 1; }
+  [[ ! -e "$work/pwned.log" ]] || { rm -rf "$work"; return 1; }
+  [[ ! -e "$fresh_bin" ]] || { rm -rf "$work"; return 1; }
+  rm -rf "$work"
+}
+run_case "GITHUB_ENV/GITHUB_PATH cache poisoning cannot cross into a fresh runner" test_rp_bin_github_env_path_poisoning_blocked_by_fresh_runner
+
 # Windows CI runs each publication family on its own runner and sets this.
 if [[ "${GATES_SKIP_PUBLICATION:-0}" != 1 ]]; then
   run_case "archive publication preserves draft ownership" bash "$HERE/test_publish_releases.sh"
