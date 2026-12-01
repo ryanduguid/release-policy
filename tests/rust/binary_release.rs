@@ -2463,7 +2463,7 @@ fn verify_reports_archives_and_extract_dirs_it_cannot_use() {
     #[cfg(unix)]
     assert_eq!(error, format!("[Errno 17] File exists: '{}'", up.display()));
     #[cfg(windows)]
-    assert!(error.starts_with("[WinError 183] "), "{error}");
+    assert_eq!(error, "entity already exists");
 
     if let Some(_hold) = hold_unreadable(&tgz) {
         for triple in [LINUX, WIN] {
