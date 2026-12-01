@@ -4,9 +4,9 @@
 //! Store skill upload ZIPs in the byte format of the Python release builder.
 
 use crate::{Result, common::io_error, py};
+use jiff::{Timestamp, tz::Offset};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Seek, Write};
-use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
 
 // CPython switches to ZIP64 at 2 GiB, before classic ZIP's 4 GiB limit.
@@ -188,39 +188,47 @@ fn write_directory(
     out.flush()
 }
 
-fn utc_time(seconds: i64) -> Result<libc::tm> {
-    const RANGE_ERROR: &str = "timestamp is out of range for UTC conversion";
-    #[allow(
-        clippy::useless_conversion,
-        reason = "time_t is not 64-bit on every target"
-    )]
-    let seconds = libc::time_t::try_from(seconds).map_err(|_| RANGE_ERROR)?;
-    let mut utc = MaybeUninit::uninit();
-    // Use the same native conversion as the publisher's Python 3.14.
-    // Both functions take valid pointers and initialise utc on success.
-    #[cfg(unix)]
-    let converted = unsafe { !libc::gmtime_r(&seconds, utc.as_mut_ptr()).is_null() };
-    #[cfg(windows)]
-    let converted = unsafe { libc::gmtime_s(utc.as_mut_ptr(), &seconds) == 0 };
-    if !converted {
-        return Err(RANGE_ERROR.into());
-    }
-    // SAFETY: the native conversion succeeded.
-    Ok(unsafe { utc.assume_init() })
+enum ZipTime {
+    Before1980,
+    After2107,
+    Dos([u8; 4]),
 }
 
-fn dos_time(utc: &libc::tm, year: i32) -> Result<[u8; 4]> {
-    if year < 1980 {
-        return Err("ZIP does not support timestamps before 1980".into());
+impl ZipTime {
+    fn dos(&self) -> Option<&[u8; 4]> {
+        match self {
+            Self::Dos(bytes) => Some(bytes),
+            _ => None,
+        }
     }
-    if year > 2107 {
-        return Err("ZIP does not support timestamps after 2107".into());
+}
+
+fn zip_time(seconds: i64) -> Result<ZipTime> {
+    // Python 3.14 on Windows uses the CRT range, including its time zone margin.
+    #[cfg(windows)]
+    let utc_range = -43_200..32_536_850_400;
+    // On 64-bit Unix, tm_year must fit in a C int after subtracting 1900.
+    #[cfg(not(windows))]
+    let utc_range = -67_768_040_609_740_800..67_768_036_191_676_800;
+    if !utc_range.contains(&seconds) {
+        return Err("timestamp is out of range for UTC conversion".into());
     }
-    let date = ((year as u16 - 1980) << 9) | (((utc.tm_mon + 1) as u16) << 5) | utc.tm_mday as u16;
-    let time = ((utc.tm_hour as u16) << 11) | ((utc.tm_min as u16) << 5) | (utc.tm_sec as u16 / 2);
+    // CPython computes tm_year + 1900 in the C int width. The year wraps at
+    // the start of 2147483648, making ZipInfo treat it as a pre-1980 date.
+    if !(315_532_800..67_767_976_233_532_800).contains(&seconds) {
+        return Ok(ZipTime::Before1980);
+    }
+    if seconds >= 4_354_819_200 {
+        return Ok(ZipTime::After2107);
+    }
+    let timestamp = Timestamp::from_second(seconds).expect("DOS timestamps fit in Jiff's range");
+    let utc = Offset::UTC.to_datetime(timestamp);
+    let date = ((utc.year() as u16 - 1980) << 9) | ((utc.month() as u16) << 5) | utc.day() as u16;
+    let time =
+        ((utc.hour() as u16) << 11) | ((utc.minute() as u16) << 5) | (utc.second() as u16 / 2);
     let [t0, t1] = time.to_le_bytes();
     let [d0, d1] = date.to_le_bytes();
-    Ok([t0, t1, d0, d1])
+    Ok(ZipTime::Dos([t0, t1, d0, d1]))
 }
 
 fn normalized_path(path: PathBuf) -> PathBuf {
@@ -253,20 +261,17 @@ pub fn build_skill_bundle(
     mtime: i64,
     mut warn: impl FnMut(&str),
 ) -> Result<()> {
-    let utc = utc_time(mtime)?;
-    // CPython's struct_time computes this sum in the C int width.
-    let year = utc.tm_year.wrapping_add(1900);
+    let time = zip_time(mtime)?;
     let output = normalized_path(output);
     let output_error = |e: io::Error| io_error(e, &output);
     let mut out = BufWriter::new(File::create_new(&output).map_err(output_error)?);
     let archives: Vec<_> = archives.into_iter().map(normalized_path).collect();
     let mut entries: Vec<Entry<'_>> = Vec::with_capacity(archives.len());
-    let time = dos_time(&utc, year);
     let result = (|| {
         let mut last_warned_name = None;
         for (name, archive) in sorted_archives(&archives)? {
             // ZipInfo rejects a pre-1980 date before reading the input.
-            if year < 1980 {
+            if matches!(time, ZipTime::Before1980) {
                 return Err("ZIP does not support timestamps before 1980".into());
             }
             // Flush the completed entries before reading the next input. The
@@ -285,15 +290,18 @@ pub fn build_skill_bundle(
                 size: data.len() as u64,
                 crc: crc32fast::hash(&data),
             };
+            let dos = time
+                .dos()
+                .ok_or("ZIP does not support timestamps after 2107")?;
             entry
-                .write_header(&mut out, time.as_ref().map_err(Clone::clone)?, false)
+                .write_header(&mut out, dos, false)
                 .map_err(output_error)?;
             out.write_all(&data).map_err(output_error)?;
             entries.push(entry);
         }
         Ok(())
     })();
-    write_directory(&mut out, &entries, time.as_ref().unwrap_or(&[0; 4])).map_err(output_error)?;
+    write_directory(&mut out, &entries, time.dos().unwrap_or(&[0; 4])).map_err(output_error)?;
     result
 }
 

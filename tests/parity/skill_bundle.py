@@ -99,9 +99,26 @@ def cases() -> list[Case]:
             corpus.append(Case(name, mtime, tuple(one), one, 1, "gmtime", output_absent=True))
         else:
             corpus.append(Case(name, mtime, tuple(one), one, 1, "after-2107", 0))
-    # Windows 3.15 added pre-epoch FILETIME support. The publisher uses 3.14.
+    # The publisher uses Python 3.14. Windows 3.15 added pre-epoch FILETIME support.
     if os.name == "nt" and sys.version_info[:2] == (3, 14):
-        corpus.append(Case("windows-pre-epoch", -43_201, tuple(one), one, 1, "gmtime", output_absent=True))
+        corpus.extend([
+            Case("windows-before-utc-range", -43_201, tuple(one), one, 1, "gmtime", output_absent=True),
+            Case("windows-utc-range-start", -43_200, tuple(one), one, 1, "before-1980", 0),
+            Case("windows-utc-range-end", 32_536_850_399, tuple(one), one, 1, "after-2107", 0),
+            Case("windows-after-utc-range", 32_536_850_400, tuple(one), one, 1, "gmtime", output_absent=True),
+        ])
+    if sys.platform == "linux" and sys.maxsize == 2**63 - 1:
+        lower = -67_768_040_609_740_800
+        rollover = 67_767_976_233_532_800
+        upper = 67_768_036_191_676_800
+        corpus.extend([
+            Case("linux-before-utc-range", lower - 1, tuple(one), one, 1, "gmtime", output_absent=True),
+            Case("linux-utc-range-start", lower, tuple(one), one, 1, "before-1980", 0),
+            Case("linux-before-year-wrap", rollover - 1, tuple(one), one, 1, "after-2107", 0),
+            Case("linux-year-wrap", rollover, tuple(one), one, 1, "before-1980", 0),
+            Case("linux-utc-range-end", upper - 1, tuple(one), one, 1, "before-1980", 0),
+            Case("linux-after-utc-range", upper, tuple(one), one, 1, "gmtime", output_absent=True),
+        ])
     corpus.append(Case("output-is-an-input", normal, ("bundle.zip", "a.zip"), {"a.zip": next(iter(one.values()))}))
     if os.name == "posix":
         raw = os.fsdecode(b"raw-\xff")

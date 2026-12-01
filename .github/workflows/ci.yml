@@ -545,10 +545,11 @@ jobs:
       - name: Check skill bundle parity
         shell: pwsh
         run: |
-          $binary = Join-Path $env:CARGO_LLVM_COV_TARGET_DIR 'debug/release-policy'
+          $coverageTarget = (Resolve-Path -LiteralPath $env:CARGO_LLVM_COV_TARGET_DIR).Path
+          $binary = Join-Path $coverageTarget 'debug/release-policy'
           if ($env:RUNNER_OS -eq 'Windows') { $binary += '.exe' }
           # Keep LLVM profiles outside the temporary trees compared by the harness.
-          $env:LLVM_PROFILE_FILE = Join-Path $env:CARGO_LLVM_COV_TARGET_DIR 'release-policy-skill-bundle-%p-%m.profraw'
+          $env:LLVM_PROFILE_FILE = Join-Path $coverageTarget 'release-policy-skill-bundle-%p-%m.profraw'
           python tests/parity/skill_bundle.py scripts/build_skill_bundle.py $binary
 
       - name: Write the combined Rust line coverage
