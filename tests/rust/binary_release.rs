@@ -2416,12 +2416,6 @@ fn hold_unreadable(path: &Path) -> Option<Vec<File>> {
     }
 }
 
-/// What opening a directory as a file reports.
-#[cfg(unix)]
-const NOT_A_FILE: &str = "Is a directory (os error 21)";
-#[cfg(windows)]
-const NOT_A_FILE: &str = "Access is denied. (os error 5)";
-
 #[test]
 fn verify_reports_archives_and_extract_dirs_it_cannot_use() {
     let tmp = tempdir();
@@ -2433,7 +2427,17 @@ fn verify_reports_archives_and_extract_dirs_it_cannot_use() {
     std::fs::create_dir(&dir).unwrap();
     for triple in [LINUX, WIN] {
         let error = verify(&dir.join(".."), "app", triple, None, "").unwrap_err();
-        assert_eq!(error, NOT_A_FILE, "{triple}");
+        #[cfg(unix)]
+        assert_eq!(error, "Is a directory (os error 21)", "{triple}");
+        #[cfg(windows)]
+        assert_eq!(
+            error,
+            format!(
+                "[WinError 5] Access is denied: '{}'",
+                dir.join("..").display().to_string().replace('\\', "\\\\")
+            ),
+            "{triple}"
+        );
     }
 
     let tgz = root.join("ok.tar.gz");
