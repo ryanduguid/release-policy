@@ -178,3 +178,23 @@ fn the_command_refuses_a_line_too_long_to_check() {
         )
     );
 }
+
+/// Markers `##` and `#` peel `## x` to `# x` and both of those to `x`; the
+/// second `x` is not scanned again.
+#[test]
+fn a_reading_reached_through_two_markers_is_kept_once() {
+    let line = "## Co-authored-by: Claude <noreply@anthropic.com>";
+    let message = format!("Fix\n\n{line}\n");
+    let failures = check(&Input {
+        message: message.as_bytes(),
+        author: HUMAN.as_bytes(),
+        committer: HUMAN.as_bytes(),
+        comment_string: Some(b"##".as_slice()),
+        comment_char: Some(b"#".as_slice()),
+    });
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].starts_with(&format!("line 3: {line} (")),
+        "{failures:?}"
+    );
+}

@@ -2340,3 +2340,267 @@ fn package_refuses_a_name_too_long_for_ustar() {
         format!("USTAR member name too long: {long}")
     );
 }
+
+#[test]
+fn package_refuses_an_output_directory_under_a_file() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    setup_tree(root);
+    let execs = root.join("execs");
+    std::fs::create_dir(&execs).unwrap();
+    std::fs::write(execs.join("app"), b"elf").unwrap();
+    let blocker = root.join("blocker");
+    std::fs::write(&blocker, b"").unwrap();
+    let error = package(
+        &execs,
+        "app",
+        LINUX,
+        "my-app",
+        "1.2.3",
+        &root.join("crate"),
+        root,
+        0,
+        &blocker.join("out"),
+        "",
+    )
+    .unwrap_err();
+    assert!(error.contains("blocker"), "{error}");
+}
+
+#[test]
+fn load_commands_longer_than_the_file_are_malformed() {
+    let mut truncated = macho_binary(0x0100_000C, 2, &[]);
+    truncated[20..24].copy_from_slice(&8u32.to_le_bytes());
+    assert_eq!(
+        macho_linkage(&truncated, MACOS_ARM).unwrap_err(),
+        "malformed Mach-O load commands"
+    );
+}
+
+#[test]
+fn a_second_gzip_member_that_is_not_gzip_fails_the_member_read() {
+    let tmp = tempdir();
+    let tar = tmp.path().join("t.tar.gz");
+    write_gz(
+        &tar,
+        &tar_block(b"app", b"0000755\0", b"00000000012\0", b'0', b""),
+    );
+    let mut bytes = std::fs::read(&tar).unwrap();
+    bytes.extend_from_slice(b"not a gzip member");
+    std::fs::write(&tar, bytes).unwrap();
+    assert_eq!(
+        verify(&tar, "app", LINUX, None, "").unwrap_err(),
+        "invalid gzip header"
+    );
+}
+
+/// Stop `path` opening whilst the returned hold lives: Windows keeps it open
+/// unshared and Unix removes its permissions. None where the process opens it
+/// anyway, as root does.
+fn hold_unreadable(path: &Path) -> Option<Vec<File>> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(path)
+            .unwrap();
+        Some(vec![held])
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o0)).unwrap();
+        File::open(path).is_err().then(Vec::new)
+    }
+}
+
+#[test]
+fn verify_reports_archives_and_extract_dirs_it_cannot_use() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    let error = verify(&root.join("missing.tar.gz"), "app", LINUX, None, "").unwrap_err();
+    assert!(error.contains("missing.tar.gz"), "{error}");
+    // A path ending in `..` has no file name, and a directory is no archive.
+    let dir = root.join("dir");
+    std::fs::create_dir(&dir).unwrap();
+    for triple in [LINUX, WIN] {
+        let error = verify(&dir.join(".."), "app", triple, None, "").unwrap_err();
+        #[cfg(unix)]
+        assert_eq!(error, "Is a directory (os error 21)", "{triple}");
+        #[cfg(windows)]
+        assert_eq!(
+            error,
+            format!(
+                "[WinError 5] Access is denied: '{}'",
+                dir.join("..").display().to_string().replace('\\', "\\\\")
+            ),
+            "{triple}"
+        );
+    }
+
+    let tgz = root.join("ok.tar.gz");
+    write_tar_raw(
+        &tgz,
+        &[
+            ("app", b"x", b'0', 0o755, b""),
+            ("LICENSE", b"l", b'0', 0o644, b""),
+            ("README.md", b"r", b'0', 0o644, b""),
+        ],
+    );
+    assert_eq!(
+        verify(&tgz, "app", LINUX, None, "").unwrap(),
+        ["app", "LICENSE", "README.md"]
+    );
+    let blocker = root.join("blocker");
+    std::fs::write(&blocker, b"").unwrap();
+    let error = verify(&tgz, "app", LINUX, Some(&blocker.join("out")), "").unwrap_err();
+    assert!(error.contains("blocker"), "{error}");
+    // `new/..` is the existing root, so creating it fails once `new` exists.
+    let up = root.join("new").join("..");
+    let error = verify(&tgz, "app", LINUX, Some(&up), "").unwrap_err();
+    #[cfg(unix)]
+    assert_eq!(error, format!("[Errno 17] File exists: '{}'", up.display()));
+    #[cfg(windows)]
+    assert_eq!(error, "entity already exists");
+
+    if let Some(_hold) = hold_unreadable(&tgz) {
+        for triple in [LINUX, WIN] {
+            let error = verify(&tgz, "app", triple, None, "").unwrap_err();
+            assert!(error.contains("ok.tar.gz"), "{triple}: {error}");
+        }
+    }
+}
+
+#[test]
+fn receive_and_accept_report_inputs_they_cannot_open() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    setup_tree(root);
+    let execs = root.join("execs");
+    std::fs::create_dir(&execs).unwrap();
+    std::fs::write(execs.join("app"), b"elf").unwrap();
+    let (stem, version) = ("my-app", "1.2.3");
+    let tgz = package(
+        &execs,
+        "app",
+        LINUX,
+        stem,
+        version,
+        &root.join("crate"),
+        root,
+        1_700_000_000,
+        &root.join("built"),
+        "assets/cfg.json",
+    )
+    .unwrap();
+    let name = tgz.file_name().unwrap().to_str().unwrap().to_owned();
+    let receive_into = |incoming: &Path, dist: &Path| {
+        receive(
+            incoming,
+            stem,
+            version,
+            "app",
+            LINUX,
+            dist,
+            &root.join("ext"),
+            &root.join("crate"),
+            root,
+            "assets/cfg.json",
+        )
+        .unwrap_err()
+    };
+
+    let error = receive_into(&root.join("absent"), &root.join("dist0"));
+    assert!(error.contains("absent"), "{error}");
+    let incoming = root.join("incoming");
+    std::fs::create_dir(&incoming).unwrap();
+    let archive = std::fs::read(&tgz).unwrap();
+    std::fs::write(incoming.join(&name), &archive).unwrap();
+    std::fs::write(
+        incoming.join(format!("{name}.sha256")),
+        format!("{}  {name}\n", sha256(&archive)),
+    )
+    .unwrap();
+    let blocker = root.join("blocker");
+    std::fs::write(&blocker, b"").unwrap();
+    let error = receive_into(&incoming, &blocker.join("dist"));
+    assert!(error.contains("blocker"), "{error}");
+    if let Some(_hold) = hold_unreadable(&incoming.join(&name)) {
+        let dist = root.join("dist2");
+        let error = receive_into(&incoming, &dist);
+        assert!(error.contains(&name), "{error}");
+        assert!(!dist.join(&name).exists());
+    }
+
+    let names = handoff_names(stem, version).unwrap();
+    let outputs: Vec<String> = names
+        .iter()
+        .map(|(role, _)| format!("{role}={}", sha256(role.as_bytes())))
+        .collect();
+    let incoming = root.join("acc-in");
+    std::fs::create_dir(&incoming).unwrap();
+    for (role, file) in &names {
+        std::fs::write(incoming.join(file), role).unwrap();
+    }
+    // This job's own build is missing.
+    let own = root.join("own-empty");
+    std::fs::create_dir(&own).unwrap();
+    let error = accept(&incoming, &own, stem, version, &outputs).unwrap_err();
+    assert!(
+        names.iter().any(|(_, file)| error.contains(file.as_str())),
+        "{error}"
+    );
+    // The received SBOM cannot be opened.
+    let own = root.join("own");
+    std::fs::create_dir(&own).unwrap();
+    for (role, file) in &names {
+        if !role.ends_with("-sbom") {
+            std::fs::write(own.join(file), role).unwrap();
+        }
+    }
+    let (_, sbom) = names
+        .iter()
+        .find(|(role, _)| role.ends_with("-sbom"))
+        .unwrap();
+    if let Some(_hold) = hold_unreadable(&incoming.join(sbom)) {
+        let error = accept(&incoming, &own, stem, version, &outputs).unwrap_err();
+        assert!(error.contains(sbom.as_str()), "{error}");
+    }
+}
+
+/// Confinement still trusts the temporary directory once the working directory
+/// has been removed. The CLI refuses to start without one, so this test runs
+/// again in a child process, which removes its own working directory; Unix
+/// allows that, Windows does not.
+#[cfg(unix)]
+#[test]
+fn confinement_survives_a_removed_working_directory() {
+    const CHILD: &str = "RELEASE_POLICY_TEST_REMOVED_CWD";
+    let tmp = tempdir();
+    if std::env::var_os(CHILD).is_none() {
+        let gone = tmp.path().join("gone");
+        std::fs::create_dir(&gone).unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "confinement_survives_a_removed_working_directory",
+            ])
+            .arg("--nocapture")
+            .env(CHILD, "1")
+            .current_dir(gone)
+            .output()
+            .unwrap();
+        let passed = String::from_utf8_lossy(&out.stdout).contains("1 passed");
+        assert!(out.status.success() && passed, "{out:?}");
+        return;
+    }
+    std::fs::remove_dir(std::env::current_dir().unwrap()).unwrap();
+    assert!(std::env::current_dir().is_err());
+    let inside = tmp.path().join("inside");
+    assert_eq!(
+        confined_path(inside.to_str().unwrap()).unwrap(),
+        resolve_path(&inside)
+    );
+}

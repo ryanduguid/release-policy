@@ -89,10 +89,8 @@ pub(super) fn valid_tar_checksum(block: &[u8; 512]) -> Result<bool> {
 }
 
 pub(super) fn skip_pax_header(stream: &mut dyn Read, size: usize) -> Result<()> {
-    let mut left = size
-        .checked_add(511)
-        .map(|n| (n / 512) * 512)
-        .ok_or_else(|| "truncated PAX header in tar archive".to_owned())?;
+    // A size field holds at most 12 octal digits (36 bits), so this cannot overflow.
+    let mut left = size.next_multiple_of(512);
     let mut trash = [0u8; 4096];
     while left > 0 {
         let chunk = left.min(trash.len());
@@ -151,8 +149,8 @@ pub(super) fn parse_tar_entry_meta(block: &[u8; 512]) -> Result<(u8, String, usi
         return Err(format!("{name} is not a USTAR header"));
     }
     let size_u64 = parse_tar_octal(&block[124..136])?;
-    let size = usize::try_from(size_u64)
-        .map_err(|_| format!("{name} exceeds the archive's member count or size limit"))?;
+    // At most 36 bits, and every release target is 64-bit.
+    let size = usize::try_from(size_u64).expect("a tar size field fits in usize");
     let mode = (parse_tar_octal(&block[100..108])? as u32) & 0o7777;
     Ok((typeflag, name, size, mode))
 }
@@ -235,7 +233,8 @@ pub(super) fn create_dir_exclusive(dir: &Path) -> Result<()> {
 #[cfg(unix)]
 pub(super) fn set_file_mode(path: &Path, mode: u32) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    let set = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+    fault_point("verify::set_mode", set)
         .map_err(|e| py::oserror_str(&e, &path.to_string_lossy(), OsStyle::Native))
 }
 
@@ -340,4 +339,18 @@ pub fn verify(
         extract_members(dir, &expected, &members)?;
     }
     Ok(expected)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mode_that_cannot_be_set_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app");
+        std::fs::write(&path, b"x").unwrap();
+        let set = with_fault("verify::set_mode", || set_file_mode(&path, 0o755));
+        assert_eq!(set.unwrap_err(), "injected fault at verify::set_mode");
+    }
 }
