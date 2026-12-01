@@ -58,14 +58,19 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
+[`v0.7.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.7.0)
+is the latest release (1 December 2026): the `release-policy` executable for
+Linux, macOS and Windows, each for x86_64 and arm64, with SBOMs, provenance
+attestations and `SHA256SUMS`, built and published by this repository's own
+`release-binary.yml`. It adds the `check-gates` and `commit-msg` subcommands
+(`scripts/commit-msg` calls `commit-msg` directly without Python);
+`release-python.yml` and `scripts/gates.sh` call the `v0.7.0` binary for
+`python-release`, whilst the other workflows still run the remaining Python
+scripts.
+
 [`v0.6.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.6.0)
-is the latest release: the `release-policy` executable for Linux, macOS and
-Windows, each for x86_64 and arm64, with SBOMs, provenance attestations and
-`SHA256SUMS`, built and published by this repository's own `release-binary.yml`.
-`release-python.yml` and `scripts/gates.sh` now run the `v0.7.0` binary for
-`python-release`; the other workflows still run the remaining Python scripts. It adds the
-`repin-issue`, `binary-release` and `verify-pypi` subcommands and is the first
-release under Apache-2.0.
+added the `repin-issue`, `binary-release` and `verify-pypi` subcommands and was
+the first release under Apache-2.0.
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)
 was the first release with the `init` command, the installers and the secrets

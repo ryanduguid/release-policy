@@ -76,6 +76,8 @@ jobs:
       contents: read
       actions: read # Read this repository's own workflow runs for the release commit.
     steps:
+      # This job never checks out or executes consumer code, so the Actions
+      # read scope the gate needs is not held by any job that runs it.
       - name: Check out release-policy at the calling pin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

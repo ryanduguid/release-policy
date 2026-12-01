@@ -51,9 +51,15 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("python-release verify-candidate", guide)
         self.assertNotIn("python_release.py", guide)
         self.assertNotIn("python_release.py", self.workflow)
-        self.assertIn("python-release create-candidate", job_block(self.workflow, "build"))
-        self.assertIn("python-release verify-candidate", job_block(self.workflow, "build"))
-        self.assertIn("unset RELEASE_POLICY_BIN", job_block(self.workflow, "build"))
+        build = job_block(self.workflow, "build")
+        self.assertIn("python-release create-candidate", build)
+        self.assertIn("python-release verify-candidate", build)
+        self.assertEqual(build.count("unset RELEASE_POLICY_BIN"), 3)
+        candidate_step = build.split(
+            "- name: Write and verify the exact candidate inventory",
+            1,
+        )[1].split("\n      - name:", 1)[0]
+        self.assertIn("unset RELEASE_POLICY_BIN", candidate_step)
         self.assertIn("python-release verify-candidate", job_block(self.workflow, "publish"))
         self.assertNotIn("actions/setup-python", job_block(self.workflow, "publish"))
         self.assertIn("gh attestation verify", guide)
