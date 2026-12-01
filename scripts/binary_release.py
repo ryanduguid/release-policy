@@ -43,7 +43,7 @@ import time
 import tomllib
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import IO, Sequence, cast
 
 _STEM = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -380,6 +380,24 @@ def _zip_directory_is_small(archive: Path) -> None:
         raise ValueError(f"{archive.name} lists {total} members in a {directory}-byte directory")
 
 
+class _UstarInfo(tarfile.TarInfo):
+    @classmethod
+    def fromtarfile(cls, tarfile_obj: tarfile.TarFile) -> _UstarInfo:
+        fileobj = cast(IO[bytes], tarfile_obj.fileobj)
+        buf = fileobj.read(tarfile.BLOCKSIZE)
+        info = cast(_UstarInfo, cls.frombuf(buf, tarfile_obj.encoding, tarfile_obj.errors))
+        if buf[257:265] != b"ustar\x0000":
+            raise ValueError(f"{info.name} is not a USTAR header")
+        is_pax = info.type in (tarfile.XHDTYPE, tarfile.XGLTYPE, b"X")
+        if not is_pax and info.type not in (tarfile.REGTYPE, tarfile.AREGTYPE):
+            raise ValueError(f"{info.name} is not a regular file")
+        info.offset = fileobj.tell() - tarfile.BLOCKSIZE
+        member = cast(_UstarInfo, getattr(info, "_proc_member")(tarfile_obj))
+        if is_pax:
+            raise ValueError(f"{member.name} uses PAX headers; release archives are USTAR")
+        return member
+
+
 def _archive_members(archive: Path, target: Target) -> dict[str, tuple[bytes, int]]:
     members: dict[str, tuple[bytes, int]] = {}
     if archive.stat().st_size > MAX_ARCHIVE_BYTES:
@@ -388,6 +406,8 @@ def _archive_members(archive: Path, target: Target) -> dict[str, tuple[bytes, in
         _zip_directory_is_small(archive)
         with zipfile.ZipFile(archive) as opened:
             for info in opened.infolist():
+                if "\0" in info.orig_filename or "\0" in info.filename:
+                    raise ValueError(f"unsafe member name {info.orig_filename!r}")
                 mode = (info.external_attr >> 16) & 0o177777
                 kind = mode & 0o170000
                 if info.is_dir() or (kind and kind != 0o100000):
@@ -396,16 +416,13 @@ def _archive_members(archive: Path, target: Target) -> dict[str, tuple[bytes, in
                 # Reads stop at the declared size, and its CRC is checked.
                 members[info.filename] = (opened.read(info), mode & 0o7777)
         return members
-    # A stream read through a bound: tarfile reads PAX and GNU extension
-    # headers before yielding a member, so they count against the limit too.
+    # A stream read through a bound: _UstarInfo validates each header before
+    # tarfile processes or reads member payloads, PAX headers, or GNU blocks.
     with gzip.open(archive, "rb") as compressed, tarfile.open(
-        None, "r|", io.BufferedReader(_Bounded(compressed, MAX_DECOMPRESSED_BYTES))
+        None, "r|", io.BufferedReader(_Bounded(compressed, MAX_DECOMPRESSED_BYTES)),
+        tarinfo=_UstarInfo,
     ) as packed:
         for member in packed:
-            if member.pax_headers or packed.pax_headers:
-                raise ValueError(f"{member.name} uses PAX headers; release archives are USTAR")
-            if not member.isreg():
-                raise ValueError(f"{member.name} is not a regular file")
             _admit(members, member.name, member.size)
             # A regular member always has a file object.
             extracted = cast(IO[bytes], packed.extractfile(member))
@@ -424,8 +441,7 @@ def verify(
     documents = sorted(set(members) - {*executables, *data})
     expected = member_names(binary, triple, documents, data)
     for name in members:
-        path = PurePosixPath(name)
-        if len(path.parts) != 1 or name in {".", ".."} or "\\" in name:
+        if not name or "/" in name or "\\" in name or ":" in name or "\0" in name or name in {".", ".."}:
             raise ValueError(f"unsafe member name {name!r}")
     for kind, names in (("executable", executables), ("data file", data)):
         for name in names:

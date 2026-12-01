@@ -348,9 +348,35 @@ def main() -> int:
 
         trav_tar = ws / "trav.tar.gz"
         write_tar_gz(trav_tar, [("../demo", b"x", tarfile.REGTYPE, 0o755)])
+        abs_tar = ws / "abs.tar.gz"
+        write_tar_gz(abs_tar, [("/etc/demo", b"x", tarfile.REGTYPE, 0o755)])
+        root_tar = ws / "root.tar.gz"
+        write_tar_gz(root_tar, [("/", b"x", tarfile.REGTYPE, 0o755)])
+        trail_tar = ws / "trail.tar.gz"
+        write_tar_gz(trail_tar, [("demo/", b"x", tarfile.REGTYPE, 0o755)])
+        bs_tar = ws / "bs.tar.gz"
+        write_tar_gz(bs_tar, [("\\evil", b"x", tarfile.REGTYPE, 0o755)])
         sym_tar = ws / "sym.tar.gz"
         write_tar_gz(sym_tar, [("demo", b"", tarfile.SYMTYPE, 0o777)])
-        for trap_tar in (trav_tar, sym_tar):
+        lnk_tar = ws / "lnk.tar.gz"
+        write_tar_gz(lnk_tar, [("demo", b"", tarfile.LNKTYPE, 0o755)])
+        cont_tar = ws / "cont.tar.gz"
+        write_tar_gz(cont_tar, [("demo", b"x", tarfile.CONTTYPE, 0o755)])
+        drv_tar = ws / "drv.tar.gz"
+        write_tar_gz(drv_tar, [("C:demo", b"x", tarfile.REGTYPE, 0o755)])
+        unc_tar = ws / "unc.tar.gz"
+        write_tar_gz(unc_tar, [("\\\\server\\share\\demo", b"x", tarfile.REGTYPE, 0o755)])
+        gnu_tar = ws / "gnu.tar.gz"
+        b_gnu = io.BytesIO()
+        with tarfile.open(fileobj=b_gnu, mode="w", format=tarfile.GNU_FORMAT) as tf:
+            info = tarfile.TarInfo("demo")
+            info.size, info.mode = 1, 0o755
+            tf.addfile(info, io.BytesIO(b"x"))
+        gnu_tar.write_bytes(gzip.compress(b_gnu.getvalue()))
+        for trap_tar in (
+            trav_tar, abs_tar, root_tar, trail_tar, bs_tar, sym_tar,
+            lnk_tar, cont_tar, drv_tar, unc_tar, gnu_tar,
+        ):
             assert_parity(
                 binary,
                 ws,
@@ -371,7 +397,26 @@ def main() -> int:
         trav_zip = ws / "trav.zip"
         with zipfile.ZipFile(trav_zip, "w") as zf:
             zf.writestr("../demo.exe", b"x")
-        for trap_zip in (zip64, trav_zip):
+        abs_zip = ws / "abs.zip"
+        with zipfile.ZipFile(abs_zip, "w") as zf:
+            zf.writestr("/etc/demo.exe", b"x")
+        bs_zip = ws / "bs.zip"
+        with zipfile.ZipFile(bs_zip, "w") as zf:
+            zf.writestr("\\evil.exe", b"x")
+        drv_zip = ws / "drv.zip"
+        with zipfile.ZipFile(drv_zip, "w") as zf:
+            zf.writestr("C:demo.exe", b"x")
+        unc_zip = ws / "unc.zip"
+        with zipfile.ZipFile(unc_zip, "w") as zf:
+            zf.writestr("\\\\server\\share\\demo.exe", b"x")
+        nul_zip = ws / "nul.zip"
+        nul_zip.write_bytes(stored_zip([(b"LICENSE\0../escape", b"LICENSE\0../escape", b"x")]))
+        zsym_zip = ws / "zsym.zip"
+        with zipfile.ZipFile(zsym_zip, "w") as zf:
+            zi = zipfile.ZipInfo("NOTICE")
+            zi.external_attr = 0o120777 << 16
+            zf.writestr(zi, b"target")
+        for trap_zip in (zip64, trav_zip, abs_zip, bs_zip, drv_zip, unc_zip, nul_zip, zsym_zip):
             assert_parity(
                 binary,
                 ws,

@@ -255,6 +255,8 @@ pub(super) fn check_verify_members(
         let single = !name.is_empty()
             && !name.contains('/')
             && !name.contains('\\')
+            && !name.contains(':')
+            && !name.contains('\0')
             && name != "."
             && name != "..";
         if !single {

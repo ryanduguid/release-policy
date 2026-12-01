@@ -53,7 +53,12 @@ Each ships beside the executables under the last part of its path, so
 file inside the crate directory, reached through no symbolic link, and its
 name must not repeat another member's or a document's.
 `source-directory` and `tag-prefix` select a nested crate and its namespaced
-tag, as for [source archives](archive-consumers.md). `required-checks` has the
+tag, as for [source archives](archive-consumers.md). Optional `dry-run`
+(`false` by default) skips release publication (`contents: write`, creating no
+tag or GitHub release) whilst still rehearsing checks, 6-target builds,
+admission, SBOMs and GitHub attestations (`attestations: write`,
+`id-token: write`) for the rehearsed commit.
+`required-checks` has the
 same meaning as there: the named checks must have succeeded on `main` for the
 exact release commit before anything is built. A tool that uses the network
 names its TLS and DNS tests here; the release workflow cannot know them.

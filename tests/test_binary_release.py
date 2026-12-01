@@ -25,6 +25,7 @@ import tempfile
 import unittest
 import warnings
 import zipfile
+import zlib
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -267,9 +268,9 @@ class PackageTests(Fixture):
 
 
 class VerifyTests(Fixture):
-    def tar(self, members: list[tuple[tarfile.TarInfo, bytes]]) -> Path:
+    def tar(self, members: list[tuple[tarfile.TarInfo, bytes]], fmt: int = tarfile.USTAR_FORMAT) -> Path:
         path = self.base / "crafted.tar.gz"
-        with tarfile.open(path, mode="w:gz") as archive:
+        with tarfile.open(path, mode="w:gz", format=fmt) as archive:
             for info, data in members:
                 info.size = len(data)
                 archive.addfile(info, io.BytesIO(data))
@@ -307,6 +308,86 @@ class VerifyTests(Fixture):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 binary_release.verify(archive=self.tar(members), binary="example", triple=LINUX,
                                       extract_dir=None)
+        for kind, expected_msg in (
+            (tarfile.LNKTYPE, "not a regular file"),
+            (tarfile.CONTTYPE, "not a regular file"),
+        ):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, expected_msg):
+                binary_release.verify(
+                    archive=self.tar([exe, *docs, (self.info("NOTICE", kind=kind), b"")]),
+                    binary="example", triple=LINUX, extract_dir=None,
+                )
+        with self.subTest(fmt="gnu_magic"), self.assertRaisesRegex(ValueError, "is not a USTAR header"):
+            binary_release.verify(
+                archive=self.tar([exe, *docs], fmt=tarfile.GNU_FORMAT),
+                binary="example", triple=LINUX, extract_dir=None,
+            )
+        long_gnu = self.base / "gnu-long.tar.gz"
+        with tarfile.open(long_gnu, mode="w:gz", format=tarfile.GNU_FORMAT) as archive:
+            info = self.info("x" * 120, 0o755)
+            info.size = 1
+            archive.addfile(info, io.BytesIO(b"x"))
+        with self.subTest(fmt="gnu_longname"), self.assertRaisesRegex(ValueError, "is not a USTAR header"):
+            binary_release.verify(archive=long_gnu, binary="example", triple=LINUX, extract_dir=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            extract = Path(tmp) / "out"
+            tar_only = ("/", "example/")
+            shared = (
+                "../example", "/etc/passwd", "sub/example", "\\evil",
+                "C:\\app", "C:app", "\\\\server\\share\\app", ".", "..",
+            )
+            for name in (*shared, *tar_only):
+                with self.subTest(format="tar", name=name):
+                    with self.assertRaisesRegex(ValueError, "unsafe member name"):
+                        binary_release.verify(
+                            archive=self.tar([(self.info(name, 0o755), b"x"), exe, *docs]),
+                            binary="example", triple=LINUX, extract_dir=extract,
+                        )
+                    self.assertFalse(extract.exists())
+            for name in shared:
+                with self.subTest(format="zip", name=name):
+                    archive_zip = Path(tmp) / "escape.zip"
+                    archive_zip.unlink(missing_ok=True)
+                    with zipfile.ZipFile(archive_zip, "w") as zf:
+                        for entry_name, mode in ((name, 0o100755), ("example.exe", 0o100755),
+                                                 ("LICENSE", 0o100644), ("README.md", 0o100644)):
+                            info = zipfile.ZipInfo(entry_name)
+                            info.external_attr = mode << 16
+                            zf.writestr(info, b"x")
+                    with self.assertRaisesRegex(ValueError, "unsafe member name"):
+                        binary_release.verify(
+                            archive=archive_zip, binary="example", triple=WINDOWS, extract_dir=extract,
+                        )
+                    self.assertFalse(extract.exists())
+            for raw_name in (b"LICENSE\0../escape", b"LICENSE\0"):
+                with self.subTest(format="zip", name=raw_name):
+                    archive_zip = Path(tmp) / "nul.zip"
+                    entries = [
+                        (raw_name, b"x", 0o100755), (b"example.exe", b"x", 0o100755),
+                        (b"LICENSE", b"x", 0o100644), (b"README.md", b"x", 0o100644),
+                    ]
+                    local, central, offset = bytearray(), bytearray(), 0
+                    for entry_raw, data, mode in entries:
+                        crc = zlib.crc32(data) & 0xFFFFFFFF
+                        local_hdr = struct.pack(
+                            "<IHHHHHIIIHH", 0x04034B50, 20, 0, 0, 0, 0, crc, len(data), len(data),
+                            len(entry_raw), 0,
+                        )
+                        central += struct.pack(
+                            "<IHHHHHHIIIHHHHHII", 0x02014B50, 0x031E, 20, 0, 0, 0, 0, crc,
+                            len(data), len(data), len(entry_raw), 0, 0, 0, 0, mode << 16, offset,
+                        ) + entry_raw
+                        local += local_hdr + entry_raw + data
+                        offset += len(local_hdr) + len(entry_raw) + len(data)
+                    end = struct.pack(
+                        "<IHHHHIIH", 0x06054B50, 0, 0, len(entries), len(entries), len(central), offset, 0,
+                    )
+                    archive_zip.write_bytes(bytes(local + central + end))
+                    with self.assertRaisesRegex(ValueError, "unsafe member name"):
+                        binary_release.verify(
+                            archive=archive_zip, binary="example", triple=WINDOWS, extract_dir=extract,
+                        )
+                    self.assertFalse(extract.exists())
         missing_readme = [exe, docs[0]]
         with self.assertRaisesRegex(ValueError, "expected"):
             binary_release.verify(archive=self.tar(missing_readme), binary="example",

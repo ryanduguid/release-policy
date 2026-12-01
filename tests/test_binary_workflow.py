@@ -52,7 +52,7 @@ LOCKFILE_AUDIT = ROOT / "scripts" / "audit_lockfiles.sh"
 LANES = ROOT / "scripts" / "rustsec_lanes.sh"
 CARGO_AUDIT = "0.22.2"
 INPUTS = ("artifact-stem", "binary", "data-files", "source-directory", "tag-prefix",
-          "required-checks")
+          "required-checks", "dry-run")
 # Every release asset, as publish_binaries.sh uploads it.
 ASSETS = (
     "$zip", "$tar", "$sbom",
@@ -91,9 +91,13 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertEqual(INPUTS, self.mapping_keys(inputs, indent=6))
         self.assertEqual("true", self.mapping_value(
             self.mapping_block(inputs, "required-checks", indent=6), "required", indent=8))
+        dry_run = self.mapping_block(inputs, "dry-run", indent=6)
+        self.assertEqual("false", self.mapping_value(dry_run, "required", indent=8))
+        self.assertEqual("boolean", self.mapping_value(dry_run, "type", indent=8))
+        self.assertEqual("false", self.mapping_value(dry_run, "default", indent=8))
         self.assertEqual({"contents": "read"}, self.permission_map(self.workflow, indent=0))
         jobs = self.mapping_block(self.workflow, "jobs", indent=0)
-        self.assertEqual(("checks", "build", "admit", "publish"), self.mapping_keys(jobs, indent=2))
+        self.assertEqual(("checks", "build", "admit", "publish", "dry-run"), self.mapping_keys(jobs, indent=2))
         for forbidden in ("secrets:", "secrets.", "pull_request_target", "continue-on-error"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, self.workflow)
@@ -105,8 +109,13 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertEqual({"contents": "read"}, self.permission_map(self.job("admit"), indent=4))
         self.assertEqual({"attestations": "write", "contents": "write", "id-token": "write"},
                          self.permission_map(self.job("publish"), indent=4))
+        self.assertEqual({"attestations": "write", "contents": "read", "id-token": "write"},
+                         self.permission_map(self.job("dry-run"), indent=4))
+        self.assertEqual("${{ !inputs.dry-run }}", self.mapping_value(self.job("publish"), "if", indent=4))
+        self.assertEqual("${{ inputs.dry-run }}", self.mapping_value(self.job("dry-run"), "if", indent=4))
         self.assertEqual("checks", self.mapping_value(self.job("build"), "needs", indent=4))
-        for name, needs in (("admit", "[checks, build]"), ("publish", "[checks, build, admit]")):
+        for name, needs in (("admit", "[checks, build]"), ("publish", "[checks, build, admit]"),
+                            ("dry-run", "[checks, build, admit]")):
             with self.subTest(job=name):
                 job = self.job(name)
                 self.assertEqual(needs, job.split("    needs: ", 1)[1].split("\n")[0])
@@ -130,7 +139,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         )
         # The admit and publish jobs loop over the same targets.
         targets = " ".join(binary_release.TARGETS)
-        for name in ("admit", "publish"):
+        for name in ("admit", "publish", "dry-run"):
             with self.subTest(job=name):
                 self.assertEqual(targets, self.mapping_value(
                     self.mapping_block(self.job(name), "env", indent=4), "TARGETS", indent=6))
@@ -189,22 +198,29 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
 
     def test_publisher_runs_no_consumer_code_or_third_party_tool_and_uploads_nothing(self) -> None:
         publish = self.job("publish")
-        for forbidden in (
+        dry_run = self.job("dry-run")
+        shared_forbidden = (
             "cargo ", "rustup", "build_binary.sh", "actions/upload-artifact@",
             "pip install", "unittest discover", "pattern:", "merge-multiple", "./scripts/",
             "gh release upload", "secrets: inherit",
             # The admit job's fetched tools and the policy scripts that run them.
             "anchore/", "syft", "install-action", "cargo-audit", "audit_binaries.sh",
             "admitted_linkage.sh", "llvm-readobj",
-        ):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, publish)
-        self.assertEqual(
-            {"actions/checkout", "actions/setup-python", "actions/download-artifact",
-             "actions/attest"},
-            set(re.findall(r"uses: ([^@\s]+)@", publish)))
-        self.assertIn("group: release-${{ github.repository }}-${{ github.ref }}", publish)
-        self.assertIn("cancel-in-progress: false", publish)
+        )
+        for job_name, body in (("publish", publish), ("dry-run", dry_run)):
+            for forbidden in shared_forbidden:
+                with self.subTest(job=job_name, forbidden=forbidden):
+                    self.assertNotIn(forbidden, body)
+            self.assertEqual(
+                {"actions/checkout", "actions/setup-python", "actions/download-artifact",
+                 "actions/attest"},
+                set(re.findall(r"uses: ([^@\s]+)@", body)))
+            self.assertIn("group: release-${{ github.repository }}-${{ github.ref }}", body)
+            self.assertIn("cancel-in-progress: false", body)
+        for mutation in ("publish_binaries.sh", "gate_no_existing_release", "git ls-remote",
+                         "contents: write"):
+            with self.subTest(mutation=mutation):
+                self.assertNotIn(mutation, dry_run)
 
     def test_admit_job_holds_no_token_and_runs_no_consumer_code(self) -> None:
         admit = self.job("admit")
@@ -222,7 +238,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 self.assertEqual(self.step(self.job("publish"), step), self.step(admit, step))
 
     def test_admit_and_publish_each_admit_the_named_build_artefacts(self) -> None:
-        for job in (self.job("admit"), self.job("publish")):
+        for job in (self.job("admit"), self.job("publish"), self.job("dry-run")):
             receive = self.step(job, "Validate and admit each target's archive")
             self.assertIn("binary_release.py\" receive", receive)
             self.assertIn('--source "$SOURCE_PATH" --root "$GITHUB_WORKSPACE/consumer"', receive)
@@ -410,6 +426,99 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 attest = self.step(publish, f"Attest the {label} binary's SPDX SBOM")
                 self.assertIn(f"-{target}.spdx.json\n", attest)
         self.assertIn('bash "$GITHUB_WORKSPACE/policy/scripts/publish_binaries.sh"', publish)
+        self.assertIn('--source-ref "$SOURCE_REF"', publish)
+        dry_run = self.job("dry-run")
+        self.assert_in_order(
+            dry_run,
+            "Require a release-ready tag, repository and archive contract",
+            "Require the Cargo package, binary and toolchain to match the release",
+            "Build deterministic source archives",
+            "Validate and admit each target's archive",
+            "Download the admit job's archives and SBOMs",
+            "Accept the admit job's SBOMs once its archives match this job's",
+            "Require each binary SBOM to list the package",
+            "Write and verify the exact release asset inventory",
+            "Attest release asset provenance",
+            "Write the provenance bundle as a release asset",
+            "Verify provenance and SBOM attestations before publication",
+            "Report dry-run verification without creating a tag or release",
+        )
+        self.assertIn('--source-ref "$SOURCE_REF"', dry_run)
+        self.assertEqual(1 + len(TARGETS), dry_run.count("sbom-path:"))
+
+    def test_dry_run_gate_rehearses_without_creating_or_requiring_a_tag(self) -> None:
+        bash = shutil.which("bash")
+        if os.name == "nt" or bash is None:
+            self.skipTest("POSIX bash required")
+        dry_run = self.job("dry-run")
+        gate_step = self.step(dry_run, "Require a release-ready tag, repository and archive contract")
+        script = gate_step.split("run: |\n", 1)[1]
+        lines = [line[10:] if line.startswith("          ") else "" for line in script.splitlines()]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            consumer = root / "consumer"
+            consumer.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=consumer, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=consumer, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=consumer, check=True)
+            (consumer / "VERSION").write_text("0.0.4\n", encoding="utf-8")
+            (consumer / "RELEASE_NOTES.md").write_text("# v0.0.4\n\nNotes.\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=consumer, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=consumer, check=True)
+            sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=consumer, text=True).strip()
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            fake_gh = fake_bin / "gh"
+            fake_gh.write_text(
+                f"#!/usr/bin/env bash\n"
+                f"if [[ \"$*\" == *'repos/owner/repo/git/ref/heads/main'* ]]; then echo '{sha}'; exit 0; fi\n"
+                f"echo 'unexpected gh call' >&2; exit 1\n",
+                encoding="utf-8",
+            )
+            fake_gh.chmod(0o755)
+            out_file = root / "github_output.txt"
+            gate_script = root / "gate.sh"
+            gate_script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            env = {
+                **os.environ,
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+                "GITHUB_WORKSPACE": str(root / "ws"),
+                "GITHUB_WORKFLOW_REF": "owner/repo/.github/workflows/release.yml@refs/heads/main",
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_REF_NAME": "main",
+                "GITHUB_SHA": sha,
+                "GITHUB_REPOSITORY": "owner/repo",
+                "GITHUB_OUTPUT": str(out_file),
+                "ARTIFACT_STEM": "example-tool",
+                "SOURCE_DIRECTORY": ".",
+                "TAG_PREFIX": "",
+            }
+            policy_scripts = root / "ws" / "policy" / "scripts"
+            policy_scripts.parent.mkdir(parents=True)
+            shutil.copytree(ROOT / "scripts", policy_scripts)
+            res = subprocess.run([bash, str(gate_script)], cwd=consumer, env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(0, res.returncode, res.stderr)
+            tags = subprocess.check_output(["git", "tag"], cwd=consumer, text=True).strip()
+            self.assertEqual("", tags)
+            outputs = dict(line.split("=", 1) for line in out_file.read_text(encoding="utf-8").splitlines())
+            self.assertEqual("refs/heads/main", outputs["source-ref"])
+            self.assertEqual("0.0.4", outputs["version"])
+            self.assertEqual("example-tool", outputs["stem"])
+            publish_step = self.step(
+                self.job("publish"),
+                "Require a release-ready tag, repository and archive contract",
+            )
+            publish_script = publish_step.split("run: |\n", 1)[1]
+            publish_lines = [
+                line[10:] if line.startswith("          ") else ""
+                for line in publish_script.splitlines()
+            ]
+            publish_gate_script = root / "publish_gate.sh"
+            publish_gate_script.write_text("\n".join(publish_lines) + "\n", encoding="utf-8")
+            fail_res = subprocess.run([bash, str(publish_gate_script)], cwd=consumer,
+                                      env=env, capture_output=True, text=True)
+            self.assertNotEqual(0, fail_res.returncode)
 
     def test_publication_script_uploads_exactly_the_inventory(self) -> None:
         self.assertIn("assets=(\n", self.publisher)

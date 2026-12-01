@@ -271,6 +271,9 @@ pub(super) fn read_zip_members(archive: &Path) -> Result<BTreeMap<String, (Vec<u
     let starts: Vec<u64> = entries.iter().map(|e| u64::from(e.local_off)).collect();
     let mut members = BTreeMap::new();
     for entry in entries {
+        if entry.raw_name.contains(&0) {
+            return Err(format!("unsafe member name {}", py::repr_str(&entry.name)));
+        }
         let mode = (entry.ext_attr >> 16) & 0o177_777;
         let kind = mode & 0o170_000;
         // Of the MS-DOS attributes only read-only, archive and normal are a
