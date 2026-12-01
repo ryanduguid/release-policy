@@ -22,6 +22,7 @@ mod pyunicodedata;
 pub mod release;
 pub mod repin_issue;
 pub mod required_checks;
+pub mod skill_bundle;
 pub mod verify_pypi;
 pub mod verify_skills;
 

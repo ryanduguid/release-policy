@@ -829,6 +829,7 @@ dependencies = [
  "fancy-regex",
  "flate2",
  "jiff",
+ "libc",
  "num-bigint",
  "num-traits",
  "regex",

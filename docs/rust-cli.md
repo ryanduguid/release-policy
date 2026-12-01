@@ -45,6 +45,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/attribution_status.py` | `release-policy attribution-status` |
 | `scripts/binary_release.py` | `release-policy binary-release` |
 | `scripts/build_release_archives.py` | `release-policy build-release-archives` |
+| `scripts/build_skill_bundle.py` | `release-policy build-skill-bundle` |
 | `.github/ci/check_gates.py` | `release-policy check-gates` |
 | `scripts/check_canaries.py` | `release-policy check-canaries` |
 | `scripts/check_egress.py` | `release-policy check-egress` |
@@ -59,6 +60,16 @@ bytes and file formats. Underscored names are accepted as aliases.
 
 For example, the retired `python scripts/python_release.py tag --tag v1.2.3 --tag-prefix v`
 is now `release-policy python-release tag --tag v1.2.3 --tag-prefix v`.
+
+The archive publisher still uses the Python skill bundle builder. The Ubuntu
+and Windows Rust CI jobs compare the binary built by the coverage step with
+the retained Python builder using Python 3.14, the publisher's version. To
+repeat the comparison locally, run
+`python tests/parity/skill_bundle.py scripts/build_skill_bundle.py <release-policy-binary>`.
+The harness compares exit status, stdout, stderr and the whole output tree,
+including bundle bytes, and verifies the documented diagnostic differences.
+For a historical comparison, the original builder is at
+`3e0e13d6aaedba60956c2326085f1a0ce21a4b79`.
 
 `release-policy init` has no script behind it: it writes a consumer's
 release caller ([Quickstart](quickstart.md)). It pins that caller to the
@@ -156,6 +167,14 @@ the exit code is unchanged except where a difference below says otherwise.
   directory. The scripts used their own checkout.
 - `verify-skills` runs the first `python` on `PATH`, where the script ran its
   own interpreter.
+- `build-skill-bundle` reports out-of-range timestamps, non-UTF-8 basenames
+  and duplicate basenames in its own diagnostics. It writes duplicate entries
+  in input order within each basename and warns once per repeated basename,
+  matching Python's default warning behaviour. Custom `PYTHONWARNINGS` filters
+  apply only to the Python builder. The workflows use the default behaviour.
+  UTC conversion follows the Python 3.14 platform limits. Windows Python 3.15
+  also accepts earlier pre-epoch times, which can leave an empty ZIP where the
+  Rust command fails before creating the output.
 - JSON nested deeper than the Rust parser's fixed limit is refused. Python's
   limit depended on the C stack.
 - A JSON `\u` escape for a lone UTF-16 surrogate is refused when read. In a

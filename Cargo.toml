@@ -13,6 +13,7 @@ crc32fast = "1"
 fancy-regex = "0.20.0"
 flate2 = "1"
 jiff = { version = "1.0.0", default-features = false, features = ["std"] }
+libc = "0.2.191"
 num-bigint = "0.5.1"
 num-traits = "0.2.19"
 regex = "1.13.1"
@@ -66,6 +67,10 @@ path = "tests/rust/check_egress.rs"
 [[test]]
 name = "release_archives"
 path = "tests/rust/release_archives.rs"
+
+[[test]]
+name = "skill_bundle"
+path = "tests/rust/skill_bundle.rs"
 
 [[test]]
 name = "check_canaries"

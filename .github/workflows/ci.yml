@@ -472,6 +472,7 @@ jobs:
         shell: bash
     env:
       CARGO_TERM_COLOR: never
+      CARGO_LLVM_COV_TARGET_DIR: target/llvm-cov-target
       # rust-toolchain.toml pins the same release.
       RUST_TOOLCHAIN: "1.99.1"
       # The commit-msg corpus test fails without its file on this leg.
@@ -535,6 +536,20 @@ jobs:
       # 19 October 2026). Raise it with the tests, never lower it to pass.
       - name: Run the CLI tests with line coverage
         run: cargo llvm-cov --locked --lcov --output-path coverage-rust-${{ runner.os }}.lcov --fail-under-lines 92
+
+      - name: Set up the skill bundle Python oracle
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Check skill bundle parity
+        shell: pwsh
+        run: |
+          $binary = Join-Path $env:CARGO_LLVM_COV_TARGET_DIR 'debug/release-policy'
+          if ($env:RUNNER_OS -eq 'Windows') { $binary += '.exe' }
+          # Keep LLVM's profile outside the temporary trees compared by the harness.
+          $env:LLVM_PROFILE_FILE = Join-Path $env:RUNNER_TEMP 'skill-bundle-parity.profraw'
+          python tests/parity/skill_bundle.py scripts/build_skill_bundle.py $binary
 
       - name: Use repository-relative coverage paths
         shell: pwsh

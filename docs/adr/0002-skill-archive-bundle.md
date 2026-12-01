@@ -53,6 +53,6 @@ set no one listed. Per-directory lists behave as before.
   link of their own; a downloader checks the bundle and then extracts it.
 - Uploading a skill to Claude or ChatGPT takes one extra step: extract its ZIP
   from the bundle.
-- The bundle is built by `scripts/build_skill_bundle.py`, which has no
-  `release-policy` command yet; it is ported with the other workflow scripts
-  at the switch-over ([rust-cli.md](../rust-cli.md)).
+- The workflow builds the bundle with `scripts/build_skill_bundle.py`. The
+  equivalent `release-policy build-skill-bundle` command is available for
+  parity checks ahead of the workflow switch-over ([rust-cli.md](../rust-cli.md)).
