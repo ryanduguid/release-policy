@@ -305,6 +305,60 @@ mod tests {
     const DOS_TIME: [u8; 4] = [0, 0, 0x21, 0]; // 1980-01-01 00:00:00
 
     #[test]
+    fn zip64_central_header_can_promote_only_the_offset() {
+        let entry = Entry {
+            name: "a.zip",
+            offset: ZIP64_LIMIT + 1,
+            size: 1,
+            crc: 0,
+        };
+        let mut bytes = Vec::new();
+        entry.write_header(&mut bytes, &DOS_TIME, true).unwrap();
+        assert_eq!(&bytes[20..28], &[1, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(&bytes[30..32], &[12, 0]);
+        assert_eq!(&bytes[42..55], b"\xff\xff\xff\xffa.zip\x01\0\x08\0");
+        assert_eq!(&bytes[55..], &entry.offset.to_le_bytes());
+    }
+
+    #[test]
+    fn header_rejects_a_name_that_cannot_fit_its_length_field() {
+        let name = "a".repeat(usize::from(u16::MAX) + 1);
+        let entry = Entry {
+            name: &name,
+            offset: 0,
+            size: 0,
+            crc: 0,
+        };
+        let mut bytes = Vec::new();
+        let error = entry
+            .write_header(&mut bytes, &DOS_TIME, false)
+            .unwrap_err();
+        assert_eq!(error.to_string(), "ZIP entry name exceeds 65535 bytes");
+        assert!(bytes.is_empty());
+    }
+
+    #[test]
+    fn normalised_native_path_preserves_non_unicode_bytes() {
+        #[cfg(unix)]
+        let name =
+            <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(b"a\xff".to_vec());
+        #[cfg(windows)]
+        let name =
+            <std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(&[97, 0xd800]);
+        let path = PathBuf::from(&name).join("");
+        assert_eq!(normalized_path(path).into_os_string(), name);
+    }
+
+    #[test]
+    fn root_style_paths_sort_with_an_empty_basename() {
+        let paths = [PathBuf::from("a.zip"), PathBuf::from(".")];
+        assert_eq!(
+            sorted_archives(&paths).unwrap(),
+            [("", paths[1].as_path()), ("a.zip", paths[0].as_path())]
+        );
+    }
+
+    #[test]
     fn zip64_local_header_has_room_for_the_compression_margin() {
         // The last size for which CPython leaves the local header at version 20.
         let limit = 2_045_222_520;

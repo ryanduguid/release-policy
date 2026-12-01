@@ -535,7 +535,7 @@ jobs:
       # The floor is the measured line coverage, rounded down (92.15% on
       # 19 October 2026). Raise it with the tests, never lower it to pass.
       - name: Run the CLI tests with line coverage
-        run: cargo llvm-cov --locked --lcov --output-path coverage-rust-${{ runner.os }}.lcov --fail-under-lines 92
+        run: cargo llvm-cov --locked --no-report
 
       - name: Set up the skill bundle Python oracle
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -547,9 +547,12 @@ jobs:
         run: |
           $binary = Join-Path $env:CARGO_LLVM_COV_TARGET_DIR 'debug/release-policy'
           if ($env:RUNNER_OS -eq 'Windows') { $binary += '.exe' }
-          # Keep LLVM's profile outside the temporary trees compared by the harness.
-          $env:LLVM_PROFILE_FILE = Join-Path $env:RUNNER_TEMP 'skill-bundle-parity.profraw'
+          # Keep LLVM profiles outside the temporary trees compared by the harness.
+          $env:LLVM_PROFILE_FILE = Join-Path $env:CARGO_LLVM_COV_TARGET_DIR 'release-policy-skill-bundle-%p-%m.profraw'
           python tests/parity/skill_bundle.py scripts/build_skill_bundle.py $binary
+
+      - name: Write the combined Rust line coverage
+        run: cargo llvm-cov report --lcov --output-path coverage-rust-${{ runner.os }}.lcov --fail-under-lines 92
 
       - name: Use repository-relative coverage paths
         shell: pwsh
