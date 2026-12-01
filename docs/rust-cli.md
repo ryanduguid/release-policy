@@ -42,13 +42,18 @@ bytes and file formats. Underscored names are accepted as aliases.
 | Script | Command |
 | --- | --- |
 | `scripts/attribution_status.py` | `release-policy attribution-status` |
+| `scripts/binary_release.py` | `release-policy binary-release` |
 | `scripts/build_release_archives.py` | `release-policy build-release-archives` |
+| `.github/ci/check_gates.py` | `release-policy check-gates` |
 | `scripts/check_canaries.py` | `release-policy check-canaries` |
 | `scripts/check_egress.py` | `release-policy check-egress` |
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
 | `scripts/pin_families.py` | `release-policy pin-families` |
 | `scripts/python_release.py` | `release-policy python-release` |
+| `scripts/repin_issue.py` | `release-policy repin-issue` |
 | `scripts/required_checks.py` | `release-policy required-checks` |
+| `scripts/verify_pypi.py` | `release-policy verify-pypi` |
+| `.githooks/commit-msg` (its Python check) | `release-policy commit-msg` |
 | `scripts/verify_skills.py` | `release-policy verify-skills` |
 
 For example, `python scripts/python_release.py tag --tag v1.2.3 --tag-prefix v`
@@ -61,24 +66,82 @@ release, move both, with the goldens in `tests/data/init`, in one pull request;
 `tests/test_init_goldens.py` checks that the pin is the commit of the tag it
 names and that the release's workflows accept each golden's inputs.
 
-`scripts/repin_issue.py` has no command yet. Only the `Attribution repin`
-workflow runs it, and like the release workflows it calls the scripts until
-the switch-over; port it then. The same holds for `scripts/binary_release.py`,
-which `release-binary.yml` and `scripts/build_binary.sh` run, and for
-`scripts/build_skill_bundle.py`, which `publish-archives.yml` runs.
-`scripts/verify_pypi.py` has no command either: a consumer's PyPI read-back
-job runs it from the policy checkout, and it hands signature verification to
-the Python `pypi-attestations` package.
+`release-policy commit-msg <message file>` is the commit-msg hook's check. It
+reads the author and committer identities from `AUTHOR_IDENT` and
+`COMMITTER_IDENT` and the comment settings from `COMMENT_STRING` and
+`COMMENT_CHAR`, as the Python check did, and writes the same report and exit
+code. `scripts/commit-msg` is the hook that sets them and runs it; it
+replaces `.githooks/commit-msg` once a release has the command.
+`tests/rust/data/commit_msg_goldens.json` holds the Python check's answers
+(`tests/parity/commit_msg_goldens.py` records them), and
+`tests/test_commit_msg_parity.sh` runs both hooks on every hook test case and
+fails on any difference in exit code or standard error. A generated corpus of
+7,630 credits and look-alikes is compared in one process: CI records the
+Python check's answers with `commit_msg_goldens.py --corpus` and the corpus
+test in `tests/rust/commit_msg.rs` compares the Rust check with each. The
+corpus spells a refused and an accepted line for every alternative of the
+check's vendor, domain, credit verb, session key, AI name and blocked email
+tables, read from the Python check itself, and for the prose grammar's
+relation and descriptor words, and fails when a line is answered against its
+label. CI also re-records the goldens and regenerates
+`src/pyunicodedata.rs` (`tests/parity/pyunicodedata_tables.py`) with CPython
+3.15 and fails if either differs from the committed file.
 
-The PR-review scripts (`scripts/pr_review*.py`) stay in Python: they drive the
-PR-Agent engine in-process and share its virtual environment.
-`.github/ci/check_gates.py` stays Python because consumers copy it byte for
-byte. Each consumer's gate tests pin its digest (SHA-256 after CRLF to LF), so
-change it here first and copy it unchanged. The shell scripts stay shell.
+`scripts/build_skill_bundle.py`, which `publish-archives.yml` runs, has no Rust
+command yet. `release-policy verify-pypi` verifies the PyPI JSON and Integrity
+API responses in Rust and hands signature verification to the Python
+`pypi-attestations` package.
+
+The PR-review scripts (`scripts/pr_review*.py`) keep the PR-Agent engine
+adapter and virtual environment in Python; see [PORTING.md](../PORTING.md) for
+the Wave 2 portability notes. The shell scripts stay shell.
+
+## The gate check
+
+`release-policy check-gates` is `.github/ci/check_gates.py`, which consumers
+copied byte for byte into their own `.github/ci/`. It takes the script's
+arguments and environment (`WORKFLOW GATE [--exempt JOB ...] [--no-results]`,
+`RESULTS` set to `toJSON(needs)`, `GITHUB_EVENT_NAME`) and prints the same
+lines with the same exit codes: 0 when the gate holds, 1 with one line on
+standard error for every failure, including a missing file, unreadable
+`RESULTS`, an unknown gate or a missing merge parent. The arguments a consumer
+passes are its only per-repository settings, so the command reads no
+configuration file.
+
+Until a consumer switches, the script here stays canonical: each consumer's
+gate tests pin its digest (SHA-256 after CRLF to LF), so change it here first
+and copy it unchanged. `tests/rust/data/check_gates.json` holds the consumers'
+gate test cases as data; `tests/rust/check_gates.rs` holds the binary to them
+and `tests/parity/check_gates.py` holds the script to the same answers and
+runs both on every command-line case.
+
+A consumer calls a released binary with no build step. Pin the release and the
+SHA-256 of its `x86_64-unknown-linux-musl` archive from that release's
+`SHA256SUMS`, then run the binary where the gate job ran the script:
+
+```yaml
+      - name: Check the gate
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          POLICY_VERSION: <the release, without its v>
+          POLICY_SHA256: <the archive's line in SHA256SUMS>
+        run: |
+          set -euo pipefail
+          archive="release-policy-${POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' --proto-redir '=https' -sSLO \
+            "https://github.com/ryanduguid/release-policy/releases/download/v${POLICY_VERSION}/${archive}"
+          echo "${POLICY_SHA256}  ${archive}" | sha256sum --check
+          tar -xzf "$archive" release-policy
+          ./release-policy check-gates .github/workflows/ci.yml ci-gates --exempt codecov
+```
+
+The archive holds the binary at its top level beside the licence documents.
+Consumers switch after a release carries the command.
 
 ## Differences from the scripts
 
-These are the only known behaviour differences. Each keeps the exit code.
+These are the only known behaviour differences. None makes a failing run pass;
+the exit code is unchanged except where a difference below says otherwise.
 
 - Usage errors and `--help` text come from clap, not argparse; usage errors
   still exit 2. Abbreviated long options, such as `--ver` for `--version`, are
@@ -88,13 +151,25 @@ These are the only known behaviour differences. Each keeps the exit code.
   exit code. Where the script raised `ValueError` or `FileExistsError` the
   message text is the same.
 - `check-canaries` reads `canaries.json` in the working directory by default,
-  and `pin-families` reads the Git repository in the working directory. The
-  scripts used their own checkout.
+  and `pin-families` and `repin-issue` read the Git repository in the working
+  directory. The scripts used their own checkout.
 - `verify-skills` runs the first `python` on `PATH`, where the script ran its
   own interpreter.
 - JSON nested deeper than the Rust parser's fixed limit is refused. Python's
   limit depended on the C stack.
-- A JSON `\u` escape for a lone UTF-16 surrogate is refused when read.
+- A JSON `\u` escape for a lone UTF-16 surrogate is refused when read. In a
+  double-quoted job name `check-gates` reads it as an unknown name, which can
+  only make the check stricter.
+- `check-gates` words a failed Git call as Python 3.14 did, quotes and all, and
+  takes `--help` as an argument, as the script did. A leading `--` is also an
+  argument, as in the script, so `check-gates -- WORKFLOW GATE` exits 1 with the
+  script's usage error.
+- `check-gates` exits 1 with `release-policy: RESULTS is not valid Unicode` when
+  `RESULTS` holds bytes that are not UTF-8 (Linux). The script kept such bytes
+  as lone surrogates and read the keys; the binary refuses them.
+  `toJSON(needs)` never produces such bytes. A command-line argument that is
+  not valid UTF-8 exits 2 with clap's usage text, where the script accepted it:
+  stricter, and still non-zero.
 - A TOML integer outside the 64-bit range or a float that overflows to
   infinity makes `pyproject.toml` invalid; `tomllib` accepted both.
 - A pattern passed to the library's `egress::scan_text` in place of the

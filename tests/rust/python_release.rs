@@ -260,6 +260,7 @@ fn rejects_unsafe_component_paths_and_tag_forms() {
         "Git index",
     );
     refused(parse_index_entries(true, b"malformed\0"), "malformed");
+    refused(parse_index_entries(true, b"\xff\tpath\0"), "utf-8");
     for prefix in ["Example", "example--tool", "example/tool"] {
         assert!(validate_tag_prefix(prefix).is_err(), "{prefix}");
     }

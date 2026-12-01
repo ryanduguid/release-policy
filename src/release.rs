@@ -205,8 +205,7 @@ pub fn tracked_version_file(root: &Path, supplied: &str) -> Result<PathBuf> {
     {
         return Err(format!("version-file must be tracked by Git: {supplied}"));
     }
-    if resolved
-        .metadata()
+    if fault_point("release::version_file_size", resolved.metadata())
         .map_err(|e| io_error(e, &resolved))?
         .len()
         > MAX_METADATA
@@ -636,8 +635,7 @@ pub fn write_candidate_inventory(
             name: name.clone(),
             media_type: (*media_type).into(),
             sha256: sha256(&read_bytes(&path)?),
-            size: path
-                .metadata()
+            size: fault_point("release::asset_size", path.metadata())
                 .map_err(|e| io_error(e, &path))?
                 .len()
                 .into(),
@@ -844,4 +842,57 @@ pub fn verify_candidate_inventory(
         return Err("candidate checksum inventory or digest mismatch".into());
     }
     Ok(inventory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tracked_version_file_whose_size_cannot_be_read_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("VERSION"), "1.2.3\n").unwrap();
+        for args in [&["init", "-q"][..], &["add", "VERSION"]] {
+            checked(root, "git", args).unwrap();
+        }
+        assert!(tracked_version_file(root, "VERSION").is_ok());
+        let read = with_fault("release::version_file_size", || {
+            tracked_version_file(root, "VERSION")
+        });
+        assert!(
+            read.unwrap_err()
+                .contains("injected fault at release::version_file_size")
+        );
+    }
+
+    #[test]
+    fn an_asset_whose_size_cannot_be_read_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "demo_pkg-1.2.3-py3-none-any.whl",
+            "demo_pkg-1.2.3.tar.gz",
+            "demo_pkg-1.2.3.spdx.json",
+        ] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        let ctx = CandidateContext {
+            stem: "demo_pkg".into(),
+            version: "1.2.3".into(),
+            tag: "v1.2.3".into(),
+            repository: "ryanduguid/demo-package".into(),
+            commit: "1".repeat(40),
+            policy_sha: "2".repeat(40),
+            run_id: BigInt::from(12345),
+            run_attempt: BigInt::from(2),
+        };
+        let written = with_fault("release::asset_size", || {
+            write_candidate_inventory(dir.path(), &ctx)
+        });
+        assert!(
+            written
+                .unwrap_err()
+                .contains("injected fault at release::asset_size")
+        );
+    }
 }

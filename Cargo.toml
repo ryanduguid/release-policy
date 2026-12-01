@@ -1,6 +1,6 @@
 [package]
 name = "release-policy"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -9,18 +9,21 @@ license = "Apache-2.0"
 
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
+crc32fast = "1"
 fancy-regex = "0.20.0"
+flate2 = "1"
 jiff = { version = "1.0.0", default-features = false, features = ["std"] }
 num-bigint = "0.5.1"
 num-traits = "0.2.19"
 regex = "1.13.1"
-ruff_python_parser = "0.0.22"
-ruff_text_size = "0.0.22"
-ruff_python_ast = "0.0.22"
+ruff_python_parser = "0.0.23"
+ruff_text_size = "0.0.23"
+ruff_python_ast = "0.0.23"
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 sha2 = "0.11.1"
 tempfile = "3.27.0"
 toml = "1"
+ureq = "3"
 
 # init compares file IDs, which std exposes on Windows only unstably.
 [target.'cfg(windows)'.dependencies]
@@ -95,6 +98,41 @@ path = "tests/rust/verify_skills.rs"
 [[test]]
 name = "init"
 path = "tests/rust/init.rs"
+
+[[test]]
+name = "repin_issue"
+path = "tests/rust/repin_issue.rs"
+
+[[test]]
+name = "binary_release"
+path = "tests/rust/binary_release.rs"
+
+[[test]]
+name = "archive_corpus"
+path = "tests/rust/archive_corpus.rs"
+
+[[test]]
+name = "verify_pypi"
+path = "tests/rust/verify_pypi.rs"
+
+[[test]]
+name = "check_gates"
+path = "tests/rust/check_gates.rs"
+
+[[test]]
+name = "commit_msg"
+path = "tests/rust/commit_msg.rs"
+
+# Unoptimised, these take about 7 seconds to compile commit-msg's Unicode
+# patterns on each run, and the hook parity run starts the debug binary 100 times.
+[profile.dev.package.regex-syntax]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.fancy-regex]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

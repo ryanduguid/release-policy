@@ -4,8 +4,11 @@
 //! Release policy contracts, ported from the pinned Python tooling.
 pub mod archives;
 pub mod attribution;
+pub mod binary_release;
 pub mod check_canaries;
+pub mod check_gates;
 pub mod check_reviews;
+pub mod commit_msg;
 pub mod common;
 pub mod egress;
 pub mod fuzz;
@@ -15,8 +18,11 @@ pub mod pin_families;
 pub mod py;
 pub mod pyjson;
 mod pyunicode;
+mod pyunicodedata;
 pub mod release;
+pub mod repin_issue;
 pub mod required_checks;
+pub mod verify_pypi;
 pub mod verify_skills;
 
 pub type Result<T> = std::result::Result<T, String>;

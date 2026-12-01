@@ -69,6 +69,32 @@ pub fn io_error(error: std::io::Error, path: &Path) -> String {
     py::oserror_str(&error, &path.to_string_lossy(), py::OsStyle::Errno)
 }
 
+/// `result`, unless a unit test armed `site` with [`with_fault`]; then an
+/// injected error. It reaches I/O failures only a race or a full disk causes.
+/// Outside `cfg(test)` builds it returns `result` unchanged.
+pub(crate) fn fault_point<T>(site: &str, result: std::io::Result<T>) -> std::io::Result<T> {
+    #[cfg(test)]
+    if FAULT.with(|armed| armed.get() == Some(site)) {
+        return Err(std::io::Error::other(format!("injected fault at {site}")));
+    }
+    let _ = site;
+    result
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAULT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `body` with the [`fault_point`] named `site` failing on this thread.
+#[cfg(test)]
+pub(crate) fn with_fault<R>(site: &'static str, body: impl FnOnce() -> R) -> R {
+    FAULT.with(|armed| armed.set(Some(site)));
+    let result = body();
+    FAULT.with(|armed| armed.set(None));
+    result
+}
+
 pub fn read_bytes(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).map_err(|e| io_error(e, path))
 }
@@ -413,6 +439,44 @@ pub fn dumps(
     render(value, 0, pretty, sorted, ascii, compact)
 }
 
+fn drain<R: std::io::Read + Send + 'static>(mut pipe: R) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = pipe.read_to_end(&mut buf);
+        let _ = sender.send(buf);
+    });
+    receiver
+}
+
+/// Wait at most `timeout` for a child spawned with piped stdout and stderr and
+/// return its status and both streams; on expiry kill it and return `expired`.
+/// A descendant that keeps a stream open past the deadline also expires it.
+pub fn output_within(
+    mut child: std::process::Child,
+    timeout: std::time::Duration,
+    expired: String,
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
+    let out = drain(child.stdout.take().expect("piped stdout"));
+    let err = drain(child.stderr.take().expect("piped stderr"));
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(expired);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    let left = || deadline.saturating_duration_since(std::time::Instant::now());
+    let out = out.recv_timeout(left()).map_err(|_| expired.clone())?;
+    let err = err.recv_timeout(left()).map_err(|_| expired)?;
+    Ok((status, out, err))
+}
+
 pub fn read_utf8(path: &Path, label: &str) -> Result<String> {
     let raw = read_bytes(path)?;
     if raw.starts_with(b"\xef\xbb\xbf") {
@@ -425,6 +489,54 @@ pub fn read_utf8(path: &Path, label: &str) -> Result<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    fn piped(program: &str, args: &[&str]) -> std::process::Child {
+        Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn output_within_returns_both_streams_and_kills_a_child_past_its_deadline() {
+        let (status, out, err) = output_within(
+            piped("git", &["--version"]),
+            Duration::from_secs(60),
+            "late".into(),
+        )
+        .unwrap();
+        assert!(status.success());
+        assert!(out.starts_with(b"git version "));
+        assert!(err.is_empty());
+        let started = std::time::Instant::now();
+        let error = output_within(
+            piped("git", &["hash-object", "--stdin"]),
+            Duration::from_millis(100),
+            "git outlived its deadline".into(),
+        )
+        .unwrap_err();
+        assert_eq!(error, "git outlived its deadline");
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_within_expires_when_a_descendant_holds_a_stream_open() {
+        let started = std::time::Instant::now();
+        let error = output_within(
+            piped("sh", &["-c", "sleep 5 &"]),
+            Duration::from_millis(500),
+            "late".into(),
+        )
+        .unwrap_err();
+        assert_eq!(error, "late");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
 
     #[test]
     fn windows_errors_read_as_the_c_runtime_reported_them() {
@@ -436,6 +548,7 @@ mod tests {
             ),
             (4, "OSError", "[Errno 24] Too many open files"),
             (10, "OSError", "[Errno 7] Arg list too long"),
+            (11, "OSError", "[Errno 8] Exec format error"),
             (17, "OSError", "[Errno 18] Improper link"),
             (80, "FileExistsError", "[Errno 17] File exists"),
             (

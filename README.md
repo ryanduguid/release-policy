@@ -20,7 +20,7 @@ release-policy is a set of reusable GitHub Actions workflows for repository main
 A consumer calls one with `uses:`, pinned to a full commit SHA of this repository. Before adopting, check 3 limits:
 
 - **PyPI:** PyPI cannot name a reusable workflow as a Trusted Publisher ([pypi/warehouse#11096](https://github.com/pypi/warehouse/issues/11096)), so the [publish step](docs/pypi-publishing.md) runs in the consumer, not here.
-- **Targets:** `release-binary.yml` builds Linux (static musl), macOS and Windows, each for x86_64 and arm64 only; no other operating system or architecture is built, and a release needs all 6 to build and pass their tests. v0.5.0, which `init` pins, includes all 6 targets (v0.4.0 predates macOS x86_64 and Windows arm64, building 4). [Alternatives](#alternatives) says when another tool fits better.
+- **Targets:** `release-binary.yml` builds Linux (static musl), macOS and Windows, each for x86_64 and arm64 only; no other operating system or architecture is built, and a release needs all 6 to build and pass their tests. v0.6.0, which `init` pins, includes all 6 targets (v0.4.0 predates macOS x86_64 and Windows arm64, building 4). [Alternatives](#alternatives) says when another tool fits better.
 - **SLSA:** The release workflows are designed to support SLSA Build Level 3, but no audit has shown that a release reaches it. [SLSA Build Level](docs/guarantees-and-evidence.md#slsa-build-level) says what is unverified and why verification needs `--signer-workflow`.
 
 | Workflow | Use it to | Guide |
@@ -58,12 +58,17 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
-[`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)
+[`v0.6.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.6.0)
 is the latest release: the `release-policy` executable for Linux, macOS and
 Windows, each for x86_64 and arm64, with SBOMs, provenance attestations and
 `SHA256SUMS`, built and published by this repository's own `release-binary.yml`.
-The workflows still run the Python scripts, not that executable. It is the first
-release with the `init` command, the installers and the secrets scan action.
+The workflows still run the Python scripts, not that executable. It adds the
+`repin-issue`, `binary-release` and `verify-pypi` subcommands and is the first
+release under Apache-2.0.
+
+[`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)
+was the first release with the `init` command, the installers and the secrets
+scan action.
 
 [`v0.4.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.4.0)
 built 4 targets, without Intel macOS and Windows arm64, and was the first

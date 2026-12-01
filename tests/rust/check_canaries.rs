@@ -1167,6 +1167,26 @@ fn drafts_and_sibling_namespaces_do_not_overtake_the_record() {
 }
 
 #[test]
+fn an_older_release_listed_after_the_record_does_not_overtake_it() {
+    let releases = json!([
+        release("v1.2.3", "2026-08-27T00:05:00Z", false),
+        release("v1.2.2", "2026-08-01T00:00:00Z", false),
+    ]);
+    let spec = Expired {
+        releases: Some(Ok(releases)),
+        ..Expired::default()
+    };
+    let result = audit_with(
+        &python(),
+        expired(spec),
+        &pin("python"),
+        accept(),
+        after_expiry(),
+    );
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+}
+
+#[test]
 fn release_listing_failures_fail_closed() {
     let full_page = Value::Array(
         (0..100)
@@ -2246,6 +2266,31 @@ fn gh_cli_reads_json_and_reports_raw_read_failures() {
             status: None
         })
     );
+}
+
+#[test]
+fn gh_output_that_is_not_utf8_escapes_as_a_decode_error() {
+    let rules = json!([{"args": ["api", "--include", "repos/x"], "stdout_bytes": [255],
+                        "stderr": "", "code": 0}]);
+    match with_gh(rules, || cc::GhCli::json("repos/x")) {
+        Err(LiveError::Unexpected(message)) => {
+            assert!(message.starts_with("UnicodeDecodeError: "), "{message}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn attestation_output_that_is_not_json_escapes_the_verifier() {
+    let mut rules = verifier_rules(None, HEAD, None, ASSET);
+    rules[3]["stdout"] = json!("not json");
+    match verify(rules) {
+        Err(Failure::Unexpected(message)) => assert!(
+            message.starts_with("json.decoder.JSONDecodeError: "),
+            "{message}"
+        ),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

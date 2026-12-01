@@ -362,9 +362,10 @@ fn compile_patterns<'a>(
                 .replace(r"\w", &py::class_body(crate::pyunicode::WORD))
         );
         let regex = if scan {
-            regex::Regex::new(&pattern)
-                .map(Pattern::Scan)
-                .map_err(|e| e.to_string())
+            // Only the built-in SCAN_PATTERNS are compiled this way.
+            Ok(Pattern::Scan(
+                regex::Regex::new(&pattern).expect("the built-in scan patterns compile"),
+            ))
         } else {
             Regex::new(&pattern)
                 .map(Pattern::Custom)

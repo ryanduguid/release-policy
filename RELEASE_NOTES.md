@@ -1,5 +1,21 @@
 # Unreleased
 
+- `release-policy commit-msg` checks a commit message and the commit's identities for AI authorship credit, with the same rules, report and exit code as the Python check in `.githooks/commit-msg`. `scripts/commit-msg` is a hook that runs it and needs no Python.
+
+# v0.6.0
+
+Released 30 November 2026.
+
+Changes a caller must act on when it moves its pin:
+
+- `pr-review.yml` reviews with Claude through Anthropic's API. Its optional secret `OPENROUTER_API_KEY` is now `ANTHROPIC_API_KEY`: a caller that passes the old name must rename it. The review job is now named 'Claude Opus and Sonnet review', so a `required-checks` selector or branch protection rule naming the old job must change too. (#320)
+- `release-binary.yml` also refuses an admitted executable that contains an unsound or yanked crate, as well as a vulnerable one. (#314)
+- `virustotal-release.yml` scans assets up to 650 MB through VirusTotal's large-file upload, instead of refusing any over 32 MB, and refuses a private repository, which VirusTotal does not accept. (#324, #326)
+
+Other changes:
+
+- `release-policy` gains the native subcommands `repin-issue`, `binary-release` and `verify-pypi`, with the same flags, exit codes and output as `scripts/repin_issue.py`, `scripts/binary_release.py` and `scripts/verify_pypi.py`. The reusable workflows still call the scripts. (#334)
+- The `release-policy` executables are built with symbols stripped, and `release-binary.yml` warns when a consumer's `[profile.release]` does not strip them. (#328)
 - Relicensed Ryan Duguid's original work under Apache-2.0. Earlier releases keep their original terms.
 - The `subcontractor-accounting-v1` skill-pack verifier (`verify_skills.py` and `release-policy verify-skills`) accepts the native crate `tools/accounting-skills` as the validation program once `scripts/validate_validation.py` is gone, and runs `cargo run --locked --bin accounting-skills -- validate-validation` from it. A consumer that keeps the script runs it as before; one with neither still fails.
 
