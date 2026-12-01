@@ -2416,6 +2416,12 @@ fn hold_unreadable(path: &Path) -> Option<Vec<File>> {
     }
 }
 
+/// What opening a directory as a file reports.
+#[cfg(unix)]
+const NOT_A_FILE: &str = "Is a directory (os error 21)";
+#[cfg(windows)]
+const NOT_A_FILE: &str = "Access is denied. (os error 5)";
+
 #[test]
 fn verify_reports_archives_and_extract_dirs_it_cannot_use() {
     let tmp = tempdir();
@@ -2426,7 +2432,8 @@ fn verify_reports_archives_and_extract_dirs_it_cannot_use() {
     let dir = root.join("dir");
     std::fs::create_dir(&dir).unwrap();
     for triple in [LINUX, WIN] {
-        assert!(verify(&dir.join(".."), "app", triple, None, "").is_err());
+        let error = verify(&dir.join(".."), "app", triple, None, "").unwrap_err();
+        assert_eq!(error, NOT_A_FILE, "{triple}");
     }
 
     let tgz = root.join("ok.tar.gz");
@@ -2448,7 +2455,11 @@ fn verify_reports_archives_and_extract_dirs_it_cannot_use() {
     assert!(error.contains("blocker"), "{error}");
     // `new/..` is the existing root, so creating it fails once `new` exists.
     let up = root.join("new").join("..");
-    assert!(verify(&tgz, "app", LINUX, Some(&up), "").is_err());
+    let error = verify(&tgz, "app", LINUX, Some(&up), "").unwrap_err();
+    #[cfg(unix)]
+    assert_eq!(error, format!("[Errno 17] File exists: '{}'", up.display()));
+    #[cfg(windows)]
+    assert!(error.starts_with("[WinError 183] "), "{error}");
 
     if let Some(_hold) = hold_unreadable(&tgz) {
         for triple in [LINUX, WIN] {

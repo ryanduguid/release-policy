@@ -1021,12 +1021,10 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
             &[("PATH", empty_bin.to_str().unwrap())],
         );
         assert_eq!(out_missing.code, 1);
-        assert!(
-            out_missing
-                .stderr
-                .contains("pypi-attestations could not be run: "),
-            "stderr: {}",
-            out_missing.stderr
+        assert_eq!(
+            out_missing.stderr,
+            "verify_pypi: pypi-attestations could not be run: No such file or directory (os error 2)
+"
         );
     }
 

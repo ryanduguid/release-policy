@@ -614,9 +614,15 @@ fn git_and_gh_that_cannot_start_are_os_errors() {
     let git = release_policy::repin_issue::system_git(dir.path())(&["status"]).unwrap_err();
     let gh = system_gh(&["api", "user"], None).unwrap_err();
     // Windows reports a program it cannot find without an OS error code.
-    assert!(
-        git.ends_with(": 'git'") || git == "program not found",
-        "{git}"
-    );
-    assert!(gh.ends_with(": 'gh'") || gh == "program not found", "{gh}");
+    if cfg!(windows) {
+        assert_eq!([git, gh], ["program not found"; 2]);
+    } else {
+        assert_eq!(
+            [git, gh],
+            [
+                "[Errno 2] No such file or directory: 'git'",
+                "[Errno 2] No such file or directory: 'gh'"
+            ]
+        );
+    }
 }
