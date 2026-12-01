@@ -3,12 +3,33 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "release-python.yml"
+
+
+def step_run_script(job: str, step_name: str) -> str:
+    pattern = (
+        rf"(?ms)^      - name: {re.escape(step_name)}\n"
+        rf".*?^        run: \|\n(.*?)(?=\n      - name: |\n  [a-zA-Z0-9_-]+:\n|\Z)"
+    )
+    match = re.search(pattern, job)
+    if match is None:
+        raise AssertionError(f"step {step_name!r} run block is missing")
+    return textwrap.dedent(match.group(1)) + "\n"
 
 
 def job_block(workflow: str, name: str) -> str:
@@ -44,10 +65,31 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             self.assertIn(name, upload)
         self.assertIn("id: dist", upload)
         for output in ("dist-id", "dist-digest", "policy-sha"):
-            self.assertIn(f"value: ${{{{ jobs.build.outputs.{output} }}}}", self.workflow)
+            self.assertIn(f"value: ${{{{ jobs.candidate.outputs.{output} }}}}", self.workflow)
         guide = (ROOT / "docs/pypi-publishing.md").read_text(encoding="utf-8")
         self.assertIn("artifact-ids: ${{ needs.release.outputs.dist-id }}", guide)
-        self.assertIn("python policy/scripts/python_release.py verify-candidate", guide)
+        self.assertIn("release_policy_bin", guide)
+        self.assertIn("python-release verify-candidate", guide)
+        self.assertNotIn("python_release.py", guide)
+        self.assertNotIn("python_release.py", self.workflow)
+        build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
+        publish = job_block(self.workflow, "publish")
+        self.assertEqual(build.count("unset RELEASE_POLICY_BIN"), 2)
+        self.assertNotIn("create-candidate", build)
+        self.assertNotIn("verify-candidate", build)
+        self.assertNotIn("anchore/sbom-action", build)
+        self.assertIn("python-release create-candidate", candidate)
+        self.assertIn("python-release verify-candidate", candidate)
+        self.assertEqual(candidate.count("unset RELEASE_POLICY_BIN"), 3)
+        candidate_step = candidate.split(
+            "- name: Write and verify the exact candidate inventory",
+            1,
+        )[1].split("\n      - name:", 1)[0]
+        self.assertIn("unset RELEASE_POLICY_BIN", candidate_step)
+        self.assertIn("python-release verify-candidate", publish)
+        self.assertNotIn("actions/setup-python", candidate)
+        self.assertNotIn("actions/setup-python", publish)
         self.assertIn("gh attestation verify", guide)
         pypi_permissions = guide.split("\n      pypi:", 1)[1].split("        steps:", 1)[0]
         self.assertIn("attestations: read", pypi_permissions)
@@ -86,6 +128,7 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
     def test_component_inputs_are_validated_before_package_local_use(self) -> None:
         test = job_block(self.workflow, "test")
         build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
         publish = job_block(self.workflow, "publish")
 
         for job in (test, build, publish):
@@ -98,6 +141,14 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             )
             self.assertIn('TAG_PREFIX: ${{ inputs.tag-prefix }}', job)
             self.assertIn('$GITHUB_WORKSPACE/policy/scripts/gates.sh', job)
+
+        self.assertLess(
+            candidate.index("Validate the component release inputs"),
+            candidate.index("steps.inputs.outputs.source-directory"),
+        )
+        self.assertIn('SOURCE_DIRECTORY: ${{ inputs.source-directory }}', candidate)
+        self.assertIn('TAG_PREFIX: ${{ inputs.tag-prefix }}', candidate)
+        self.assertIn('$GITHUB_WORKSPACE/policy/scripts/gates.sh', candidate)
 
         self.assertIn(
             "working-directory: ${{ steps.inputs.outputs.source-path }}",
@@ -112,21 +163,35 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
 
     def test_namespaced_full_tag_never_becomes_a_candidate_filesystem_name(self) -> None:
         build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
         publish = job_block(self.workflow, "publish")
 
         self.assertIn(
-            "name: python-${{ steps.release.outputs.artifact-tag }}-",
+            "name: raw-python-${{ steps.release.outputs.artifact-tag }}-",
+            build,
+        )
+        self.assertNotIn(
+            "name: raw-python-${{ steps.release.outputs.tag }}-",
             build,
         )
         self.assertIn(
-            "CANDIDATE_NAME: python-${{ needs.build.outputs.artifact-tag }}-",
+            "name: python-${{ steps.release.outputs.artifact-tag }}-",
+            candidate,
+        )
+        self.assertIn(
+            "RAW_NAME: raw-python-${{ steps.release.outputs.artifact-tag }}-",
+            candidate,
+        )
+        self.assertIn(
+            "CANDIDATE_NAME: python-${{ needs.candidate.outputs.artifact-tag }}-",
             publish,
         )
         self.assertNotIn(
             "name: python-${{ steps.release.outputs.tag }}-",
-            build,
+            candidate,
         )
-        self.assertIn('--tag "${{ steps.release.outputs.tag }}"', build)
+        self.assertIn("TAG: ${{ steps.release.outputs.tag }}", candidate)
+        self.assertIn('--tag "$TAG"', candidate)
         self.assertIn('--source-ref "refs/tags/$tag"', publish)
         self.assertIn("SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}", publish)
         self.assertIn('$source_path/RELEASE_NOTES.md', self.publication_script)
@@ -134,6 +199,7 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
     def test_build_is_read_only_and_publish_is_the_only_authorised_job(self) -> None:
         test = job_block(self.workflow, "test")
         build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
         publish = job_block(self.workflow, "publish")
 
         self.assertIn("permissions:\n      contents: read", test)
@@ -154,7 +220,23 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         )
         self.assertNotIn("pytest", build)
 
-        self.assertIn("needs: build", publish)
+        self.assertIn("needs: build", candidate)
+        self.assertIn("actions: read", candidate)
+        self.assertIn("contents: read", candidate)
+        for forbidden in (
+            "contents: write",
+            "attestations: write",
+            "id-token: write",
+            "uv run",
+            "uv sync",
+            "python -m build",
+            "pytest",
+            "astral-sh/setup-uv",
+            "actions/setup-python",
+        ):
+            self.assertNotIn(forbidden, candidate)
+
+        self.assertIn("needs: candidate", publish)
         for required in (
             "actions: read",
             "attestations: write",
@@ -180,6 +262,7 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         checks = job_block(self.workflow, "checks")
         test = job_block(self.workflow, "test")
         build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
         publish = job_block(self.workflow, "publish")
 
         self.assertRegex(
@@ -203,13 +286,13 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         head_check = 'gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
         self.assertIn(head_check, checks)
         self.assertLess(checks.index(head_check), checks.index("required_checks.py"))
-        for job in (test, build, publish):
+        for job in (test, build, candidate, publish):
             self.assertNotIn("gate_main_matches", job)
 
         self.assertIn("needs: checks", test)
         self.assertNotIn("actions: read", test)
         self.assertNotIn("actions: read", build)
-        for job in (test, build, publish):
+        for job in (test, build, candidate, publish):
             self.assertNotIn("required_checks.py", job)
 
     def test_release_dependencies_never_restore_shared_caches(self) -> None:
@@ -218,34 +301,267 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
 
     def test_candidate_is_bound_by_immutable_artifact_id_digest_run_and_source(self) -> None:
         build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
         publish = job_block(self.workflow, "publish")
 
-        self.assertIn("id: candidate", build)
-        self.assertIn("artifact-id", build)
-        self.assertIn("artifact-digest", build)
+        self.assertIn("id: raw", build)
+        self.assertIn("raw-digest: ${{ steps.raw.outputs.artifact-digest }}", build)
+        self.assertIn("raw-id: ${{ steps.raw.outputs.artifact-id }}", build)
         self.assertIn("overwrite: false", build)
-        self.assertIn("release-manifest.json", build)
-        self.assertIn("SHA256SUMS", build)
+
+        self.assertIn("repos/$GITHUB_REPOSITORY/actions/artifacts/$RAW_ID", candidate)
+        self.assertIn("artifact-ids: ${{ needs.build.outputs.raw-id }}", candidate)
+        self.assertIn("path: raw", candidate)
+        self.assertIn("skip-decompress: true", candidate)
+        self.assertIn("id: candidate", candidate)
+        self.assertIn("artifact-id", candidate)
+        self.assertIn("artifact-digest", candidate)
+        self.assertIn("overwrite: false", candidate)
+        self.assertIn("release-manifest.json", candidate)
+        self.assertIn("SHA256SUMS", candidate)
 
         self.assertIn("repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ID", publish)
         self.assertIn(".workflow_run.id == $run_id", publish)
         self.assertIn(".workflow_run.head_sha == $source_sha", publish)
         self.assertIn(".digest == $digest", publish)
-        self.assertIn("artifact-ids: ${{ needs.build.outputs.candidate-id }}", publish)
+        self.assertIn("artifact-ids: ${{ needs.candidate.outputs.candidate-id }}", publish)
         self.assertIn("verify-candidate", publish)
+
+    def test_build_env_and_cache_poisoning_cannot_reach_candidate_tooling(self) -> None:
+        """Consumer build code can write GITHUB_ENV/GITHUB_PATH/RUNNER_TEMP, so
+        trusted release-policy candidate creation and SBOM generation must run in
+        a separate fresh-runner job with zero consumer code execution."""
+        build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
+        publish = job_block(self.workflow, "publish")
+
+        build_tail = build.split("- name: Build wheel and source distribution", 1)[1]
+        for forbidden_post_build in (
+            "gates.sh",
+            "release_policy_bin",
+            "python-release",
+            "anchore/sbom-action",
+        ):
+            self.assertNotIn(forbidden_post_build, build_tail)
+
+        # Candidate executes no consumer code, isolates build outputs on a fresh
+        # runner, re-derives release metadata from the clean source checkout,
+        # binds raw-id/raw-digest to this workflow run and commit, and validates
+        # raw archive digest + members before extracting candidate files.
+        self.assertIn("needs: build", candidate)
+        self.assertIn('test "$SOURCE_SHA" = "$GITHUB_SHA"', candidate)
+        self.assertIn(".workflow_run.id == $run_id", candidate)
+        self.assertIn(".workflow_run.head_sha == $source_sha", candidate)
+        self.assertIn(".digest == $digest", candidate)
+        self.assertIn("skip-decompress: true", candidate)
+        self.assertIn("sha256sum --check --strict -", candidate)
+        self.assertIn('unzip -Z1 "$zip_file"', candidate)
+        for job in (build, candidate):
+            self.assertIn('test -f "$whl"\n', job)
+            self.assertIn('test ! -L "$whl"\n', job)
+            self.assertIn('test -f "$sdist"\n', job)
+            self.assertIn('test ! -L "$sdist"\n', job)
+            self.assertNotIn('test -f "$whl" &&', job)
+            self.assertNotIn('test -f "$sdist" &&', job)
+        self.assertNotIn('test "$whl" != "$sdist"', candidate)
+        self.assertIn('test "${#entries[@]}" -eq 2', candidate)
+        self.assertLess(
+            candidate.index("- name: Require only the exact built wheel and source distribution"),
+            candidate.index("- name: Generate SPDX SBOM for the wheel"),
+        )
+        self.assertLess(
+            candidate.index("- name: Generate SPDX SBOM for the wheel"),
+            candidate.index("- name: Write and verify the exact candidate inventory"),
+        )
+        self.assertNotIn("needs.build.outputs.stem", candidate)
+        self.assertNotIn("needs.build.outputs.version", candidate)
+        self.assertNotIn("needs.build.outputs.tag", candidate)
+        self.assertNotIn("needs.build.outputs.commit", candidate)
+        self.assertNotIn("needs.build.outputs", publish)
+
+    @unittest.skipUnless(
+        sys.platform != "win32" and shutil.which("bash") and shutil.which("jq"),
+        "POSIX bash and jq are required",
+    )
+    def test_raw_binding_jq_predicate_rejects_mismatched_artefact_metadata(self) -> None:
+        candidate = job_block(self.workflow, "candidate")
+        bind_script = step_run_script(
+            candidate, "Bind the raw distribution artefact to this run and source commit"
+        )
+        expr_match = re.search(r"'(\.id == .*?)'", bind_script, re.S)
+        self.assertIsNotNone(expr_match)
+        assert expr_match is not None
+        jq_expr = expr_match.group(1)
+        valid_digest = "a" * 64
+        valid_sha = "b" * 40
+        valid_payload = {
+            "id": 12345,
+            "name": "raw-python-pkg-v1.0.0-999-1",
+            "expired": False,
+            "digest": f"sha256:{valid_digest}",
+            "workflow_run": {"id": 999, "head_sha": valid_sha},
+        }
+
+        def eval_jq(payload: dict[str, object]) -> int:
+            proc = subprocess.run(
+                [
+                    "jq",
+                    "-e",
+                    "--argjson",
+                    "artifact_id",
+                    "12345",
+                    "--arg",
+                    "name",
+                    "raw-python-pkg-v1.0.0-999-1",
+                    "--arg",
+                    "digest",
+                    f"sha256:{valid_digest}",
+                    "--argjson",
+                    "run_id",
+                    "999",
+                    "--arg",
+                    "source_sha",
+                    valid_sha,
+                    jq_expr,
+                ],
+                input=json.dumps(payload),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            return proc.returncode
+
+        self.assertEqual(eval_jq(valid_payload), 0)
+        for bad_patch in (
+            {"id": 99999},
+            {"name": "raw-python-other-v1.0.0-999-1"},
+            {"expired": True},
+            {"digest": f"sha256:{'c' * 64}"},
+            {"workflow_run": {"id": 1000, "head_sha": valid_sha}},
+            {"workflow_run": {"id": 999, "head_sha": "d" * 40}},
+        ):
+            with self.subTest(bad_patch=bad_patch):
+                mutated = dict(valid_payload)
+                mutated.update(bad_patch)
+                self.assertNotEqual(eval_jq(mutated), 0)
+
+    @unittest.skipUnless(
+        sys.platform != "win32"
+        and shutil.which("bash")
+        and shutil.which("unzip")
+        and shutil.which("sha256sum"),
+        "POSIX bash, unzip and sha256sum are required",
+    )
+    def test_pre_sbom_distribution_guards_reject_missing_symlink_dir_and_traversal(self) -> None:
+        build_script = step_run_script(
+            job_block(self.workflow, "build"),
+            "Verify only expected wheel and source distribution were built",
+        )
+        cand_script = step_run_script(
+            job_block(self.workflow, "candidate"),
+            "Require only the exact built wheel and source distribution",
+        )
+        whl_name = "pkg-1.0.0-py3-none-any.whl"
+        sdist_name = "pkg-1.0.0.tar.gz"
+        base_env = {"STEM": "pkg", "VERSION": "1.0.0"}
+
+        def run_bash(script: str, cwd: Path, extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                ["bash", "-c", script],
+                cwd=cwd,
+                env={**os.environ, **base_env, **extra_env},
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for case in ("valid", "missing_sdist", "dir_entry", "symlink_entry", "extra_file"):
+                case_dir = root / f"build-{case}" / "dist"
+                case_dir.mkdir(parents=True)
+                (case_dir / whl_name).write_bytes(b"wheel")
+                if case == "valid":
+                    (case_dir / sdist_name).write_bytes(b"sdist")
+                elif case == "missing_sdist":
+                    (case_dir / "unrelated.txt").write_bytes(b"decoy")
+                elif case == "dir_entry":
+                    (case_dir / sdist_name).mkdir()
+                elif case == "symlink_entry":
+                    (case_dir / "target.txt").write_bytes(b"target")
+                    (case_dir / sdist_name).symlink_to(case_dir / "target.txt")
+                elif case == "extra_file":
+                    (case_dir / sdist_name).write_bytes(b"sdist")
+                    (case_dir / "extra.txt").write_bytes(b"extra")
+                res = run_bash(build_script, case_dir.parent, {})
+                if case == "valid":
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                else:
+                    self.assertNotEqual(res.returncode, 0, f"expected failure for {case}")
+
+        def build_zip(path: Path, entries: list[tuple[str, bytes, int]]) -> str:
+            with zipfile.ZipFile(path, "w") as zf:
+                for name, data, mode in entries:
+                    info = zipfile.ZipInfo(name)
+                    if mode:
+                        info.external_attr = (mode & 0xFFFF) << 16
+                    zf.writestr(info, data)
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for case in (
+                "valid",
+                "digest_mismatch",
+                "missing_sdist_decoy",
+                "dir_member",
+                "symlink_member",
+                "traversal_member",
+                "extra_member",
+            ):
+                work = root / f"cand-{case}"
+                (work / "raw").mkdir(parents=True)
+                zip_path = work / "raw" / "raw-python-pkg-v1.0.0-1-1.zip"
+                if case in ("valid", "digest_mismatch"):
+                    entries = [(whl_name, b"w", 0o100644), (sdist_name, b"s", 0o100644)]
+                elif case == "missing_sdist_decoy":
+                    entries = [(whl_name, b"w", 0o100644), ("unrelated.txt", b"d", 0o100644)]
+                elif case == "dir_member":
+                    entries = [(whl_name, b"w", 0o100644), (f"{sdist_name}/", b"", 0o040755)]
+                elif case == "symlink_member":
+                    entries = [(whl_name, b"w", 0o100644), (sdist_name, b"/etc/passwd", stat.S_IFLNK | 0o777)]
+                elif case == "traversal_member":
+                    entries = [(whl_name, b"w", 0o100644), (sdist_name, b"s", 0o100644), ("../escaped.txt", b"x", 0o100644)]
+                else:
+                    entries = [(whl_name, b"w", 0o100644), (sdist_name, b"s", 0o100644), ("extra.txt", b"x", 0o100644)]
+                digest = build_zip(zip_path, entries)
+                if case == "digest_mismatch":
+                    digest = ("0" if digest[0] != "0" else "1") + digest[1:]
+                res = run_bash(cand_script, work, {"RAW_DIGEST": digest})
+                if case == "valid":
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertEqual(sorted(p.name for p in (work / "candidate").iterdir()), [whl_name, sdist_name])
+                else:
+                    self.assertNotEqual(res.returncode, 0, f"expected failure for {case}")
+                    self.assertFalse((work / "candidate").exists(), f"candidate leaked on {case}")
+                    self.assertFalse((root / "escaped.txt").exists())
 
     def test_consumer_policy_and_candidate_use_isolated_sibling_directories(self) -> None:
         test = job_block(self.workflow, "test")
         build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
         publish = job_block(self.workflow, "publish")
 
-        for job in (test, build, publish):
+        for job in (test, build, candidate, publish):
             self.assertIn("path: source", job)
             self.assertIn("path: policy", job)
             self.assertNotIn("path: .release-policy", job)
         self.assertNotIn(".release-policy/", self.workflow)
         self.assertIn("working-directory: source", test)
         self.assertIn("working-directory: source", build)
+        self.assertIn("working-directory: source", candidate)
+        self.assertIn("path: raw", candidate)
+        self.assertIn("--directory candidate", candidate)
         self.assertIn("path: candidate", publish)
         self.assertIn("--directory candidate", publish)
         self.assertIn("SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}", publish)
@@ -284,8 +600,8 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         bundle_step = publish[write:verify]
         self.assertIn("BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}", bundle_step)
         self.assertIn(
-            'bundle="candidate/${{ needs.build.outputs.stem }}-'
-            '${{ needs.build.outputs.version }}.intoto.jsonl"',
+            'bundle="candidate/${{ needs.candidate.outputs.stem }}-'
+            '${{ needs.candidate.outputs.version }}.intoto.jsonl"',
             bundle_step,
         )
         self.assertIn("jq -se 'length == 1'", bundle_step)
@@ -295,7 +611,9 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn('upload_asset "$provenance" application/jsonl', self.publication_script)
         # The candidate inventory, and so SHA256SUMS and the manifest, never list it.
         build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
         self.assertNotIn("intoto", build)
+        self.assertNotIn("intoto", candidate)
 
     def test_draft_creation_and_cleanup_use_only_the_current_numeric_release_id(self) -> None:
         publication_script = self.publication_script
@@ -331,10 +649,10 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("${{", script_text)
         self.assertIn('source_path="$5"', script_text)
         self.assertIn('source_directory="$6"', script_text)
-        self.assertIn("SOURCE_DIRECTORY: ${{ needs.build.outputs.source-directory }}", publish)
+        self.assertIn("SOURCE_DIRECTORY: ${{ needs.candidate.outputs.source-directory }}", publish)
         self.assertIn(
             'gate_main_contains "$expected_commit" "$GITHUB_REPOSITORY" \\\n'
-            '            "${{ needs.build.outputs.source-directory }}"',
+            '            "${{ needs.candidate.outputs.source-directory }}"',
             publish,
         )
 

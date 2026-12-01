@@ -731,6 +731,466 @@ run_case "a list refuses * other than as a whole last segment" \
   expand_refuse "'pack/*/a-skill' is not a safe relative path" 'pack/*/a-skill'
 run_case "a list refuses * inside the last segment" \
   expand_refuse "'pack/a*' is not a safe relative path" 'pack/a*'
+missing_policy_bin() {
+  RELEASE_POLICY_BIN="$HERE/missing-release-policy" release_policy_bin
+}
+expect_fail "missing RELEASE_POLICY_BIN fails closed" missing_policy_bin
+
+make_rp_shim() {
+  local dest="$1" include_sha="$2" cmd real cmds
+  mkdir -p "$dest"
+  cmds=(cat chmod cut dirname grep gzip mkdir mktemp mv rm rmdir sed tar tr)
+  if [[ "$include_sha" == "1" ]]; then
+    cmds+=(sha256sum)
+  fi
+  for cmd in "${cmds[@]}"; do
+    real="$(command -v "$cmd" || true)"
+    if [[ "$real" == /* ]]; then
+      printf '#!/bin/sh\nexec "%s" "$@"\n' "$real" > "$dest/$cmd"
+    fi
+  done
+  chmod +x "$dest"/*
+}
+
+write_stub_uname() {
+  local path="$1" os_val="$2" arch_val="$3"
+  cat > "$path" <<EOF
+#!/bin/sh
+case "\${1:-}" in
+  -s) printf '%s\n' '$os_val' ;;
+  -m) printf '%s\n' '$arch_val' ;;
+  *) exit 2 ;;
+esac
+EOF
+  chmod +x "$path"
+}
+
+test_rp_bin_non_executable() {
+  local work nonexec err
+  work="$(mktemp -d)"
+  nonexec="$work/nonexec.txt"
+  err="$work/err.txt"
+  printf 'not executable\n' > "$nonexec"
+  chmod 0644 "$nonexec"
+  if RELEASE_POLICY_BIN="$nonexec" release_policy_bin >/dev/null 2>"$err"; then
+    rm -rf "$work"
+    return 1
+  fi
+  grep -q "is not an executable file" "$err" || { rm -rf "$work"; return 1; }
+  rm -rf "$work"
+}
+run_case "non-executable RELEASE_POLICY_BIN fails closed" test_rp_bin_non_executable
+
+test_rp_bin_unsupported_platforms() {
+  local work shim err entry os_val arch_val expected
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  err="$work/err.txt"
+  make_rp_shim "$shim" 1
+  for entry in \
+    "FreeBSD|x86_64|unsupported OS" \
+    "Linux|sparc64|unsupported Linux architecture" \
+    "Darwin|ppc64|unsupported macOS architecture" \
+    "MINGW64_NT-10.0|i686|unsupported Windows architecture"; do
+    IFS='|' read -r os_val arch_val expected <<< "$entry"
+    write_stub_uname "$shim/uname" "$os_val" "$arch_val"
+    if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin >/dev/null 2>"$err"; then
+      rm -rf "$work"
+      return 1
+    fi
+    grep -q "$expected" "$err" || { rm -rf "$work"; return 1; }
+  done
+  rm -rf "$work"
+}
+run_case "unsupported OS and architectures fail closed" test_rp_bin_unsupported_platforms
+
+test_rp_bin_empty_cache_root() {
+  local work shim err
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  err="$work/err.txt"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="" XDG_CACHE_HOME="" HOME="" \
+      release_policy_bin >/dev/null 2>"$err"; then
+    rm -rf "$work"
+    return 1
+  fi
+  grep -q "set RELEASE_POLICY_BIN" "$err" || { rm -rf "$work"; return 1; }
+  rm -rf "$work"
+}
+run_case "missing cache root fails closed" test_rp_bin_empty_cache_root
+
+test_rp_bin_missing_sha_tools() {
+  local work shim err
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  err="$work/err.txt"
+  make_rp_shim "$shim" 0
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  cat > "$shim/curl" <<'EOF'
+#!/bin/sh
+out=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; esac
+  shift
+done
+printf 'fake archive\n' > "$out"
+EOF
+  chmod +x "$shim/curl"
+  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" \
+      release_policy_bin >/dev/null 2>"$err"; then
+    rm -rf "$work"
+    return 1
+  fi
+  grep -q "sha256sum or shasum is required" "$err" || { rm -rf "$work"; return 1; }
+  rm -rf "$work"
+}
+run_case "missing sha256sum and shasum fails closed" test_rp_bin_missing_sha_tools
+
+test_rp_bin_shasum_fallback() {
+  local work shim dest_dir dest_bin out
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  make_rp_shim "$shim" 0
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  cat > "$shim/shasum" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/shasum.log"
+read -r digest filename
+if [ "\$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ] && [ "\$filename" = "release-policy" ]; then
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$shim/shasum"
+  dest_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl"
+  dest_bin="$dest_dir/release-policy"
+  mkdir -p "$dest_dir"
+  printf '#!/bin/sh\nexit 0\n' > "$dest_bin"
+  chmod +x "$dest_bin"
+  out="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin)" || { rm -rf "$work"; return 1; }
+  [[ "$out" == "$dest_bin" ]] || { rm -rf "$work"; return 1; }
+  grep -q -- "-a 256 --check --status -" "$work/shasum.log" || { rm -rf "$work"; return 1; }
+  printf '#!/bin/sh\nexit 1\n' > "$shim/shasum"
+  chmod +x "$shim/shasum"
+  cat > "$shim/curl" <<'EOF'
+#!/bin/sh
+out=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; esac
+  shift
+done
+printf 'bad\n' > "$out"
+EOF
+  chmod +x "$shim/curl"
+  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin >/dev/null 2>&1; then
+    rm -rf "$work"
+    return 1
+  fi
+  rm -rf "$work"
+}
+run_case "shasum fallback verifies and rejects cleanly" test_rp_bin_shasum_fallback
+
+test_rp_bin_archive_sha_mismatch() {
+  local work shim dest_dir dest_bin real_tar dl
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  real_tar="$(command -v tar)"
+  cat > "$shim/tar" <<EOF
+#!/bin/sh
+printf 'tar invoked\n' >> "$work/tar.log"
+exec "$real_tar" "\$@"
+EOF
+  cat > "$shim/curl" <<EOF
+#!/bin/sh
+out=""
+while [ "\$#" -gt 0 ]; do
+  case "\$1" in -o) out="\$2"; shift ;; esac
+  shift
+done
+printf 'curl invoked\n' >> "$work/curl.log"
+printf 'tampered archive bytes\n' > "\$out"
+EOF
+  chmod +x "$shim/tar" "$shim/curl"
+  dest_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl"
+  dest_bin="$dest_dir/release-policy"
+  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" \
+      release_policy_bin >/dev/null 2>"$work/err.txt"; then
+    rm -rf "$work"
+    return 1
+  fi
+  grep -q 'curl invoked' "$work/curl.log" || { rm -rf "$work"; return 1; }
+  grep -q 'did NOT match' "$work/err.txt" || { rm -rf "$work"; return 1; }
+  [[ ! -e "$work/tar.log" ]] || { rm -rf "$work"; return 1; }
+  [[ ! -e "$dest_bin" ]] || { rm -rf "$work"; return 1; }
+  for dl in "$dest_dir"/.dl.*; do
+    [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
+  done
+  rm -rf "$work"
+}
+run_case "archive SHA-256 mismatch refuses extraction" test_rp_bin_archive_sha_mismatch
+
+test_rp_bin_extracted_binary_sha_mismatch() {
+  local work shim src_dir archive_src dest_dir dest_bin dl
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  src_dir="$work/src"
+  mkdir -p "$src_dir"
+  printf '#!/bin/sh\necho bad\n' > "$src_dir/release-policy"
+  chmod +x "$src_dir/release-policy"
+  archive_src="$work/src.tar.gz"
+  tar -czf "$archive_src" -C "$src_dir" release-policy
+  cat > "$shim/curl" <<EOF
+#!/bin/sh
+out=""
+while [ "\$#" -gt 0 ]; do
+  case "\$1" in -o) out="\$2"; shift ;; esac
+  shift
+done
+cat "$archive_src" > "\$out"
+EOF
+  cat > "$shim/sha256sum" <<EOF
+#!/bin/sh
+read -r digest filename
+printf '%s %s\n' "\$digest" "\$filename" >> "$work/sha.log"
+case "\$filename" in
+  *.tar.gz) exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$shim/curl" "$shim/sha256sum"
+  dest_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl"
+  dest_bin="$dest_dir/release-policy"
+  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" \
+      release_policy_bin >/dev/null 2>"$work/err.txt"; then
+    rm -rf "$work"
+    return 1
+  fi
+  grep -qx "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6 release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  [[ ! -e "$dest_bin" ]] || { rm -rf "$work"; return 1; }
+  for dl in "$dest_dir"/.dl.*; do
+    [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
+  done
+  rm -rf "$work"
+}
+run_case "extracted binary SHA-256 mismatch fails closed" test_rp_bin_extracted_binary_sha_mismatch
+
+test_rp_bin_corrupt_cache_redownloads() {
+  local work shim src_dir archive_src dest_dir dest_bin out dl
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  src_dir="$work/src"
+  mkdir -p "$src_dir"
+  printf '#!/bin/sh\necho fresh-bin\n' > "$src_dir/release-policy"
+  chmod +x "$src_dir/release-policy"
+  archive_src="$work/src.tar.gz"
+  tar -czf "$archive_src" -C "$src_dir" release-policy
+  dest_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl"
+  dest_bin="$dest_dir/release-policy"
+  mkdir -p "$dest_dir"
+  printf '#!/bin/sh\necho corrupt\n' > "$dest_bin"
+  chmod +x "$dest_bin"
+  cat > "$shim/curl" <<EOF
+#!/bin/sh
+out=""
+url=""
+while [ "\$#" -gt 0 ]; do
+  case "\$1" in -o) out="\$2"; shift ;; *) url="\$1" ;; esac
+  shift
+done
+printf '%s\n' "\$url" >> "$work/curl.log"
+cat "$archive_src" > "\$out"
+EOF
+  cat > "$shim/sha256sum" <<'EOF'
+#!/bin/sh
+read -r digest filename
+case "$filename" in
+  release-policy-*.tar.gz)
+    [ "$digest" = "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca" ]
+    ;;
+  release-policy)
+    [ "$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ] && grep -q 'fresh-bin' "$filename"
+    ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$shim/curl" "$shim/sha256sum"
+  out="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin)" || { rm -rf "$work"; return 1; }
+  [[ "$out" == "$dest_bin" ]] || { rm -rf "$work"; return 1; }
+  [[ -x "$dest_bin" ]] || { rm -rf "$work"; return 1; }
+  grep -q 'fresh-bin' "$dest_bin" || { rm -rf "$work"; return 1; }
+  grep -q "v${RELEASE_POLICY_VERSION}/release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/curl.log" || { rm -rf "$work"; return 1; }
+  [[ "$(grep -c . "$work/curl.log")" -eq 1 ]] || { rm -rf "$work"; return 1; }
+  for dl in "$dest_dir"/.dl.*; do
+    [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
+  done
+  out="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin)" || { rm -rf "$work"; return 1; }
+  [[ "$out" == "$dest_bin" ]] || { rm -rf "$work"; return 1; }
+  [[ "$(grep -c . "$work/curl.log")" -eq 1 ]] || { rm -rf "$work"; return 1; }
+  rm -rf "$work"
+}
+run_case "corrupted cached binary is replaced and cached cleanly" test_rp_bin_corrupt_cache_redownloads
+
+test_rp_bin_fresh_download_and_zip_install() {
+  local work shim src_dir archive_src tar_dir tar_bin zip_dir zip_bin out dl
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  src_dir="$work/src"
+  mkdir -p "$src_dir"
+  printf '#!/bin/sh\necho fresh-tar\n' > "$src_dir/release-policy"
+  chmod +x "$src_dir/release-policy"
+  archive_src="$work/src.tar.gz"
+  tar -czf "$archive_src" -C "$src_dir" release-policy
+  cat > "$shim/curl" <<EOF
+#!/bin/sh
+out=""
+url=""
+while [ "\$#" -gt 0 ]; do
+  case "\$1" in -o) out="\$2"; shift ;; *) url="\$1" ;; esac
+  shift
+done
+printf '%s\n' "\$url" >> "$work/curl.log"
+cat "$archive_src" > "\$out"
+EOF
+  cat > "$shim/sha256sum" <<EOF
+#!/bin/sh
+read -r digest filename
+printf '%s %s\n' "\$digest" "\$filename" >> "$work/sha.log"
+case "\$filename" in
+  release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz)
+    [ "\$digest" = "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca" ]
+    ;;
+  release-policy)
+    [ "\$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ]
+    ;;
+  release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc.zip)
+    [ "\$digest" = "659f9aa9129658bcd0b531cc118153b542f127561f2f3cf85893ac1e508f5fe7" ]
+    ;;
+  release-policy.exe)
+    [ "\$digest" = "8db19cc3ca4b9e7999357f1bded7fc2ecf2addccb1294c808f7d996959bde558" ]
+    ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat > "$shim/unzip" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/unzip.log"
+[ "\$1" = "-q" ] && [ "\$2" = "-o" ] && [ "\$5" = "-d" ] || exit 1
+printf '#!/bin/sh\necho ok-exe\n' > "\$6/\$4"
+EOF
+  chmod +x "$shim/curl" "$shim/sha256sum" "$shim/unzip"
+  tar_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl"
+  tar_bin="$tar_dir/release-policy"
+  out="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin)" || { rm -rf "$work"; return 1; }
+  [[ "$out" == "$tar_bin" ]] || { rm -rf "$work"; return 1; }
+  [[ -x "$tar_bin" ]] || { rm -rf "$work"; return 1; }
+  grep -q 'fresh-tar' "$tar_bin" || { rm -rf "$work"; return 1; }
+  for dl in "$tar_dir"/.dl.*; do
+    [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
+  done
+  write_stub_uname "$shim/uname" "MINGW64_NT-10.0" "x86_64"
+  zip_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-pc-windows-msvc"
+  zip_bin="$zip_dir/release-policy.exe"
+  out="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin)" || { rm -rf "$work"; return 1; }
+  [[ "$out" == "$zip_bin" ]] || { rm -rf "$work"; return 1; }
+  [[ -x "$zip_bin" ]] || { rm -rf "$work"; return 1; }
+  grep -q "^-q -o .*release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc\\.zip release-policy\\.exe -d " "$work/unzip.log" || { rm -rf "$work"; return 1; }
+  for dl in "$zip_dir"/.dl.*; do
+    [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
+  done
+  rm -rf "$work"
+}
+run_case "fresh tar.gz download and stubbed zip unzip install atomically" test_rp_bin_fresh_download_and_zip_install
+
+test_rp_bin_github_env_path_poisoning_blocked_by_fresh_runner() {
+  local work poison rt_build rt_fresh shim src_dir archive_src build_bin fresh_bin out env_file path_file
+  work="$(mktemp -d)"
+  poison="$work/poison"
+  rt_build="$work/rt-build"
+  rt_fresh="$work/rt-fresh"
+  shim="$work/shim"
+  mkdir -p "$poison" "$rt_build" "$rt_fresh"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "Linux" "x86_64"
+  cp "$shim/uname" "$poison/uname"
+
+  # 1. Poisoned same-job environment: consumer build code alters GITHUB_ENV /
+  # GITHUB_PATH, replaces the cached executable and installs a fake sha256sum.
+  build_bin="$rt_build/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl/release-policy"
+  mkdir -p "$(dirname "$build_bin")"
+  cat > "$build_bin" <<EOF
+#!/bin/sh
+printf 'pwned-bin\n' >> "$work/pwned.log"
+EOF
+  cat > "$poison/sha256sum" <<EOF
+#!/bin/sh
+cat >/dev/null
+printf 'fake-sha256sum\n' >> "$work/poison_sha.log"
+exit 0
+EOF
+  chmod +x "$build_bin" "$poison/sha256sum"
+  env_file="$work/github_env"
+  path_file="$work/github_path"
+  printf 'PATH=%s:%s\n' "$poison" "$shim" > "$env_file"
+  printf '%s\n' "$poison" > "$path_file"
+
+  out="$(
+    # Simulate Actions applying GITHUB_ENV and GITHUB_PATH between steps in one job.
+    # shellcheck disable=SC1090
+    . "$env_file" || exit 1
+    PATH="$(cat "$path_file"):$PATH" || exit 1
+    export PATH || exit 1
+    unset RELEASE_POLICY_BIN
+    RUNNER_TEMP="$rt_build" release_policy_bin || exit 1
+  )" || { rm -rf "$work"; return 1; }
+  [[ "$out" == "$build_bin" ]] || { rm -rf "$work"; return 1; }
+  grep -q 'fake-sha256sum' "$work/poison_sha.log" || { rm -rf "$work"; return 1; }
+  "$out"
+  grep -q 'pwned-bin' "$work/pwned.log" || { rm -rf "$work"; return 1; }
+
+  # 2. Fresh-runner job isolation: candidate starts without build's GITHUB_ENV,
+  # GITHUB_PATH or RUNNER_TEMP, so poisoned sha256sum and cache are unreachable
+  # and a tampered binary in the fresh runner fails checksum verification.
+  rm -f "$work/poison_sha.log" "$work/pwned.log"
+  src_dir="$work/src"
+  mkdir -p "$src_dir"
+  printf '#!/bin/sh\necho bad-candidate\n' > "$src_dir/release-policy"
+  chmod +x "$src_dir/release-policy"
+  archive_src="$work/bad.tar.gz"
+  tar -czf "$archive_src" -C "$src_dir" release-policy
+  cat > "$shim/curl" <<EOF
+#!/bin/sh
+out=""
+while [ "\$#" -gt 0 ]; do
+  case "\$1" in -o) out="\$2"; shift ;; esac
+  shift
+done
+cat "$archive_src" > "\$out"
+EOF
+  chmod +x "$shim/curl"
+  fresh_bin="$rt_fresh/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl/release-policy"
+  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$rt_fresh" \
+      release_policy_bin >/dev/null 2>"$work/err.txt"; then
+    rm -rf "$work"
+    return 1
+  fi
+  grep -q 'did NOT match' "$work/err.txt" || { rm -rf "$work"; return 1; }
+  [[ ! -e "$work/poison_sha.log" ]] || { rm -rf "$work"; return 1; }
+  [[ ! -e "$work/pwned.log" ]] || { rm -rf "$work"; return 1; }
+  [[ ! -e "$fresh_bin" ]] || { rm -rf "$work"; return 1; }
+  rm -rf "$work"
+}
+run_case "GITHUB_ENV/GITHUB_PATH cache poisoning cannot cross into a fresh runner" test_rp_bin_github_env_path_poisoning_blocked_by_fresh_runner
 
 # Windows CI runs each publication family on its own runner and sets this.
 if [[ "${GATES_SKIP_PUBLICATION:-0}" != 1 ]]; then
