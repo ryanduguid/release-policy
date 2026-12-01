@@ -256,8 +256,12 @@ class ReleaseArchiveBuilderTests(unittest.TestCase):
             cases = (
                 "",
                 str(root.resolve()),
+                "/abs/escape",
+                "C:/escape",
+                "bad\x01dir",
                 "../escape",
                 "packages\\tracked",
+                "packages/bad name",
                 "packages/untracked",
                 "tracked-file.txt",
             )

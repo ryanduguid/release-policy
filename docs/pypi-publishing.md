@@ -73,7 +73,9 @@ Set the input, then add a second job:
               VERSION: ${{ needs.release.outputs.version }}
             run: |
               set -euo pipefail
-              python policy/scripts/python_release.py verify-candidate \
+              . policy/scripts/gates.sh
+              RELEASE_POLICY="$(release_policy_bin)"
+              "$RELEASE_POLICY" python-release verify-candidate \
                 --directory candidate --stem "$STEM" --version "$VERSION" \
                 --tag "$GITHUB_REF_NAME" --repository "$GITHUB_REPOSITORY" \
                 --commit "$GITHUB_SHA" --policy-sha "$POLICY_SHA" \
@@ -136,6 +138,9 @@ checking the candidate and its attestations. Only the verified wheel and sdist
 enter the PyPI upload directory. Existing callers must adopt these steps when
 upgrading their policy pin; their old name-only download does not meet this contract. Consumer tests and the build
 run on separate `contents: read` jobs with sibling source and policy checkouts.
+A fresh `candidate` job binds the built wheel and sdist without executing
+consumer code, generates the SPDX SBOM and writes the verified candidate
+manifest.
 The publication job keeps source, policy and candidate data in 3 sibling
 directories, downloads by immutable Actions artefact ID, verifies the API
 digest, run and source identity, then verifies the policy-owned candidate

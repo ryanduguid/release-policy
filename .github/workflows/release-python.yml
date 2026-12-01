@@ -40,19 +40,19 @@ on:
     outputs:
       dist-id:
         description: Immutable caller-side distribution artefact ID.
-        value: ${{ jobs.build.outputs.dist-id }}
+        value: ${{ jobs.candidate.outputs.dist-id }}
       dist-digest:
         description: SHA256 digest of the caller-side distribution artefact.
-        value: ${{ jobs.build.outputs.dist-digest }}
+        value: ${{ jobs.candidate.outputs.dist-digest }}
       policy-sha:
         description: Exact release policy revision that built this candidate.
-        value: ${{ jobs.build.outputs.policy-sha }}
+        value: ${{ jobs.candidate.outputs.policy-sha }}
       stem:
         description: Normalised package stem used in release asset filenames.
-        value: ${{ jobs.build.outputs.stem }}
+        value: ${{ jobs.candidate.outputs.stem }}
       version:
         description: Released package version.
-        value: ${{ jobs.build.outputs.version }}
+        value: ${{ jobs.candidate.outputs.version }}
 
 permissions:
   contents: read
@@ -209,23 +209,12 @@ jobs:
 
   build:
     timeout-minutes: 20
-    name: gate and build exact candidate
+    name: gate and build distribution
     needs: test
     runs-on: ubuntu-24.04
     outputs:
-      artifact-tag: ${{ steps.release.outputs.artifact-tag }}
-      candidate-digest: ${{ steps.candidate.outputs.artifact-digest }}
-      candidate-id: ${{ steps.candidate.outputs.artifact-id }}
-      dist-id: ${{ steps.dist.outputs.artifact-id }}
-      dist-digest: ${{ steps.dist.outputs.artifact-digest }}
-      policy-sha: ${{ job.workflow_sha }}
-      commit: ${{ steps.release.outputs.commit }}
-      stem: ${{ steps.release.outputs.stem }}
-      source-directory: ${{ steps.release.outputs.source-directory }}
-      tag: ${{ steps.release.outputs.tag }}
-      tag-prefix: ${{ steps.release.outputs.tag-prefix }}
-      version: ${{ steps.release.outputs.version }}
-      version-tag: ${{ steps.release.outputs.version-tag }}
+      raw-digest: ${{ steps.raw.outputs.artifact-digest }}
+      raw-id: ${{ steps.raw.outputs.artifact-id }}
     permissions:
       contents: read
     steps:
@@ -274,6 +263,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
 
@@ -289,6 +279,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           run_release_gates \
             "$GITHUB_REF_NAME" \
@@ -319,36 +310,231 @@ jobs:
           uv sync --locked --no-install-workspace --no-build --extra dev --python 3.14
           uv run --no-sync --python 3.14 python -m build --no-isolation
 
+      - name: Verify only expected wheel and source distribution were built
+        env:
+          STEM: ${{ steps.release.outputs.stem }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        working-directory: ${{ steps.inputs.outputs.source-path }}
+        run: |
+          set -euo pipefail
+          whl="dist/$STEM-$VERSION-py3-none-any.whl"
+          sdist="dist/$STEM-$VERSION.tar.gz"
+          test -f "$whl"
+          test ! -L "$whl"
+          test -f "$sdist"
+          test ! -L "$sdist"
+          mapfile -t entries < <(find dist -mindepth 1 | LC_ALL=C sort)
+          test "${#entries[@]}" -eq 2
+
+      - name: Upload the raw distribution for candidate verification
+        id: raw
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: raw-python-${{ steps.release.outputs.artifact-tag }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}-py3-none-any.whl
+            ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.tar.gz
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 14
+          compression-level: 0
+
+  candidate:
+    timeout-minutes: 15
+    name: verify build and freeze candidate
+    needs: build
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact-tag: ${{ steps.release.outputs.artifact-tag }}
+      candidate-digest: ${{ steps.candidate.outputs.artifact-digest }}
+      candidate-id: ${{ steps.candidate.outputs.artifact-id }}
+      dist-id: ${{ steps.dist.outputs.artifact-id }}
+      dist-digest: ${{ steps.dist.outputs.artifact-digest }}
+      policy-sha: ${{ job.workflow_sha }}
+      commit: ${{ steps.release.outputs.commit }}
+      stem: ${{ steps.release.outputs.stem }}
+      source-directory: ${{ steps.release.outputs.source-directory }}
+      tag: ${{ steps.release.outputs.tag }}
+      tag-prefix: ${{ steps.release.outputs.tag-prefix }}
+      version: ${{ steps.release.outputs.version }}
+      version-tag: ${{ steps.release.outputs.version-tag }}
+    permissions:
+      actions: read # Inspect and download only the bound raw distribution artefact ID.
+      contents: read
+    steps:
+      - name: Check out the tagged consumer source without executing it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+
+      - name: Check out release-policy at the calling pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/release-policy
+          ref: ${{ job.workflow_sha }}
+          path: policy
+          persist-credentials: false
+
+      - name: Require an immutable policy pin
+        env:
+          MODULE_SHA: ${{ job.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "job.workflow_sha is not a 40-hex policy commit" >&2; exit 1; }
+          test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"
+
+      - name: Validate the component release inputs
+        id: inputs
+        env:
+          SOURCE_DIRECTORY: ${{ inputs.source-directory }}
+          TAG_PREFIX: ${{ inputs.tag-prefix }}
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
+
+      - name: Require a release-ready tag and repository
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
+          TAG_PREFIX: ${{ steps.inputs.outputs.tag-prefix }}
+          VERSION_FILE: ${{ inputs.version-file }}
+          VERSION_PARSER: ${{ inputs.version-parser }}
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          run_release_gates \
+            "$GITHUB_REF_NAME" \
+            "$GITHUB_SHA" \
+            "$GITHUB_REPOSITORY" \
+            "$VERSION_PARSER" \
+            "$VERSION_FILE" \
+            "$SOURCE_DIRECTORY" \
+            "$TAG_PREFIX"
+
+      - name: Bind the raw distribution artefact to this run and source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAW_DIGEST: ${{ needs.build.outputs.raw-digest }}
+          RAW_ID: ${{ needs.build.outputs.raw-id }}
+          RAW_NAME: raw-python-${{ steps.release.outputs.artifact-tag }}-${{ github.run_id }}-${{ github.run_attempt }}
+          SOURCE_SHA: ${{ steps.release.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RAW_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$RAW_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          gh api \
+            -H "X-GitHub-Api-Version: 2026-03-10" \
+            "repos/$GITHUB_REPOSITORY/actions/artifacts/$RAW_ID" \
+            > /tmp/raw-artifact.json
+          jq -e \
+            --argjson artifact_id "$RAW_ID" \
+            --arg name "$RAW_NAME" \
+            --arg digest "sha256:$RAW_DIGEST" \
+            --argjson run_id "$GITHUB_RUN_ID" \
+            --arg source_sha "$SOURCE_SHA" \
+            '.id == $artifact_id and .name == $name and .expired == false
+             and .digest == $digest and .workflow_run.id == $run_id
+             and .workflow_run.head_sha == $source_sha' \
+            /tmp/raw-artifact.json >/dev/null
+
+      - name: Download only the bound raw distribution
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.raw-id }}
+          path: raw
+          skip-decompress: true
+
+      - name: Require only the exact built wheel and source distribution
+        env:
+          RAW_DIGEST: ${{ needs.build.outputs.raw-digest }}
+          STEM: ${{ steps.release.outputs.stem }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw_listing="$(find raw -mindepth 1 | LC_ALL=C sort)"
+          mapfile -t zips <<< "$raw_listing"
+          test "${#zips[@]}" -eq 1
+          zip_file="${zips[0]}"
+          test -f "$zip_file"
+          test ! -L "$zip_file"
+          printf '%s  %s\n' "$RAW_DIGEST" "$zip_file" | sha256sum --check --strict - >/dev/null
+          whl_name="$STEM-$VERSION-py3-none-any.whl"
+          sdist_name="$STEM-$VERSION.tar.gz"
+          raw_members="$(unzip -Z1 "$zip_file" | LC_ALL=C sort)"
+          mapfile -t members <<< "$raw_members"
+          test "${#members[@]}" -eq 2
+          expected_members="$(printf '%s\n%s\n' "$whl_name" "$sdist_name" | LC_ALL=C sort)"
+          actual_members="$(printf '%s\n%s\n' "${members[0]}" "${members[1]}")"
+          test "$actual_members" = "$expected_members"
+          zip_listing="$(unzip -Z "$zip_file")"
+          if grep -Eq '^l' <<< "$zip_listing"; then
+            echo "refusing symbolic link member in raw artefact zip" >&2
+            exit 1
+          fi
+          mkdir -p candidate
+          unzip -q "$zip_file" "$whl_name" "$sdist_name" -d candidate
+          whl="candidate/$whl_name"
+          sdist="candidate/$sdist_name"
+          test -f "$whl"
+          test ! -L "$whl"
+          test -f "$sdist"
+          test ! -L "$sdist"
+          cand_listing="$(find candidate -mindepth 1 | LC_ALL=C sort)"
+          mapfile -t entries <<< "$cand_listing"
+          test "${#entries[@]}" -eq 2
+
       - name: Generate SPDX SBOM for the wheel
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          file: ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}-py3-none-any.whl
+          file: candidate/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}-py3-none-any.whl
           format: spdx-json
           syft-version: v1.51.0
-          output-file: ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.spdx.json
+          output-file: candidate/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
 
       - name: Write and verify the exact candidate inventory
         env:
+          COMMIT_SHA: ${{ steps.release.outputs.commit }}
           MODULE_SHA: ${{ job.workflow_sha }}
+          STEM: ${{ steps.release.outputs.stem }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
         shell: bash
-        working-directory: ${{ steps.inputs.outputs.source-path }}
         run: |
           set -euo pipefail
           common=(
-            --directory dist
-            --stem "${{ steps.release.outputs.stem }}"
-            --version "${{ steps.release.outputs.version }}"
-            --tag "${{ steps.release.outputs.tag }}"
+            --directory candidate
+            --stem "$STEM"
+            --version "$VERSION"
+            --tag "$TAG"
             --repository "$GITHUB_REPOSITORY"
-            --commit "${{ steps.release.outputs.commit }}"
+            --commit "$COMMIT_SHA"
             --policy-sha "$MODULE_SHA"
             --run-id "$GITHUB_RUN_ID"
             --run-attempt "$GITHUB_RUN_ATTEMPT"
           )
-          python "$GITHUB_WORKSPACE/policy/scripts/python_release.py" create-candidate "${common[@]}"
-          python "$GITHUB_WORKSPACE/policy/scripts/python_release.py" verify-candidate "${common[@]}"
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          RELEASE_POLICY="$(release_policy_bin)"
+          "$RELEASE_POLICY" python-release create-candidate "${common[@]}"
+          "$RELEASE_POLICY" python-release verify-candidate "${common[@]}"
 
       - name: Preserve the immutable candidate
         id: candidate
@@ -356,11 +542,11 @@ jobs:
         with:
           name: python-${{ steps.release.outputs.artifact-tag }}-${{ github.run_id }}-${{ github.run_attempt }}-candidate
           path: |
-            ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}-py3-none-any.whl
-            ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.tar.gz
-            ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.spdx.json
-            ${{ steps.inputs.outputs.source-root }}/dist/release-manifest.json
-            ${{ steps.inputs.outputs.source-root }}/dist/SHA256SUMS
+            candidate/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}-py3-none-any.whl
+            candidate/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.tar.gz
+            candidate/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.spdx.json
+            candidate/release-manifest.json
+            candidate/SHA256SUMS
           if-no-files-found: error
           overwrite: false
           retention-days: 14
@@ -373,11 +559,11 @@ jobs:
         with:
           name: dist-${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}
           path: |
-            ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}-py3-none-any.whl
-            ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.tar.gz
-            ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.spdx.json
-            ${{ steps.inputs.outputs.source-root }}/dist/release-manifest.json
-            ${{ steps.inputs.outputs.source-root }}/dist/SHA256SUMS
+            candidate/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}-py3-none-any.whl
+            candidate/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.tar.gz
+            candidate/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.spdx.json
+            candidate/release-manifest.json
+            candidate/SHA256SUMS
           if-no-files-found: error
           overwrite: false
           # Must outlive a required-reviewer approval window on the caller's
@@ -387,7 +573,7 @@ jobs:
   publish:
     timeout-minutes: 20
     name: verify, attest and publish exact candidate
-    needs: build
+    needs: candidate
     runs-on: ubuntu-24.04
     permissions:
       actions: read # Inspect and download only the exact candidate artefact ID.
@@ -410,11 +596,6 @@ jobs:
           path: policy
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
       - name: Require an immutable policy pin
         env:
           MODULE_SHA: ${{ job.workflow_sha }}
@@ -434,16 +615,17 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
 
       - name: Bind the candidate artefact to this run and source commit
         env:
-          CANDIDATE_DIGEST: ${{ needs.build.outputs.candidate-digest }}
-          CANDIDATE_ID: ${{ needs.build.outputs.candidate-id }}
-          CANDIDATE_NAME: python-${{ needs.build.outputs.artifact-tag }}-${{ github.run_id }}-${{ github.run_attempt }}-candidate
+          CANDIDATE_DIGEST: ${{ needs.candidate.outputs.candidate-digest }}
+          CANDIDATE_ID: ${{ needs.candidate.outputs.candidate-id }}
+          CANDIDATE_NAME: python-${{ needs.candidate.outputs.artifact-tag }}-${{ github.run_id }}-${{ github.run_attempt }}-candidate
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ needs.build.outputs.commit }}
+          SOURCE_SHA: ${{ needs.candidate.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
@@ -468,7 +650,7 @@ jobs:
       - name: Download only the bound candidate artefact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.candidate-id }}
+          artifact-ids: ${{ needs.candidate.outputs.candidate-id }}
           path: candidate
 
       - name: Verify the downloaded candidate inventory
@@ -477,13 +659,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python "$GITHUB_WORKSPACE/policy/scripts/python_release.py" verify-candidate \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          RELEASE_POLICY="$(release_policy_bin)"
+          "$RELEASE_POLICY" python-release verify-candidate \
             --directory candidate \
-            --stem "${{ needs.build.outputs.stem }}" \
-            --version "${{ needs.build.outputs.version }}" \
-            --tag "${{ needs.build.outputs.tag }}" \
+            --stem "${{ needs.candidate.outputs.stem }}" \
+            --version "${{ needs.candidate.outputs.version }}" \
+            --tag "${{ needs.candidate.outputs.tag }}" \
             --repository "$GITHUB_REPOSITORY" \
-            --commit "${{ needs.build.outputs.commit }}" \
+            --commit "${{ needs.candidate.outputs.commit }}" \
             --policy-sha "$MODULE_SHA" \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT"
@@ -493,9 +678,9 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
-            candidate/${{ needs.build.outputs.stem }}-${{ needs.build.outputs.version }}-py3-none-any.whl
-            candidate/${{ needs.build.outputs.stem }}-${{ needs.build.outputs.version }}.tar.gz
-            candidate/${{ needs.build.outputs.stem }}-${{ needs.build.outputs.version }}.spdx.json
+            candidate/${{ needs.candidate.outputs.stem }}-${{ needs.candidate.outputs.version }}-py3-none-any.whl
+            candidate/${{ needs.candidate.outputs.stem }}-${{ needs.candidate.outputs.version }}.tar.gz
+            candidate/${{ needs.candidate.outputs.stem }}-${{ needs.candidate.outputs.version }}.spdx.json
             candidate/release-manifest.json
             candidate/SHA256SUMS
 
@@ -509,7 +694,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bundle="candidate/${{ needs.build.outputs.stem }}-${{ needs.build.outputs.version }}.intoto.jsonl"
+          bundle="candidate/${{ needs.candidate.outputs.stem }}-${{ needs.candidate.outputs.version }}.intoto.jsonl"
           test ! -e "$bundle"
           cp -- "$BUNDLE_PATH" "$bundle"
           # Exactly one Sigstore bundle on one JSON line.
@@ -519,8 +704,8 @@ jobs:
       - name: Attest the wheel SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: candidate/${{ needs.build.outputs.stem }}-${{ needs.build.outputs.version }}-py3-none-any.whl
-          sbom-path: candidate/${{ needs.build.outputs.stem }}-${{ needs.build.outputs.version }}.spdx.json
+          subject-path: candidate/${{ needs.candidate.outputs.stem }}-${{ needs.candidate.outputs.version }}-py3-none-any.whl
+          sbom-path: candidate/${{ needs.candidate.outputs.stem }}-${{ needs.candidate.outputs.version }}.spdx.json
 
       - name: Verify signer, source, ref and SBOM attestations
         env:
@@ -529,9 +714,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base="candidate/${{ needs.build.outputs.stem }}-${{ needs.build.outputs.version }}"
-          tag="${{ needs.build.outputs.tag }}"
-          commit="${{ needs.build.outputs.commit }}"
+          base="candidate/${{ needs.candidate.outputs.stem }}-${{ needs.candidate.outputs.version }}"
+          tag="${{ needs.candidate.outputs.tag }}"
+          commit="${{ needs.candidate.outputs.commit }}"
           signer="ryanduguid/release-policy/.github/workflows/release-python.yml"
           assets=(
             "$base-py3-none-any.whl"
@@ -569,8 +754,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag="${{ needs.build.outputs.tag }}"
-          expected_commit="${{ needs.build.outputs.commit }}"
+          tag="${{ needs.candidate.outputs.tag }}"
+          expected_commit="${{ needs.candidate.outputs.commit }}"
           remote_tag_commit="$(git ls-remote \
             "https://github.com/$GITHUB_REPOSITORY.git" \
             "refs/tags/$tag^{}" | cut -f1)"
@@ -579,17 +764,17 @@ jobs:
           test "$GITHUB_SHA" = "$expected_commit"
           . policy/scripts/gates.sh
           gate_main_contains "$expected_commit" "$GITHUB_REPOSITORY" \
-            "${{ needs.build.outputs.source-directory }}"
+            "${{ needs.candidate.outputs.source-directory }}"
           gate_no_existing_release "$tag" "$GITHUB_REPOSITORY"
 
       - name: Create, inspect and publish the immutable release
         env:
-          ARTIFACT_STEM: ${{ needs.build.outputs.stem }}
-          EXPECTED_COMMIT: ${{ needs.build.outputs.commit }}
+          ARTIFACT_STEM: ${{ needs.candidate.outputs.stem }}
+          EXPECTED_COMMIT: ${{ needs.candidate.outputs.commit }}
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.build.outputs.tag }}
-          RELEASE_VERSION: ${{ needs.build.outputs.version }}
-          SOURCE_DIRECTORY: ${{ needs.build.outputs.source-directory }}
+          RELEASE_TAG: ${{ needs.candidate.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.candidate.outputs.version }}
+          SOURCE_DIRECTORY: ${{ needs.candidate.outputs.source-directory }}
           SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}
         shell: bash
         run: |

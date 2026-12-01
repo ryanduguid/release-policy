@@ -9,11 +9,34 @@ import argparse
 import os
 import re
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Sequence
 
 from git_revision import resolve_commit
-from python_release import validate_source_syntax
+
+_SOURCE_PART = re.compile(r"[A-Za-z0-9._-]+\Z")
+
+
+def validate_source_syntax(supplied: str) -> str:
+    """Return supplied, a relative POSIX directory of safe parts, or '.'."""
+
+    if supplied == ".":
+        return "."
+    if (
+        not supplied
+        or "\\" in supplied
+        or re.match(r"^[A-Za-z]:/", supplied)
+        or any(ord(character) < 32 or ord(character) == 127 for character in supplied)
+    ):
+        raise ValueError("source-directory must be a relative POSIX directory")
+    relative = PurePosixPath(supplied)
+    parts = supplied.split("/")
+    if relative.is_absolute() or any(
+        part in {"", ".", ".."} or _SOURCE_PART.fullmatch(part) is None
+        for part in parts
+    ):
+        raise ValueError("source-directory must be a relative POSIX directory")
+    return relative.as_posix()
 
 _ARCHIVE_FORMATS = (("zip", ".zip"), ("tar.gz", ".tar.gz"))
 _GIT_CONFIG = (
