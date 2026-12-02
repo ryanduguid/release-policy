@@ -1,10 +1,10 @@
 # The Rust CLI
 
 `release-policy` is a single Rust binary that reimplements the policy scripts
-under `scripts/`. `release-python.yml` and `scripts/gates.sh` now call the
-published `v0.7.0` binary for `python-release` (`scripts/python_release.py` is
-retired); the other reusable workflows still run the remaining Python scripts
-until reviewed changes switch them over.
+under `scripts/`. The published `v0.7.0` binary handles `python-release` in
+`release-python.yml` and `build-release-archives` in `publish-archives.yml` and
+`release-binary.yml`. `scripts/gates.sh` uses the same pinned binary for release
+checks.
 
 A `v*` tag releases it through this repository's own binary family:
 `.github/workflows/release.yml` calls `release-binary.yml` at a merged commit,

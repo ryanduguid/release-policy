@@ -168,14 +168,16 @@ jobs:
           version="${{ steps.release.outputs.version }}"
           commit="${{ steps.release.outputs.commit }}"
           dist="${{ steps.inputs.outputs.source-path }}/dist"
-          python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
             --commit "$commit" \
             --prefix "${{ steps.release.outputs.prefix }}" \
             --source-directory "${{ steps.inputs.outputs.source-directory }}" \
             --output-base "${{ steps.inputs.outputs.source-path }}/dist/$stem-$version"
           # Each skill upload ZIP is built from the tagged tree like the
           # source archives; only its ZIP ships.
-          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           skills="$(expand_skill_archives "$commit" \
             "${{ steps.inputs.outputs.source-directory }}" "$SKILL_ARCHIVES")"
           # A <parent>/* line, which expand_skill_archives has checked is the only
@@ -187,7 +189,7 @@ jobs:
           fi
           while IFS= read -r skill; do
             [[ -n "$skill" ]] || continue
-            python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+            "$rp" build-release-archives \
               --commit "$commit" --prefix "${skill##*/}/" --source-directory "$skill" \
               --output-base "$RUNNER_TEMP/skill-archives/$stem-$version-${skill##*/}"
             mv -- "$RUNNER_TEMP/skill-archives/$stem-$version-${skill##*/}.zip" "$skill_zips/"

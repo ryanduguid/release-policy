@@ -262,7 +262,10 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             self.assertIn('--data-files "$DATA_FILES"', receive)
             self.assertIn("DATA_FILES: ${{ inputs.data-files }}\n", receive)
             sources = self.step(job, "Build deterministic source archives")
-            self.assertIn("policy/scripts/build_release_archives.py", sources)
+            self.assertIn("unset RELEASE_POLICY_BIN", sources)
+            self.assertIn('rp="$(release_policy_bin)"', sources)
+            self.assertIn('"$rp" build-release-archives', sources)
+            self.assertNotIn("build_release_archives.py", sources)
             for target, _, label in TARGETS:
                 with self.subTest(target=target):
                     download = self.step(job, f"Download the {label} build artefact")

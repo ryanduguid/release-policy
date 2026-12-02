@@ -1048,7 +1048,10 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertRegex(core, r"\^\[0-9a-f\]\{40\}\$")
         self.assertIn('test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"', core)
         self.assertIn('$GITHUB_WORKSPACE/policy/scripts/gates.sh', core)
-        self.assertIn('$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py', core)
+        self.assertIn("unset RELEASE_POLICY_BIN", core)
+        self.assertIn('rp="$(release_policy_bin)"', core)
+        self.assertEqual(core.count('"$rp" build-release-archives'), 2)
+        self.assertNotIn("build_release_archives.py", core)
         self.assertIn('$GITHUB_WORKSPACE/policy/scripts/publish_archives.sh', core)
         self.assertNotIn("../policy/scripts/", policy_code)
         for forbidden in (

@@ -381,7 +381,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
             --commit "$GITHUB_SHA" \
             --prefix "$STEM-$VERSION/" \
             --source-directory "$SOURCE_DIRECTORY" \
@@ -727,7 +730,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
             --commit "$COMMIT" \
             --prefix "$PREFIX" \
             --source-directory "$SOURCE_DIRECTORY" \
@@ -1167,7 +1173,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
             --commit "$COMMIT" \
             --prefix "$PREFIX" \
             --source-directory "$SOURCE_DIRECTORY" \
