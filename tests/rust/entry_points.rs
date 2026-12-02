@@ -79,3 +79,27 @@ fn a_refused_archive_build_prints_one_line_and_exits_1() {
     );
     assert!(!repo.path("dist").exists());
 }
+
+#[test]
+fn crate_readback_refuses_an_invalid_sha256_before_contacting_the_index() {
+    let repo = Repo::new();
+    let out = cli(
+        repo.root(),
+        &[
+            "verify-crate",
+            "--name",
+            "my-crate",
+            "--version",
+            "1.0.0",
+            "--sha256",
+            "invalid",
+        ],
+        "",
+    );
+    assert_eq!(out.code, 1);
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        out.stderr,
+        "release-policy: expected a 64-hex SHA-256 checksum\n"
+    );
+}

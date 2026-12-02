@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use clap::Subcommand;
+use release_policy::{Result, common::print, verify_crate::CratesIndex};
 use std::path::PathBuf;
 
 use super::cli_checks::{AttributionArgs, CanariesArgs, EgressArgs, RequiredArgs, ReviewsArgs};
@@ -29,11 +30,20 @@ pub(super) enum CheckCommand {
     /// Require the consumer's mandatory checks to have succeeded for the exact release commit (scripts/required_checks.py)
     #[command(name = "required-checks", alias = "required_checks")]
     RequiredChecks(RequiredArgs),
+    /// Verify a published crate against its approved SHA-256 checksum
+    VerifyCrate {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        sha256: String,
+    },
 }
 
 impl CheckCommand {
-    pub(super) fn execute(self) -> i32 {
-        match self {
+    pub(super) fn execute(self) -> Result<i32> {
+        Ok(match self {
             Self::AttributionStatus(args) => args.execute(),
             Self::CheckReviews(args) => args.execute(),
             Self::CheckCanaries(args) => args.execute(),
@@ -42,6 +52,17 @@ impl CheckCommand {
             Self::CommitMsg { message } => release_policy::commit_msg::run(&message, |name| {
                 std::env::var_os(name).map(std::ffi::OsString::into_encoded_bytes)
             }),
-        }
+            Self::VerifyCrate {
+                name,
+                version,
+                sha256,
+            } => {
+                print(
+                    &CratesIndex::crates_io().verify(&name, &version, &sha256)?,
+                    false,
+                );
+                0
+            }
+        })
     }
 }

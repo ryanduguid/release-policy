@@ -228,7 +228,7 @@ fn output(value: &serde_json::Value, lines: &[&str], format: &str) {
 fn execute(cli: Cli) -> Result<i32> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     match cli.command {
-        Command::Checks(command) => return Ok(command.execute()),
+        Command::Checks(command) => return command.execute(),
         Command::Archives(command) => command.execute(&cwd)?,
         Command::PythonRelease { command } => run_python_release(command)?,
         Command::VerifySkills { command } => return Ok(run_verify_skills(&cwd, command)),

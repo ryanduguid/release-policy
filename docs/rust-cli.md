@@ -156,6 +156,14 @@ SHA-256 of its `x86_64-unknown-linux-musl` archive from that release's
 The archive holds the binary at its top level beside the licence documents.
 Consumers switch after a release carries the command.
 
+## crates.io read-back
+
+`release-policy verify-crate --name <name> --version <X.Y.Z> --sha256 <digest>`
+compares the approved `.crate` digest with the exact Cargo sparse index entry.
+It refuses absent, ambiguous, yanked or mismatched versions. Run the command
+before installing that version from the registry. See
+[verifying a crates.io release](binary-consumers.md#verifying-a-cratesio-release).
+
 ## Differences from the scripts
 
 These are the only known behaviour differences. None makes a failing run pass;
