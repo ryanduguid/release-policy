@@ -18,5 +18,5 @@ rules:
       # pin family tests require these relative calls.
       - no-ai-attribution.yml:40
       - release-archive.yml:165
-      - release-skills.yml:99
-      - release-skills.yml:110
+      - release-skills.yml:98
+      - release-skills.yml:109
