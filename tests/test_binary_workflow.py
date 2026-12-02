@@ -51,7 +51,7 @@ CANARY_AUDIT = ROOT / "scripts" / "audit_binary_canaries.sh"
 LOCKFILE_AUDIT = ROOT / "scripts" / "audit_lockfiles.sh"
 LANES = ROOT / "scripts" / "rustsec_lanes.sh"
 CARGO_AUDIT = "0.22.2"
-INPUTS = ("artifact-stem", "binary", "data-files", "source-directory", "tag-prefix",
+INPUTS = ("artifact-stem", "crate-registry", "binary", "data-files", "source-directory", "tag-prefix",
           "required-checks", "dry-run")
 # Every release asset, as publish_binaries.sh uploads it.
 ASSETS = (
@@ -91,6 +91,10 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertEqual(INPUTS, self.mapping_keys(inputs, indent=6))
         self.assertEqual("true", self.mapping_value(
             self.mapping_block(inputs, "required-checks", indent=6), "required", indent=8))
+        registry = self.mapping_block(inputs, "crate-registry", indent=6)
+        self.assertEqual("false", self.mapping_value(registry, "required", indent=8))
+        self.assertEqual("string", self.mapping_value(registry, "type", indent=8))
+        self.assertEqual("none", self.mapping_value(registry, "default", indent=8))
         dry_run = self.mapping_block(inputs, "dry-run", indent=6)
         self.assertEqual("false", self.mapping_value(dry_run, "required", indent=8))
         self.assertEqual("boolean", self.mapping_value(dry_run, "type", indent=8))
@@ -127,6 +131,18 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         archive = (WORKFLOWS / "release-archive.yml").read_text(encoding="utf-8")
         archive_jobs = self.mapping_block(archive, "jobs", indent=0)
         self.assertEqual(self.mapping_block(archive_jobs, "checks", indent=2), self.job("checks"))
+
+    def test_each_job_that_checks_the_manifest_uses_the_registry_input(self) -> None:
+        for job_name, step_name in (
+            ("build", "Read the release version and binary"),
+            ("admit", "Read the release version, binary and package"),
+            ("publish", "Require the Cargo package, binary and toolchain to match the release"),
+            ("dry-run", "Require the Cargo package, binary and toolchain to match the release"),
+        ):
+            with self.subTest(job=job_name):
+                step = self.step(self.job(job_name), step_name)
+                self.assertIn("CRATE_REGISTRY: ${{ inputs.crate-registry }}\n", step)
+                self.assertIn('--crate-registry "$CRATE_REGISTRY"', step)
 
     def test_build_matrix_is_the_fixed_targets_each_on_its_own_runner(self) -> None:
         build = self.job("build")
