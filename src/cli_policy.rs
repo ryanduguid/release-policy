@@ -43,6 +43,15 @@ pub(super) enum CheckCommand {
 
 impl CheckCommand {
     pub(super) fn execute(self) -> Result<i32> {
+        self.execute_with_verifier(|name, version, sha256| {
+            CratesIndex::crates_io().verify(name, version, sha256)
+        })
+    }
+
+    fn execute_with_verifier(
+        self,
+        verify: impl FnOnce(&str, &str, &str) -> Result<String>,
+    ) -> Result<i32> {
         Ok(match self {
             Self::AttributionStatus(args) => args.execute(),
             Self::CheckReviews(args) => args.execute(),
@@ -57,12 +66,34 @@ impl CheckCommand {
                 version,
                 sha256,
             } => {
-                print(
-                    &CratesIndex::crates_io().verify(&name, &version, &sha256)?,
-                    false,
-                );
+                print(&verify(&name, &version, &sha256)?, false);
                 0
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crate_verification_returns_success_after_the_verifier_accepts() {
+        let digest = "a".repeat(64);
+        let command = CheckCommand::VerifyCrate {
+            name: "my-crate".into(),
+            version: "1.2.3".into(),
+            sha256: digest.clone(),
+        };
+        let status = command
+            .execute_with_verifier(|name, version, sha256| {
+                assert_eq!(
+                    (name, version, sha256),
+                    ("my-crate", "1.2.3", digest.as_str())
+                );
+                Ok("Verified my-crate 1.2.3 in the crates.io index\n".into())
+            })
+            .unwrap();
+        assert_eq!(status, 0);
     }
 }
