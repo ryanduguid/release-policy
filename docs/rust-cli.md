@@ -110,6 +110,12 @@ the Wave 2 portability notes. The shell scripts stay shell.
 
 ## The gate check
 
+Release Policy's CI and CodeQL aggregate gates use the published Rust binary.
+The shared skill verifier, skill release guard and pin-lag job use the same
+release. Each job verifies the release archive and executable via
+`scripts/gates.sh`. The shared skill verifier sets up Python 3.14 for the
+consumer's Python checks.
+
 `release-policy check-gates` is `.github/ci/check_gates.py`, which consumers
 copied byte for byte into their own `.github/ci/`. It takes the script's
 arguments and environment (`WORKFLOW GATE [--exempt JOB ...] [--no-results]`,

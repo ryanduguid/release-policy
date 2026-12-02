@@ -249,10 +249,7 @@ fn real_skill_families_share_the_verifier_inputs() {
     let release = pin_families::inputs(entry("release-skills"), "HEAD", checkout()).unwrap();
     assert_eq!(
         verifier,
-        set(&[
-            ".github/workflows/verify-skills.yml",
-            "scripts/verify_skills.py"
-        ])
+        set(&[".github/workflows/verify-skills.yml", "scripts/gates.sh"])
     );
     assert!(verifier.is_subset(&release) && verifier != release);
 }

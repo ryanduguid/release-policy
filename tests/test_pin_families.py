@@ -141,7 +141,7 @@ class PinFamilyTests(unittest.TestCase):
     def test_real_skill_families_share_the_verifier_inputs(self) -> None:
         verifier = pin_families.inputs(pin_families.FAMILIES["verify-skills"], "HEAD")
         release = pin_families.inputs(pin_families.FAMILIES["release-skills"], "HEAD")
-        self.assertEqual(verifier, {".github/workflows/verify-skills.yml", "scripts/verify_skills.py"})
+        self.assertEqual(verifier, {".github/workflows/verify-skills.yml", "scripts/gates.sh"})
         self.assertLess(verifier, release)
 
     def test_only_the_moved_families_are_named(self) -> None:

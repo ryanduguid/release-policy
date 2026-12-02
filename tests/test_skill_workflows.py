@@ -198,14 +198,6 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         self.assertIsNotNone(match, f"step is missing: {name}")
         return match.group(1)
 
-    def folded_run_lines(self, step: str) -> tuple[str, ...]:
-        match = re.search(
-            r"(?m)^        run: >-\n((?:^          .*\n?)+)",
-            step,
-        )
-        self.assertIsNotNone(match, "folded run command is missing")
-        return tuple(line[10:] for line in match.group(1).splitlines())
-
     def workflow_inputs(self, workflow: str) -> tuple[tuple[str, str], ...]:
         self.assert_top_level_skeleton(workflow)
         trigger = self.mapping_block(workflow, "on", indent=0)
@@ -319,14 +311,17 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn('[[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]]', verify)
         self.assertIn('test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"', verify)
 
-    def test_verification_workflow_runs_the_fixed_python_314_verifier(self) -> None:
+    def test_verification_workflow_runs_the_published_verifier_with_python_314_available(self) -> None:
         verify = self.job_block(self.read_workflow("verify-skills.yml"), "verify")
 
         self.assertIn(f"uses: actions/setup-python@{SETUP_PYTHON_SHA}", verify)
         self.assertRegex(verify, r'(?m)^          python-version: "3\.14"$')
         self.assertRegex(verify, r"(?m)^        working-directory: consumer$")
-        self.assertIn("python ../policy/scripts/verify_skills.py verify", verify)
-        self.assertIn('--mode "$SKILLS_VERIFICATION_MODE"', verify)
+        step = self.step_block(verify, "Run fixed skill-pack verification")
+        self.assertIn("unset RELEASE_POLICY_BIN", step)
+        self.assertIn(". ../policy/scripts/gates.sh", step)
+        self.assertIn('rp="$(release_policy_bin)"', step)
+        self.assertIn('"$rp" verify-skills verify --mode "$SKILLS_VERIFICATION_MODE"', step)
 
     def test_release_workflow_has_closed_interface_without_secrets_or_outputs(self) -> None:
         workflow = self.read_workflow("release-skills.yml")
@@ -376,20 +371,18 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
             self.permission_map(guard, indent=4),
             {"contents": "read", "actions": "read"},
         )
-        self.assertEqual(self.mapping_keys(guard_step, indent=8), ("env", "run"))
+        self.assertEqual(self.mapping_keys(guard_step, indent=8), ("env", "shell", "run"))
         self.assertNotRegex(
             guard_step,
             rf"(?m)^        {self.yaml_key('continue-on-error')}\s*:",
         )
         self.assertNotIn("|| true", guard_step)
-        self.assertEqual(
-            self.folded_run_lines(guard_step),
-            (
-                "python policy/scripts/verify_skills.py guard-release",
-                '--mode "$SKILLS_VERIFICATION_MODE"',
-                '--tag "$RELEASE_TAG"',
-            ),
-        )
+        self.assertNotIn("actions/setup-python", guard)
+        self.assertIn("unset RELEASE_POLICY_BIN", guard_step)
+        self.assertIn(". policy/scripts/gates.sh", guard_step)
+        self.assertIn('rp="$(release_policy_bin)"', guard_step)
+        self.assertIn('"$rp" verify-skills guard-release --mode "$SKILLS_VERIFICATION_MODE" --tag "$RELEASE_TAG"',
+                      guard_step)
         self.assertIn("RELEASE_TAG: ${{ github.ref_name }}", guard_step)
         checks_step = self.step_block(
             guard, "Require the mandatory consumer checks for this exact commit"

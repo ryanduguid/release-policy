@@ -5,7 +5,7 @@ only when its pin moves, and every moved pin costs that repository a pull reques
 CI run. Move only the pins whose family changed:
 
 ```bash
-python scripts/pin_families.py <old-commit> <new-commit>
+release-policy pin-families <old-commit> <new-commit>
 ```
 
 It prints `keep the pin` or the changed files for each of 7 families: `release-python`,
@@ -24,7 +24,7 @@ declares today to `main`, one consumer per family: each canary in `canaries.json
 the skills canary's attribution and VirusTotal callers. It warns for each family owing a
 re-pin and fails only when it cannot read or compare a pin.
 
-The skill verifier has its own consumer pin. Changes to its workflow or script move both
+The skill verifier has its own consumer pin. Changes to its workflow or binary resolver move both
 `verify-skills` and `release-skills`; changes confined to release dependencies leave the
 verifier pin unchanged.
 
