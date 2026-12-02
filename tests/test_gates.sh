@@ -736,6 +736,30 @@ missing_policy_bin() {
 }
 expect_fail "missing RELEASE_POLICY_BIN fails closed" missing_policy_bin
 
+test_required_checks_gate() (
+  set -e
+  local work checks
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  checks=$'build\nlint (3.14)'
+  cat > "$work/release-policy" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == "required-checks --repository ryanduguid/example --commit $EXPECTED_COMMIT --wait-seconds 600" ]] || exit 1
+[[ "$(cat)" == "$EXPECTED_CHECKS" ]] || exit 1
+exit "$GATE_EXIT"
+EOF
+  chmod +x "$work/release-policy"
+  export RELEASE_POLICY_BIN="$work/release-policy" EXPECTED_COMMIT="$head_commit" EXPECTED_CHECKS="$checks"
+  export GATE_EXIT=0
+  gate_required_checks "$head_commit" ryanduguid/example "$checks" || return 1
+  export GATE_EXIT=3
+  local status=0
+  gate_required_checks "$head_commit" ryanduguid/example "$checks" || status=$?
+  [[ "$status" -eq 3 ]] || return 1
+  ! RELEASE_POLICY_BIN="$work/missing" gate_required_checks "$head_commit" ryanduguid/example "$checks"
+)
+run_case "required checks gate preserves input, arguments and failure status" test_required_checks_gate
+
 make_rp_shim() {
   local dest="$1" include_sha="$2" cmd real cmds
   mkdir -p "$dest"

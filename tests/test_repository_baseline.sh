@@ -24,7 +24,7 @@ root = Path(sys.argv[1]).resolve()
 # workflow documents. Keeping action pins and permission maps inside the exact
 # workflow documents avoids a second, drift-prone representation here.
 CANONICAL_SHA256 = {
-    "docs/release-preflight.md": "cd8792460abe261325180c9db3f3e6e3d95f1b8cc294ebd990bc6693dcac570e",
+    "docs/release-preflight.md": "07b0d571c04fb8f746d20ea951e91cd0d314583aaa0c90f7d8de0a3069ceda89",
     "docs/attribution-policy-stage2.yml": "e8e9921e796bb308117778d8444b21e01f8d6b04a45bc37ad49a3a8f18b2fde2",
     ".github/workflows/pr-review-central.yml": "b17d9cf3d7758d71122e068df7dc2c4e264433de6cb20a8d70bf8900ac7d5841",
     ".github/pr-review-build-wheels.txt": "567614fc86335120c54ed44c43f431dc5b618ff95e1ed4a19b423e32227e94dd",
@@ -43,13 +43,13 @@ CANONICAL_SHA256 = {
     ".github/workflows/no-ai-attribution.yml": "2c517d6f7eda8667c8a2eba186ef15d9e27b4c91d4617a39083b0a31f26f2834",
     ".github/workflows/attribution-policy.yml": "007cb9c3ab9f2da43893cdbbcf0293bf3f9935a28cf59c59256676c05c1cfdae",
     ".github/workflows/attribution-repin.yml": "310f3c875f502ce59a1ca9258fbc3275db44c16b16838cb02a1161c4247cf139",
-    ".github/workflows/publish-archives.yml": "8284b63bd40f6750d61ce183617a877f09e7c4760763345d49490a984c9f41ef",
-    ".github/workflows/release-archive.yml": "21dee8370a36f36d406a83197c2d42ce98d929eb87ce8bd086d740eca5faaac4",
-    ".github/workflows/release-binary.yml": "e4d149ddca36c4f52a4bdc1dda46c1b90a759743108fab0432c6333591856433",
+    ".github/workflows/publish-archives.yml": "ca32741e74486fa286c536075a53918d96e9f8d331d61edb30601c4a514529df",
+    ".github/workflows/release-archive.yml": "dc89508b9ad4a4b45d2f115344cd1e046995a0b6ece5f8b815a0bb835df1fde9",
+    ".github/workflows/release-binary.yml": "c929ec7579463b55571ee42d3c73dae4de075d50b49470214aec5f72718aa6a0",
     ".github/workflows/release-disposable-binary-canary.yml": "ef854cbacad2751e93dcc3a819ac59e4bf1c3bc7f0a6098a00c78cb44acfe5d8",
-    ".github/workflows/release-python.yml": "51f9376b932510a1dde761a1eaa2d6cc613f5b68a41a02a4ba27dcd3e230089d",
+    ".github/workflows/release-python.yml": "fdcbfce93701596f3bf3ca2bbc0747559fc2bbe616b984950256d5501be1749e",
     ".github/workflows/release.yml": "418295f8db5cb3c68db3a93dc8cbdb6c59ee712045e133fa301ebe49ca111c37",
-    ".github/workflows/release-skills.yml": "08294e3b687f3549dc5d6fdb3f686f34ae94d7ca44983e2701afe0a086a1434e",
+    ".github/workflows/release-skills.yml": "0225355972e00581dc4debc6d3a609f7c794c7b231fe5ead388ff3f0cffabf9c",
     ".github/workflows/verify-skills.yml": "32a1bf89b606b6d97dbfa5c2b15d2b94708327cef1ca5d2f1bcd01d5589a8727",
     ".github/workflows/virustotal-release.yml": "08893856bdfedaa6083f91bf4f5e47ddf1e5c78fb1701b45c034713846491551",
     "README.md": "cf89d888ce31e7b416f8f8c83fb3895466bc45f29871544ab93464993f9bc27b",

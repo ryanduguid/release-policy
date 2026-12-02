@@ -88,11 +88,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "$REQUIRED_CHECKS" \
-            | python policy/scripts/required_checks.py \
-                --repository "$GITHUB_REPOSITORY" \
-                --commit "$GITHUB_SHA" \
-                --wait-seconds 600
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"
 
   verify:
     needs: guard

@@ -366,13 +366,12 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         )
         # The guard runs the gate, so it must outlast the gate's bounded wait.
         self.assertRegex(guard, r"(?m)^    timeout-minutes: 15$")
-        wait = int(re.search(r"--wait-seconds (\d+)", guard).group(1))  # type: ignore[union-attr]
-        self.assertLess(wait, 15 * 60)
         # The publish job calls publish-archives.yml, whose later gates accept an
         # ancestor of main, so the strict head check must run here, before the wait.
         head_check = 'gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
         self.assertIn(head_check, guard)
-        self.assertLess(guard.index(head_check), guard.index("required_checks.py"))
+        native_check = 'gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"'
+        self.assertLess(guard.index(head_check), guard.index(native_check))
         self.assertEqual(
             self.permission_map(guard, indent=4),
             {"contents": "read", "actions": "read"},
@@ -395,10 +394,11 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         checks_step = self.step_block(
             guard, "Require the mandatory consumer checks for this exact commit"
         )
-        self.assertLess(guard.index("guard-release"), guard.index("required_checks.py"))
+        self.assertLess(guard.index("guard-release"), guard.index(native_check))
         self.assertIn("REQUIRED_CHECKS: ${{ inputs.required-checks }}", checks_step)
-        self.assertIn("--wait-seconds 600", checks_step)
-        self.assertNotIn("required_checks.py", self.read_workflow("verify-skills.yml"))
+        self.assertIn("unset RELEASE_POLICY_BIN", checks_step)
+        self.assertIn(native_check, checks_step)
+        self.assertNotIn("gate_required_checks", self.read_workflow("verify-skills.yml"))
         self.assertIn(
             "SKILLS_VERIFICATION_MODE: ${{ inputs.skills-verification-mode }}",
             guard_step,

@@ -113,6 +113,13 @@ release_policy_bin() {
   printf '%s\n' "$dest_bin"
 }
 
+gate_required_checks() {
+  local commit="$1" repository="$2" required="$3" rp
+  rp="$(release_policy_bin)" || return 1
+  printf '%s\n' "$required" \
+    | "$rp" required-checks --repository "$repository" --commit "$commit" --wait-seconds 600
+}
+
 validate_release_inputs() {
   local source_directory="$1" tag_prefix="$2" rp
   rp="$(release_policy_bin)" || return 1

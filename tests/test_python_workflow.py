@@ -269,10 +269,10 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             self.workflow,
             r"(?ms)^      required-checks:\n.*?^        required: true$",
         )
-        self.assertIn("required_checks.py", checks)
+        native_check = 'gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"'
+        self.assertIn(native_check, checks)
         self.assertIn("REQUIRED_CHECKS: ${{ inputs.required-checks }}", checks)
-        self.assertIn('--commit "$GITHUB_SHA"', checks)
-        self.assertIn("--wait-seconds 600", checks)
+        self.assertIn("unset RELEASE_POLICY_BIN", checks)
         self.assertIn("actions: read", checks)
         self.assertIn("contents: read", checks)
         for forbidden in ("contents: write", "attestations: write", "id-token: write"):
@@ -285,7 +285,7 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         # The strict head check runs before the wait; later jobs accept an ancestor.
         head_check = 'gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
         self.assertIn(head_check, checks)
-        self.assertLess(checks.index(head_check), checks.index("required_checks.py"))
+        self.assertLess(checks.index(head_check), checks.index(native_check))
         for job in (test, build, candidate, publish):
             self.assertNotIn("gate_main_matches", job)
 
@@ -293,7 +293,7 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("actions: read", test)
         self.assertNotIn("actions: read", build)
         for job in (test, build, candidate, publish):
-            self.assertNotIn("required_checks.py", job)
+            self.assertNotIn("gate_required_checks", job)
 
     def test_release_dependencies_never_restore_shared_caches(self) -> None:
         self.assertNotIn("enable-cache: true", self.workflow)
