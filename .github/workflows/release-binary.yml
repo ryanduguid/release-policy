@@ -16,6 +16,11 @@ on:
         description: Lower-case hyphenated stem used for all release assets.
         required: true
         type: string
+      crate-registry:
+        description: Registry declared by the crate manifest. Use crates-io or none.
+        required: false
+        type: string
+        default: none
       binary:
         description: >-
           Cargo binary targets to ship, separated by spaces: each the package's
@@ -206,6 +211,7 @@ jobs:
         env:
           ARTIFACT_STEM: ${{ inputs.artifact-stem }}
           BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
           SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
         working-directory: consumer
         run: |
@@ -216,7 +222,8 @@ jobs:
           )
           binary="${BINARY:-$stem}"
           python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
-            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary"
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY"
           epoch="$(git log -1 --format=%ct "$GITHUB_SHA")"
           {
             echo "stem=$stem"
@@ -350,6 +357,7 @@ jobs:
         env:
           ARTIFACT_STEM: ${{ inputs.artifact-stem }}
           BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
           SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
         shell: bash
         run: |
@@ -360,7 +368,8 @@ jobs:
           )
           binary="${BINARY:-$stem}"
           package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
-            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary")"
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY")"
           {
             echo "stem=$stem"
             echo "version=$version"
@@ -694,6 +703,7 @@ jobs:
         working-directory: consumer
         env:
           BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
           SOURCE_DIRECTORY: ${{ steps.release.outputs.source-directory }}
           STEM: ${{ steps.release.outputs.stem }}
           VERSION: ${{ steps.release.outputs.version }}
@@ -702,7 +712,8 @@ jobs:
           set -euo pipefail
           binary="${BINARY:-$STEM}"
           package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
-            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary")"
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY")"
           python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" toolchain \
             --source "$SOURCE_DIRECTORY" --root .
           {
@@ -1132,6 +1143,7 @@ jobs:
         working-directory: consumer
         env:
           BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
           SOURCE_DIRECTORY: ${{ steps.release.outputs.source-directory }}
           STEM: ${{ steps.release.outputs.stem }}
           VERSION: ${{ steps.release.outputs.version }}
@@ -1140,7 +1152,8 @@ jobs:
           set -euo pipefail
           binary="${BINARY:-$STEM}"
           package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
-            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary")"
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY")"
           python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" toolchain \
             --source "$SOURCE_DIRECTORY" --root .
           {

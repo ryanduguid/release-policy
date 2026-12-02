@@ -536,6 +536,21 @@ class CargoTests(Fixture):
         with self.assertRaisesRegex(ValueError, "neither the package"):
             binary_release.cargo_package(malformed_bins, "1.2.3", "other")
 
+    def test_crates_io_requires_the_exact_registry_allowlist(self) -> None:
+        for publish in (
+            "false", "true", "[]", '"crates-io"', '["other"]',
+            '["crates-io", "other"]', '["crates-io", "crates-io"]',
+        ):
+            path = self.manifest(PACKAGE.replace("publish = false", f"publish = {publish}"))
+            with self.subTest(publish=publish), self.assertRaisesRegex(
+                ValueError, r'must set publish = \["crates-io"\]'
+            ):
+                binary_release.cargo_package(path, "1.2.3", "example", crates_io=True)
+        path = self.manifest(PACKAGE.replace("publish = false", 'publish = ["crates-io"]'))
+        self.assertEqual(
+            binary_release.cargo_package(path, "1.2.3", "example", crates_io=True), "example"
+        )
+
     def test_inherited_missing_malformed_or_linked_metadata_is_refused(self) -> None:
         for text, message in (
             ('[package]\nname = "example"\nversion.workspace = true\n', "workspace inheritance"),

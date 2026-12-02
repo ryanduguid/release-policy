@@ -73,6 +73,9 @@ struct BinaryCargoPackageArgs {
     binary: String,
     #[arg(long)]
     manifest: String,
+    /// Registry declared by the crate manifest.
+    #[arg(long, default_value = "none", value_parser = ["none", "crates-io"])]
+    crate_registry: String,
 }
 
 #[derive(Args)]
@@ -253,7 +256,12 @@ fn run_binary_release(command: BinaryReleaseCommand) -> Result<String> {
 }
 
 fn run_binary_cargo_package(a: BinaryCargoPackageArgs) -> Result<String> {
-    binary_release::cargo_package(&confined_path(&a.manifest)?, &a.version, &a.binary)
+    binary_release::cargo_package_with_registry(
+        &confined_path(&a.manifest)?,
+        &a.version,
+        &a.binary,
+        a.crate_registry == "crates-io",
+    )
 }
 
 fn run_binary_toolchain(a: BinaryToolchainArgs) -> Result<String> {

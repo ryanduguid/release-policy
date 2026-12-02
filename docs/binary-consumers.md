@@ -68,7 +68,10 @@ names its TLS and DNS tests here; the release workflow cannot know them.
 - A tracked `VERSION` file with one `MAJOR.MINOR.PATCH` line, equal to the tag
   version and to the literal `[package] version` in `Cargo.toml`. Workspace
   inheritance of the name or version is refused.
-- `publish = false` in `[package]`: binaries ship on GitHub Releases only.
+- `publish = false` in `[package]` for the default `crate-registry: none`.
+  For a crate released separately on crates.io, set `crate-registry: crates-io`
+  in the workflow and `publish = ["crates-io"]` in the manifest. In both modes,
+  the workflow publishes the binaries to GitHub Releases.
 - Code and tests that build and pass on each target below, and an
   executable that answers `--version` with a first line ending in the
   version, for each binary shipped.
