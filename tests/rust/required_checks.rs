@@ -1238,16 +1238,18 @@ fn a_failed_or_missing_check_returns_without_waiting_for_other_pending_checks() 
 
 #[test]
 fn the_documented_wait_succeeds_late_and_fails_when_it_expires() {
-    let workflow = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/release-skills.yml"),
-    )
-    .unwrap();
+    let script =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/gates.sh"))
+            .unwrap();
+    let (_, gates) = script.split_once("\ngate_required_checks() {").unwrap();
+    let (gate, _) = gates.split_once("\n}").unwrap();
     let wait: u64 = regex::Regex::new(r"--wait-seconds (\d+)")
         .unwrap()
-        .captures(&workflow)
+        .captures(gate)
         .unwrap()[1]
         .parse()
         .unwrap();
+    assert_eq!(wait, 600);
     for (elapsed, expected) in [(360.0, true), (wait as f64 + 30.0, false)] {
         let github = std::cell::RefCell::new(complete_success());
         github.borrow_mut().jobs.get_mut(&10).unwrap()[0] = queued(1, "lint");
