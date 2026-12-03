@@ -100,7 +100,6 @@ struct IndexEntry {
 fn require_checksum(index: &str, name: &str, version: &str, checksum: &str) -> Result<()> {
     let mut matching = None;
     for line in index.lines() {
-        let line = line.trim_start();
         if !line.starts_with('{') {
             return Err(format!(
                 "invalid Cargo index for {name}: expected a JSON object"
@@ -193,6 +192,9 @@ mod tests {
         assert!(verify("{}").contains("invalid Cargo index"));
         let positional_entry = json!(["my-crate", "1.0.0", DIGEST, false]);
         assert!(verify(&positional_entry.to_string()).contains("expected a JSON object"));
+        for prefix in [" ", "\u{b}"] {
+            assert!(verify(&format!("{prefix}{chosen}")).contains("expected a JSON object"));
+        }
         let duplicate = chosen
             .to_string()
             .replace("\"yanked\":false", "\"yanked\":true,\"yanked\":false");
