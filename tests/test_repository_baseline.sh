@@ -42,7 +42,7 @@ CANONICAL_SHA256 = {
     ".github/workflows/scorecard.yml": "0cfb357dd0c38ab298a1c761f83f8c087997b05b6038a838ee27655a9199780c",
     ".github/workflows/no-ai-attribution.yml": "2c517d6f7eda8667c8a2eba186ef15d9e27b4c91d4617a39083b0a31f26f2834",
     ".github/workflows/attribution-policy.yml": "007cb9c3ab9f2da43893cdbbcf0293bf3f9935a28cf59c59256676c05c1cfdae",
-    ".github/workflows/attribution-repin.yml": "310f3c875f502ce59a1ca9258fbc3275db44c16b16838cb02a1161c4247cf139",
+    ".github/workflows/attribution-repin.yml": "54063185fe65d490ea02fe8c9f747f3ab980f6b043bbb5d390a828302d294c82",
     ".github/workflows/publish-archives.yml": "e25b2c2c3d87b2e494f4fb07599602b45a50b141d8b436cfaa005b042b8613d1",
     ".github/workflows/release-archive.yml": "dc89508b9ad4a4b45d2f115344cd1e046995a0b6ece5f8b815a0bb835df1fde9",
     ".github/workflows/release-binary.yml": "3150ca2bbecd78631a1ac43f6814f44fc4aebd8ac164b815ac02d9c83dd836fd",
