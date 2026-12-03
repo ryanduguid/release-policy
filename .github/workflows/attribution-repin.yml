@@ -50,9 +50,12 @@ jobs:
       - name: Prepare the repin patch
         id: prepare
         run: |
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          policy_bin="$(release_policy_bin)"
           target="$(git rev-parse HEAD)"
           echo "target=$target" >> "$GITHUB_OUTPUT"
-          python scripts/repin_issue.py prepare --target "$target" --patch "$RUNNER_TEMP/repin.patch"
+          "$policy_bin" repin-issue prepare --target "$target" --patch "$RUNNER_TEMP/repin.patch"
           if [ -f "$RUNNER_TEMP/repin.patch" ]; then
             echo "stale=true" >> "$GITHUB_OUTPUT"
           fi
@@ -73,7 +76,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ steps.prepare.outputs.target }}
         run: |
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          policy_bin="$(
+            unset GH_TOKEN
+            release_policy_bin
+          )"
           git fetch --quiet --no-tags origin main
-          python scripts/repin_issue.py publish --repository "$GITHUB_REPOSITORY" \
+          "$policy_bin" repin-issue publish --repository "$GITHUB_REPOSITORY" \
             --target "$TARGET" --current "$(git rev-parse FETCH_HEAD)" \
             --patch "$RUNNER_TEMP/repin.patch"
