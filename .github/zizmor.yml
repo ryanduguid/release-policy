@@ -17,6 +17,6 @@ rules:
       # The suggested $/ syntax is rejected by the pinned actionlint 1.7.12, and the
       # pin family tests require these relative calls.
       - no-ai-attribution.yml:40
-      - release-archive.yml:172
-      - release-skills.yml:101
-      - release-skills.yml:112
+      - release-archive.yml:165
+      - release-skills.yml:98
+      - release-skills.yml:109

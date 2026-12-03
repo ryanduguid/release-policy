@@ -220,12 +220,14 @@ def member_names(
     return names
 
 
-def cargo_package(manifest: Path, release_version: str, binary: str) -> str:
+def cargo_package(manifest: Path, release_version: str, binary: str,
+                  *, crates_io: bool = False) -> str:
     """The package name, once the manifest agrees with the release.
 
     The literal `[package] version` must equal the tracked VERSION, and each
     binary must be the package's own name or a declared `[[bin]]` target.
-    `publish = false` keeps the package off crates.io (Decision 7).
+    The default requires `publish = false`. Opting in to crates.io requires the
+    manifest's explicit `publish = ["crates-io"]` allowlist.
     The manifest is read as data; Cargo never runs in the publishing job.
     """
     if manifest.is_symlink():
@@ -246,7 +248,11 @@ def cargo_package(manifest: Path, release_version: str, binary: str) -> str:
     _checked(_VERSION, version, f"{manifest} package version")
     if version != release_version:
         raise ValueError(f"Cargo.toml version {version} != release version {release_version}")
-    if package.get("publish") is not False:
+    publish = package.get("publish")
+    if crates_io:
+        if publish != ["crates-io"]:
+            raise ValueError(f'{manifest} must set publish = ["crates-io"] for crate-registry crates-io')
+    elif publish is not False:
         raise ValueError(f"{manifest} must set publish = false: binaries ship on GitHub Releases only")
     bins = document.get("bin", [])
     declared = {item.get("name") for item in bins if isinstance(item, dict)} if isinstance(
@@ -769,7 +775,8 @@ def _parser() -> argparse.ArgumentParser:
             sub.add_argument("--data-files", default="")
         return sub
 
-    command("cargo-package", "--version", "--binary", paths=("--manifest",))
+    command("cargo-package", "--version", "--binary", paths=("--manifest",)).add_argument(
+        "--crate-registry", choices=("none", "crates-io"), default="none")
     command("toolchain", paths=("--source", "--root"))
     command("package", "--binary", "--target", "--stem", "--version", "--epoch",
             paths=("--executables", "--source", "--root", "--output-dir"), data=True)
@@ -792,7 +799,7 @@ def _run(arguments: argparse.Namespace) -> str:
     match arguments.command:
         case "cargo-package":
             return cargo_package(_confined(arguments.manifest), arguments.version,
-                                 arguments.binary)
+                                 arguments.binary, crates_io=arguments.crate_registry == "crates-io")
         case "toolchain":
             return toolchain(_confined(arguments.source), _confined(arguments.root))
         case "package":

@@ -281,6 +281,56 @@ fn validation_names_documents_and_data_files() {
 }
 
 #[test]
+fn cargo_package_cli_requires_the_exact_registry_allowlist() {
+    let tmp = tempdir();
+    let root = tmp.path();
+    let manifest = root.join("Cargo.toml");
+    let args = [
+        "binary-release",
+        "cargo-package",
+        "--manifest",
+        "Cargo.toml",
+        "--version",
+        "1.2.3",
+        "--binary",
+        "demo",
+    ];
+    let mut crates_io = args.to_vec();
+    crates_io.extend(["--crate-registry", "crates-io"]);
+    for publish in [
+        "false",
+        "true",
+        "[]",
+        r#""crates-io""#,
+        r#"["other"]"#,
+        r#"["crates-io", "other"]"#,
+        r#"["crates-io", "crates-io"]"#,
+    ] {
+        std::fs::write(
+            &manifest,
+            format!("[package]\nname = \"demo\"\nversion = \"1.2.3\"\npublish = {publish}\n"),
+        )
+        .unwrap();
+        let out = cli(root, &crates_io, "");
+        assert_ne!(out.code, 0, "{publish}");
+        assert!(out.stderr.contains("must set publish = [\"crates-io\"]"));
+    }
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"demo\"\nversion = \"1.2.3\"\npublish = [\"crates-io\"]\n",
+    )
+    .unwrap();
+    assert_ne!(cli(root, &args, "").code, 0);
+    let out = cli(root, &crates_io, "");
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "demo\n"),
+        "{}",
+        out.stderr
+    );
+}
+
+#[test]
 fn cargo_package_and_toolchain_checks() {
     let tmp = tempdir();
     let root = tmp.path();

@@ -58,11 +58,6 @@ jobs:
           path: policy
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
       - name: Require an immutable policy pin
         env:
           MODULE_SHA: ${{ job.workflow_sha }}
@@ -80,11 +75,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "$REQUIRED_CHECKS" \
-            | python policy/scripts/required_checks.py \
-                --repository "$GITHUB_REPOSITORY" \
-                --commit "$GITHUB_SHA" \
-                --wait-seconds 600
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"
 
   publish:
     needs: checks
@@ -175,14 +168,16 @@ jobs:
           version="${{ steps.release.outputs.version }}"
           commit="${{ steps.release.outputs.commit }}"
           dist="${{ steps.inputs.outputs.source-path }}/dist"
-          python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
             --commit "$commit" \
             --prefix "${{ steps.release.outputs.prefix }}" \
             --source-directory "${{ steps.inputs.outputs.source-directory }}" \
             --output-base "${{ steps.inputs.outputs.source-path }}/dist/$stem-$version"
           # Each skill upload ZIP is built from the tagged tree like the
           # source archives; only its ZIP ships.
-          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           skills="$(expand_skill_archives "$commit" \
             "${{ steps.inputs.outputs.source-directory }}" "$SKILL_ARCHIVES")"
           # A <parent>/* line, which expand_skill_archives has checked is the only
@@ -194,7 +189,7 @@ jobs:
           fi
           while IFS= read -r skill; do
             [[ -n "$skill" ]] || continue
-            python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+            "$rp" build-release-archives \
               --commit "$commit" --prefix "${skill##*/}/" --source-directory "$skill" \
               --output-base "$RUNNER_TEMP/skill-archives/$stem-$version-${skill##*/}"
             mv -- "$RUNNER_TEMP/skill-archives/$stem-$version-${skill##*/}.zip" "$skill_zips/"

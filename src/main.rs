@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use clap::{Args, Parser, Subcommand};
-use release_policy::binary_release::confined_path;
 use release_policy::{
-    Result, binary_release, check_gates, common::*, pin_families, release::*, repin_issue,
-    verify_pypi, verify_skills,
+    Result, check_gates, common::*, pin_families, release::*, repin_issue, verify_pypi,
+    verify_skills,
 };
 use std::path::PathBuf;
+mod cli_archives;
+mod cli_binary;
 mod cli_checks;
+mod cli_policy;
 
 #[derive(Parser)]
 #[command(version, about = "Release and review policy tooling")]
@@ -19,39 +21,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Bind attribution statuses to one current PR snapshot and completed scan (scripts/attribution_status.py)
-    #[command(name = "attribution-status", alias = "attribution_status")]
-    AttributionStatus(cli_checks::AttributionArgs),
-    /// Refuse AI authorship credit in a commit message: the commit-msg hook's check (.githooks/commit-msg)
-    #[command(name = "commit-msg", alias = "commit_msg")]
-    CommitMsg {
-        /// The message file Git passes to the hook
-        message: PathBuf,
-    },
-    /// Check a consumer's review index, verdict files and known-unknowns register (scripts/check_reviews.py)
-    #[command(name = "check-reviews", alias = "check_reviews")]
-    CheckReviews(cli_checks::ReviewsArgs),
-    /// Validate release-family canary pins and live successful-run evidence (scripts/check_canaries.py)
-    #[command(name = "check-canaries", alias = "check_canaries")]
-    CheckCanaries(cli_checks::CanariesArgs),
-    /// Check a publication candidate for content that must not leave private hands (scripts/check_egress.py)
-    #[command(name = "check-egress", alias = "check_egress")]
-    CheckEgress(cli_checks::EgressArgs),
-    /// Require the consumer's mandatory checks to have succeeded for the exact release commit (scripts/required_checks.py)
-    #[command(name = "required-checks", alias = "required_checks")]
-    RequiredChecks(cli_checks::RequiredArgs),
-    /// Build deterministic source-release archives from tracked Git content (scripts/build_release_archives.py)
-    #[command(name = "build-release-archives", alias = "build_release_archives")]
-    BuildReleaseArchives {
-        #[arg(long)]
-        commit: String,
-        #[arg(long)]
-        prefix: String,
-        #[arg(long, default_value = ".")]
-        source_directory: String,
-        #[arg(long)]
-        output_base: PathBuf,
-    },
+    #[command(flatten)]
+    Checks(cli_policy::CheckCommand),
+    #[command(flatten)]
+    Archives(cli_archives::ArchiveCommand),
     /// Closed metadata parsing and exact candidate inventory for Python releases (scripts/python_release.py)
     #[command(name = "python-release", alias = "python_release")]
     PythonRelease {
@@ -100,10 +73,7 @@ enum Command {
     },
     /// Package, check and validate the per-target archives of a Rust binary release (scripts/binary_release.py)
     #[command(name = "binary-release", alias = "binary_release")]
-    BinaryRelease {
-        #[command(subcommand)]
-        command: BinaryReleaseCommand,
-    },
+    BinaryRelease(cli_binary::BinaryArgs),
     /// Read a publication back from PyPI and compare it with the files that were built (scripts/verify_pypi.py)
     #[command(name = "verify-pypi", alias = "verify_pypi")]
     VerifyPypi(VerifyPypiArgs),
@@ -138,166 +108,6 @@ struct VerifyPypiArgs {
     delay_ms: Option<u64>,
     #[arg(long, hide = true)]
     ca_cert: Option<PathBuf>,
-}
-
-#[derive(Args)]
-struct BinaryPackageArgs {
-    #[arg(long)]
-    binary: String,
-    #[arg(long)]
-    target: String,
-    #[arg(long)]
-    stem: String,
-    #[arg(long)]
-    version: String,
-    #[arg(long, allow_hyphen_values = true)]
-    epoch: String,
-    #[arg(long)]
-    executables: String,
-    #[arg(long)]
-    source: String,
-    #[arg(long)]
-    root: String,
-    #[arg(long)]
-    output_dir: String,
-    #[arg(long, default_value = "")]
-    data_files: String,
-}
-
-#[derive(Args)]
-struct BinaryReceiveArgs {
-    #[arg(long)]
-    stem: String,
-    #[arg(long)]
-    version: String,
-    #[arg(long)]
-    binary: String,
-    #[arg(long)]
-    target: String,
-    #[arg(long)]
-    incoming: String,
-    #[arg(long)]
-    dist: String,
-    #[arg(long)]
-    extract_dir: String,
-    #[arg(long)]
-    source: String,
-    #[arg(long)]
-    root: String,
-    #[arg(long, default_value = "")]
-    data_files: String,
-}
-
-#[derive(Args)]
-struct BinaryCargoPackageArgs {
-    #[arg(long)]
-    version: String,
-    #[arg(long)]
-    binary: String,
-    #[arg(long)]
-    manifest: String,
-}
-
-#[derive(Args)]
-struct BinaryToolchainArgs {
-    #[arg(long)]
-    source: String,
-    #[arg(long)]
-    root: String,
-}
-
-#[derive(Args)]
-struct BinaryVerifyArgs {
-    #[arg(long)]
-    binary: String,
-    #[arg(long)]
-    target: String,
-    #[arg(long)]
-    archive: String,
-    #[arg(long)]
-    extract_dir: Option<String>,
-    #[arg(long, default_value = "")]
-    data_files: String,
-}
-
-#[derive(Args)]
-struct BinarySmokeArgs {
-    #[arg(long)]
-    version: String,
-    #[arg(long)]
-    executable: String,
-}
-
-#[derive(Args)]
-struct BinaryLinkageArgs {
-    #[arg(long)]
-    target: String,
-    #[arg(long)]
-    readobj_output: String,
-}
-
-#[derive(Args)]
-struct BinaryMachoLinkageArgs {
-    #[arg(long)]
-    target: String,
-    #[arg(long)]
-    executable: String,
-}
-
-#[derive(Args)]
-struct BinarySbomListsArgs {
-    #[arg(long)]
-    package: String,
-    #[arg(long)]
-    sbom: String,
-}
-
-#[derive(Args)]
-struct BinaryDigestsArgs {
-    #[arg(long)]
-    stem: String,
-    #[arg(long)]
-    version: String,
-    #[arg(long)]
-    dist: String,
-}
-
-#[derive(Args)]
-struct BinaryAssetsArgs {
-    #[arg(long)]
-    stem: String,
-    #[arg(long)]
-    version: String,
-}
-
-#[derive(Args)]
-struct BinaryAcceptArgs {
-    #[arg(long)]
-    stem: String,
-    #[arg(long)]
-    version: String,
-    #[arg(long)]
-    incoming: String,
-    #[arg(long)]
-    dist: String,
-    #[arg(long = "digest", action = clap::ArgAction::Append, required = true)]
-    digest: Vec<String>,
-}
-
-#[derive(Subcommand)]
-enum BinaryReleaseCommand {
-    CargoPackage(BinaryCargoPackageArgs),
-    Toolchain(BinaryToolchainArgs),
-    Package(BinaryPackageArgs),
-    Verify(BinaryVerifyArgs),
-    Receive(BinaryReceiveArgs),
-    Smoke(BinarySmokeArgs),
-    Linkage(BinaryLinkageArgs),
-    MachoLinkage(BinaryMachoLinkageArgs),
-    SbomLists(BinarySbomListsArgs),
-    Digests(BinaryDigestsArgs),
-    Assets(BinaryAssetsArgs),
-    Accept(BinaryAcceptArgs),
 }
 
 #[derive(Subcommand)]
@@ -418,25 +228,8 @@ fn output(value: &serde_json::Value, lines: &[&str], format: &str) {
 fn execute(cli: Cli) -> Result<i32> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     match cli.command {
-        Command::AttributionStatus(args) => return Ok(args.execute()),
-        Command::CheckReviews(args) => return Ok(args.execute()),
-        Command::CheckCanaries(args) => return Ok(args.execute()),
-        Command::CheckEgress(args) => return Ok(args.execute()),
-        Command::RequiredChecks(args) => return Ok(args.execute()),
-        Command::BuildReleaseArchives {
-            commit,
-            prefix,
-            source_directory,
-            output_base,
-        } => {
-            release_policy::archives::build_release_archives(
-                &cwd,
-                &commit,
-                &prefix,
-                &output_base,
-                &source_directory,
-            )?;
-        }
+        Command::Checks(command) => return command.execute(),
+        Command::Archives(command) => command.execute(&cwd)?,
         Command::PythonRelease { command } => run_python_release(command)?,
         Command::VerifySkills { command } => return Ok(run_verify_skills(&cwd, command)),
         Command::Init {
@@ -460,13 +253,8 @@ fn execute(cli: Cli) -> Result<i32> {
         ),
         Command::PinFamilies { revisions } => return Ok(run_pin_families(&cwd, &revisions)),
         Command::RepinIssue { command } => return run_repin_issue(&cwd, command),
-        Command::BinaryRelease { command } => return Ok(exec_binary_release(command)),
+        Command::BinaryRelease(args) => return Ok(args.execute()),
         Command::VerifyPypi(args) => return Ok(run_verify_pypi(args)),
-        Command::CommitMsg { message } => {
-            return Ok(release_policy::commit_msg::run(&message, |name| {
-                std::env::var_os(name).map(std::ffi::OsString::into_encoded_bytes)
-            }));
-        }
         Command::CheckGates { args } => return Ok(run_check_gates(&args)),
     }
     Ok(0)
@@ -671,148 +459,6 @@ fn run_verify_pypi(args: VerifyPypiArgs) -> i32 {
             1
         }
     }
-}
-
-fn exec_binary_release(command: BinaryReleaseCommand) -> i32 {
-    match run_binary_release(command) {
-        Ok(out) => {
-            print(&format!("{out}\n"), false);
-            0
-        }
-        Err(e) => {
-            print(&format!("binary_release: {e}\n"), true);
-            1
-        }
-    }
-}
-
-fn run_binary_package(a: BinaryPackageArgs) -> Result<String> {
-    if a.epoch.is_empty() || !a.epoch.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!(
-            "epoch is not a Unix time: {}",
-            release_policy::py::repr_str(&a.epoch)
-        ));
-    }
-    let epoch: u64 = a.epoch.parse().map_err(|_| {
-        format!(
-            "epoch is not a Unix time: {}",
-            release_policy::py::repr_str(&a.epoch)
-        )
-    })?;
-    let path = binary_release::package(
-        &confined_path(&a.executables)?,
-        &a.binary,
-        &a.target,
-        &a.stem,
-        &a.version,
-        &confined_path(&a.source)?,
-        &confined_path(&a.root)?,
-        epoch,
-        &confined_path(&a.output_dir)?,
-        &a.data_files,
-    )?;
-    Ok(path.to_string_lossy().into_owned())
-}
-
-fn run_binary_receive(a: BinaryReceiveArgs) -> Result<String> {
-    let path = binary_release::receive(
-        &confined_path(&a.incoming)?,
-        &a.stem,
-        &a.version,
-        &a.binary,
-        &a.target,
-        &confined_path(&a.dist)?,
-        &confined_path(&a.extract_dir)?,
-        &confined_path(&a.source)?,
-        &confined_path(&a.root)?,
-        &a.data_files,
-    )?;
-    Ok(path.to_string_lossy().into_owned())
-}
-
-fn run_binary_release(command: BinaryReleaseCommand) -> Result<String> {
-    use BinaryReleaseCommand as C;
-    match command {
-        C::CargoPackage(a) => run_binary_cargo_package(a),
-        C::Toolchain(a) => run_binary_toolchain(a),
-        C::Package(a) => run_binary_package(a),
-        C::Verify(a) => run_binary_verify(a),
-        C::Receive(a) => run_binary_receive(a),
-        C::Smoke(a) => run_binary_smoke(a),
-        C::Linkage(a) => run_binary_linkage(a),
-        C::MachoLinkage(a) => run_binary_macho_linkage(a),
-        C::SbomLists(a) => run_binary_sbom_lists(a),
-        C::Digests(a) => run_binary_digests(a),
-        C::Assets(a) => run_binary_assets(a),
-        C::Accept(a) => run_binary_accept(a),
-    }
-}
-
-fn run_binary_cargo_package(a: BinaryCargoPackageArgs) -> Result<String> {
-    binary_release::cargo_package(&confined_path(&a.manifest)?, &a.version, &a.binary)
-}
-
-fn run_binary_toolchain(a: BinaryToolchainArgs) -> Result<String> {
-    binary_release::toolchain(&confined_path(&a.source)?, &confined_path(&a.root)?)
-}
-
-fn run_binary_verify(a: BinaryVerifyArgs) -> Result<String> {
-    let extract = a.extract_dir.as_deref().map(confined_path).transpose()?;
-    let archive = confined_path(&a.archive)?;
-    let lines = binary_release::verify(
-        &archive,
-        &a.binary,
-        &a.target,
-        extract.as_deref(),
-        &a.data_files,
-    )?;
-    Ok(lines.join("\n"))
-}
-
-fn run_binary_smoke(a: BinarySmokeArgs) -> Result<String> {
-    binary_release::smoke(&confined_path(&a.executable)?, &a.version)
-}
-
-fn run_binary_linkage(a: BinaryLinkageArgs) -> Result<String> {
-    let raw = read_bytes(&confined_path(&a.readobj_output)?)?;
-    let text = release_policy::py::decode_utf8(&raw).map_err(|e| e.to_string())?;
-    Ok(binary_release::linkage(&text, &a.target)?.join("\n"))
-}
-
-fn run_binary_macho_linkage(a: BinaryMachoLinkageArgs) -> Result<String> {
-    let raw = read_bytes(&confined_path(&a.executable)?)?;
-    Ok(binary_release::macho_linkage(&raw, &a.target)?.join("\n"))
-}
-
-fn run_binary_sbom_lists(a: BinarySbomListsArgs) -> Result<String> {
-    let py_sbom = release_policy::py::PyPath::new(&a.sbom);
-    if !binary_release::sbom_lists(&confined_path(&a.sbom)?, &a.package)? {
-        return Err(format!("{py_sbom} does not list the package {}", a.package));
-    }
-    Ok(format!("{} lists {}", py_sbom.name(), a.package))
-}
-
-fn run_binary_digests(a: BinaryDigestsArgs) -> Result<String> {
-    Ok(binary_release::digests(&confined_path(&a.dist)?, &a.stem, &a.version)?.join("\n"))
-}
-
-fn run_binary_assets(a: BinaryAssetsArgs) -> Result<String> {
-    let names = binary_release::handoff_names(&a.stem, &a.version)?;
-    Ok(names
-        .into_iter()
-        .map(|(_, name)| name)
-        .collect::<Vec<_>>()
-        .join("\n"))
-}
-
-fn run_binary_accept(a: BinaryAcceptArgs) -> Result<String> {
-    let (incoming, dist) = (confined_path(&a.incoming)?, confined_path(&a.dist)?);
-    let kept = binary_release::accept(&incoming, &dist, &a.stem, &a.version, &a.digest)?;
-    let names = kept.iter().filter_map(|p| p.file_name());
-    Ok(names
-        .map(|n| n.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("\n"))
 }
 
 fn run_check_gates(args: &[String]) -> i32 {

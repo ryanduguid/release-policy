@@ -69,18 +69,17 @@ jobs:
           set -euo pipefail
           . policy/scripts/gates.sh
           gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - name: Guard the selected mode and frozen tag
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           SKILLS_VERIFICATION_MODE: ${{ inputs.skills-verification-mode }}
-        run: >-
-          python policy/scripts/verify_skills.py guard-release
-          --mode "$SKILLS_VERIFICATION_MODE"
-          --tag "$RELEASE_TAG"
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" verify-skills guard-release --mode "$SKILLS_VERIFICATION_MODE" --tag "$RELEASE_TAG"
       - name: Require the mandatory consumer checks for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,11 +87,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "$REQUIRED_CHECKS" \
-            | python policy/scripts/required_checks.py \
-                --repository "$GITHUB_REPOSITORY" \
-                --commit "$GITHUB_SHA" \
-                --wait-seconds 600
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"
 
   verify:
     needs: guard

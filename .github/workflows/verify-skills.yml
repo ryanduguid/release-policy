@@ -55,6 +55,10 @@ jobs:
         working-directory: consumer
         env:
           SKILLS_VERIFICATION_MODE: ${{ inputs.skills-verification-mode }}
-        run: >-
-          python ../policy/scripts/verify_skills.py verify
-          --mode "$SKILLS_VERIFICATION_MODE"
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . ../policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" verify-skills verify --mode "$SKILLS_VERIFICATION_MODE"

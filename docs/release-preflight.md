@@ -12,8 +12,20 @@ Check the selected component's lock and build prerequisites against
 [consumer prerequisites](consumer-prerequisites.md).
 
 Extract the reviewed caller's `required-checks` input to a temporary text file.
-Keep that extraction with the candidate record; do not maintain a second list of
-selectors. Run the verifier from the reviewed, published policy revision:
+Keep that extraction with the candidate record. Run the verifier used by the
+reviewed, published policy revision. For a caller using the Rust gate, run this
+in Bash with `POLICY_DIR` set to the checkout of that revision.
+
+```sh
+(
+  required_checks="$(cat -- "$REVIEWED_SELECTORS_FILE")" || exit 1
+  unset RELEASE_POLICY_BIN
+  . "$POLICY_DIR/scripts/gates.sh" || exit 1
+  gate_required_checks "$CANDIDATE_SHA" "$REPOSITORY" "$required_checks"
+)
+```
+
+For callers pinned to a revision that uses the Python gate, use its script.
 
 ```sh
 python /path/to/reviewed-policy/scripts/required_checks.py \

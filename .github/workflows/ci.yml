@@ -176,13 +176,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # pin_families.py diffs each pin against main; a pin off main is
+          # The pin comparison diffs each pin against main; a pin off main is
           # reached through its release tag.
           fetch-depth: 0
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
 
       # Each canary consumer stands for its family. Attribution and VirusTotal
       # have no canary, so the skills canary's callers of them stand in.
@@ -191,8 +187,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          # check_canaries.py requires exactly one entry for each canary family.
-          if ! python scripts/check_canaries.py \
+          # Give the resolver its own strict shell so the loop can still
+          # report the other families after an unreadable pin.
+          if ! rp="$(bash -euo pipefail -c '
+            unset RELEASE_POLICY_BIN
+            . scripts/gates.sh
+            release_policy_bin
+          ')"; then
+            echo "::error title=Pin lag not measured::Could not resolve the release-policy binary"
+            exit 1
+          fi
+          # The manifest must contain exactly one entry for each canary family.
+          if ! "$rp" check-canaries \
             || ! consumers="$(jq -r '.families[] | "\(.policy_workflow | ltrimstr(".github/workflows/") | rtrimstr(".yml")) \(.policy_workflow) \(.repository) \(.workflow_path)"' canaries.json)"; then
             echo "::error title=Pin lag not measured::canaries.json is not a valid canary manifest"
             exit 1
@@ -211,11 +217,11 @@ jobs:
               pin="$(grep -oE "$uses" <<< "$content" | sed -E 's/.*@([0-9a-f]{40}).*/\1/' | sort -u)"
               if [ -z "$pin" ] || [ "$(wc -l <<< "$pin")" -ne 1 ]; then
                 status="not measured: $repository/$caller has no single $workflow pin"
-              elif ! report="$(python scripts/pin_families.py "$pin" origin/main 2>&1)"; then
+              elif ! report="$("$rp" pin-families "$pin" origin/main 2>&1)"; then
                 status="not measured: $report"
               elif grep -qvE '^[a-z-]+: (keep the pin|re-pin \(.+\))$' <<< "$report" \
                 || [ "$(grep -c "^$family: " <<< "$report")" -ne 1 ]; then
-                status="not measured: pin_families.py gave no single well-formed $family verdict"
+                status="not measured: pin-families gave no single well-formed $family verdict"
               else
                 status="$(sed -n "s/^$family: //p" <<< "$report")"
               fi
@@ -472,6 +478,7 @@ jobs:
         shell: bash
     env:
       CARGO_TERM_COLOR: never
+      CARGO_LLVM_COV_TARGET_DIR: target/llvm-cov-target
       # rust-toolchain.toml pins the same release.
       RUST_TOOLCHAIN: "1.99.1"
       # The commit-msg corpus test fails without its file on this leg.
@@ -534,7 +541,25 @@ jobs:
       # The floor is the measured line coverage, rounded down (92.15% on
       # 19 October 2026). Raise it with the tests, never lower it to pass.
       - name: Run the CLI tests with line coverage
-        run: cargo llvm-cov --locked --lcov --output-path coverage-rust-${{ runner.os }}.lcov --fail-under-lines 92
+        run: cargo llvm-cov --locked --no-report
+
+      - name: Set up the skill bundle Python oracle
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Check skill bundle parity
+        shell: pwsh
+        run: |
+          $coverageTarget = (Resolve-Path -LiteralPath $env:CARGO_LLVM_COV_TARGET_DIR).Path
+          $binary = Join-Path $coverageTarget 'debug/release-policy'
+          if ($env:RUNNER_OS -eq 'Windows') { $binary += '.exe' }
+          # Keep LLVM profiles outside the temporary trees compared by the harness.
+          $env:LLVM_PROFILE_FILE = Join-Path $coverageTarget 'release-policy-skill-bundle-%p-%m.profraw'
+          python tests/parity/skill_bundle.py scripts/build_skill_bundle.py $binary
+
+      - name: Write the combined Rust line coverage
+        run: cargo llvm-cov report --lcov --output-path coverage-rust-${{ runner.os }}.lcov --fail-under-lines 92
 
       - name: Use repository-relative coverage paths
         shell: pwsh
@@ -937,16 +962,23 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The merge commit's first parent holds the base branch's workflow.
           fetch-depth: 2
-          sparse-checkout: .github
+          sparse-checkout: |
+            /.github/
+            /scripts/gates.sh
+          sparse-checkout-cone-mode: false
       - name: Require every job to be listed, kept and successful
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: python3 .github/ci/check_gates.py .github/workflows/ci.yml ci-gates --exempt fuzzing --exempt rust-fuzzing --exempt release-audit --exempt pin-lag --exempt codecov
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" check-gates .github/workflows/ci.yml ci-gates \
+            --exempt fuzzing --exempt rust-fuzzing --exempt release-audit --exempt pin-lag --exempt codecov

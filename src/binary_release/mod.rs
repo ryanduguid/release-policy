@@ -291,7 +291,11 @@ fn read_toml(path: &Path, label: &str) -> Result<toml::Value> {
     toml::from_str::<toml::Value>(&text).map_err(|e| format!("{label}: {e}"))
 }
 
-fn package_meta<'a>(document: &'a toml::Value, mdisp: &str) -> Result<(&'a str, &'a str)> {
+fn package_meta<'a>(
+    document: &'a toml::Value,
+    mdisp: &str,
+    crates_io: bool,
+) -> Result<(&'a str, &'a str)> {
     let Some(package) = document.get("package").and_then(toml::Value::as_table) else {
         return Err(format!("{mdisp} has no [package] table"));
     };
@@ -301,7 +305,15 @@ fn package_meta<'a>(document: &'a toml::Value, mdisp: &str) -> Result<(&'a str, 
             "{mdisp} must state a literal package name and version; workspace inheritance is not supported"
         ));
     };
-    if package.get("publish").and_then(toml::Value::as_bool) != Some(false) {
+    let publish = package.get("publish");
+    if crates_io {
+        let registries = publish.and_then(toml::Value::as_array).map(Vec::as_slice);
+        if !matches!(registries, Some([name]) if name.as_str() == Some("crates-io")) {
+            return Err(format!(
+                "{mdisp} must set publish = [\"crates-io\"] for crate-registry crates-io"
+            ));
+        }
+    } else if publish.and_then(toml::Value::as_bool) != Some(false) {
         return Err(format!(
             "{mdisp} must set publish = false: binaries ship on GitHub Releases only"
         ));
@@ -326,6 +338,15 @@ fn declared_bins<'a>(document: &'a toml::Value, name: &'a str) -> HashSet<&'a st
 }
 
 pub fn cargo_package(manifest: &Path, release_version: &str, binary: &str) -> Result<String> {
+    cargo_package_with_registry(manifest, release_version, binary, false)
+}
+
+pub fn cargo_package_with_registry(
+    manifest: &Path,
+    release_version: &str,
+    binary: &str,
+    crates_io: bool,
+) -> Result<String> {
     let mdisp = manifest.display();
     if symlink(manifest) {
         return Err(format!("{mdisp} must not be a symbolic link"));
@@ -334,7 +355,7 @@ pub fn cargo_package(manifest: &Path, release_version: &str, binary: &str) -> Re
         manifest,
         &format!("{mdisp} is not a readable Cargo manifest"),
     )?;
-    let (name, version) = package_meta(&document, &mdisp.to_string())?;
+    let (name, version) = package_meta(&document, &mdisp.to_string(), crates_io)?;
     checked(&VERSION_RE, version, &format!("{mdisp} package version"))?;
     if version != release_version {
         return Err(format!(

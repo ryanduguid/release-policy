@@ -60,16 +60,22 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The merge commit's first parent holds the base branch's workflow.
           fetch-depth: 2
-          sparse-checkout: .github
+          sparse-checkout: |
+            /.github/
+            /scripts/gates.sh
+          sparse-checkout-cone-mode: false
       - name: Require every job to be listed, kept and successful
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: python3 .github/ci/check_gates.py .github/workflows/codeql.yml codeql-gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" check-gates .github/workflows/codeql.yml codeql-gates

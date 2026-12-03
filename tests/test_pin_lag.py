@@ -3,8 +3,7 @@
 
 """Contract of ci.yml's pin-lag job: lag warns, an unmeasured pin fails.
 
-The job's comparison step runs here against a stub GitHub and a stub
-pin_families.py, so each verdict it can meet is exercised without the network.
+The comparison step uses a stub GitHub and a stub release-policy executable.
 """
 
 from __future__ import annotations
@@ -30,9 +29,14 @@ CALLERS = {
     "ryanduguid/australian-accounting-skills/.github/workflows/no-ai-attribution.yml": "attribution-policy",
     "ryanduguid/australian-accounting-skills/.github/workflows/virustotal.yml": "virustotal-release",
 }
-STUB_FAMILIES = f"""\
+STUB_RELEASE_POLICY = f"""\
+#!/usr/bin/env python
+import os
 import sys
-old = sys.argv[1]
+if sys.argv[1:] == ["check-canaries"]:
+    sys.exit(os.environ["MANIFEST_ERROR"] or None)
+assert len(sys.argv) == 4 and sys.argv[1] == "pin-families" and sys.argv[3] == "origin/main"
+old = sys.argv[2]
 if old == "{MISSING}":
     sys.exit("pin_families: revision is not a commit in this checkout: " + old)
 families = ["release-python", "attribution", "virustotal-release"]
@@ -46,9 +50,12 @@ for family in families:
 if old == "{NOISY}":
     print("warning: unrelated output")
 """
-STUB_CHECK = """\
-import sys
-sys.exit({failure!r})
+STUB_RESOLVER = """\
+set -euo pipefail
+release_policy_bin() {
+    [ -z "$TEST_RESOLVER_FAILURE" ]
+    [ -z "${RELEASE_POLICY_BIN+x}" ] && [ -x "$TEST_POLICY_BIN" ] && printf '%s\\n' "$TEST_POLICY_BIN"
+}
 """
 STUB_GH = """\
 #!/usr/bin/env bash
@@ -82,13 +89,13 @@ def step_script() -> str:
 class PinLagStepTests(unittest.TestCase):
     def run_step(self, pins: dict[str, str], *, files: dict[str, str] | None = None,
                  failing_read: str = "", manifest_error: str | None = None,
+                 missing_binary: bool = False,
+                 resolver_failure: bool = False,
                  ) -> subprocess.CompletedProcess[str]:
         work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work)
         (work / "scripts").mkdir()
-        (work / "scripts" / "pin_families.py").write_text(STUB_FAMILIES, encoding="utf-8")
-        (work / "scripts" / "check_canaries.py").write_text(
-            STUB_CHECK.format(failure=manifest_error), encoding="utf-8")
+        (work / "scripts" / "gates.sh").write_text(STUB_RESOLVER, encoding="utf-8")
         (work / "canaries.json").write_text(json.dumps({"families": [{
             "policy_workflow": ".github/workflows/release-python.yml",
             "repository": "ryanduguid/au-fpa-pack",
@@ -109,9 +116,15 @@ class PinLagStepTests(unittest.TestCase):
         (bin_dir / "gh").write_text(STUB_GH, encoding="utf-8")
         (bin_dir / "python").symlink_to(sys.executable)
         (bin_dir / "gh").chmod(0o755)
+        policy = bin_dir / "release-policy"
+        if not missing_binary:
+            policy.write_text(STUB_RELEASE_POLICY, encoding="utf-8")
+            policy.chmod(0o755)
         env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                "CONSUMERS": str(work / "consumers"), "GITHUB_REPOSITORY": POLICY,
-               "GITHUB_STEP_SUMMARY": str(work / "summary.md")}
+               "GITHUB_STEP_SUMMARY": str(work / "summary.md"), "MANIFEST_ERROR": manifest_error or "",
+               "RELEASE_POLICY_BIN": str(bin_dir / "untrusted"), "TEST_POLICY_BIN": str(policy),
+               "TEST_RESOLVER_FAILURE": "1" if resolver_failure else ""}
         result = subprocess.run(["bash", "-c", step_script()], cwd=work, env=env,  # nosec B603 B607
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
         summary = work / "summary.md"
@@ -150,7 +163,7 @@ class PinLagStepTests(unittest.TestCase):
     def test_a_missing_family_verdict_fails(self) -> None:
         result = self.run_step({"release-python": SILENT})
         self.assertEqual(result.returncode, 1)
-        self.assertIn("not measured: pin_families.py gave no single well-formed release-python verdict",
+        self.assertIn("not measured: pin-families gave no single well-formed release-python verdict",
                       result.stdout)
 
     def test_a_malformed_or_noisy_report_fails(self) -> None:
@@ -158,7 +171,7 @@ class PinLagStepTests(unittest.TestCase):
             with self.subTest(pin=pin[0]):
                 result = self.run_step({"release-python": pin})
                 self.assertEqual(result.returncode, 1)
-                self.assertIn("release-python (ryanduguid/au-fpa-pack): not measured: pin_families.py "
+                self.assertIn("release-python (ryanduguid/au-fpa-pack): not measured: pin-families "
                               "gave no single well-formed release-python verdict", result.stdout)
 
     def test_a_step_level_pin_with_a_comment_counts(self) -> None:
@@ -194,6 +207,14 @@ class PinLagStepTests(unittest.TestCase):
                       result.stdout)
         self.assertIn("canary manifest must cover 4 families", result.stderr)
         self.assertEqual(self.summary, "")
+
+    def test_a_binary_resolver_failure_stops_before_any_read(self) -> None:
+        for missing_binary in (False, True):
+            with self.subTest(missing_binary=missing_binary):
+                result = self.run_step({}, missing_binary=missing_binary, resolver_failure=not missing_binary)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("::error title=Pin lag not measured::Could not resolve the release-policy binary", result.stdout)
+                self.assertEqual(self.summary, "")
 
 
 if __name__ == "__main__":

@@ -728,7 +728,7 @@ class GateTimeoutTests(unittest.TestCase):
     """Each adapter's gate job has to outlast the wait the gate itself performs."""
 
     WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
-    # The gate's own wait plus room for the runner, checkout and interpreter.
+    # The gate's own wait plus room for the runner, checkout and binary download.
     SETUP_ALLOWANCE_SECONDS = 300
 
     def test_a_failed_or_missing_check_returns_without_waiting_for_other_pending_checks(
@@ -759,21 +759,30 @@ class GateTimeoutTests(unittest.TestCase):
         text = (self.WORKFLOWS / workflow).read_text(encoding="utf-8")
         blocks = re.split(r"(?m)^  (?=\S)", text[text.index("\njobs:\n") :])
         for block in blocks:
-            if "required_checks.py" in block:
+            if 'gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"' in block:
                 return block
         raise AssertionError(f"{workflow} runs no gate job")
 
+    def gate_wait_seconds(self) -> int:
+        script = SCRIPT.with_name("gates.sh").read_text(encoding="utf-8")
+        gate = script.split("\ngate_required_checks() {\n", 1)[1].split("\n}", 1)[0]
+        return int(re.search(r"--wait-seconds (\d+)", gate).group(1))
+
     def test_every_adapter_allows_the_gate_its_full_wait(self) -> None:
-        for workflow in ("release-python.yml", "release-archive.yml", "release-skills.yml"):
+        wait = self.gate_wait_seconds()
+        self.assertEqual(wait, 600)
+        for workflow in (
+            "release-python.yml", "release-archive.yml", "release-binary.yml",
+            "release-skills.yml", "publish-archives.yml",
+        ):
             with self.subTest(workflow=workflow):
                 block = self.gate_job(workflow)
                 timeout = int(re.search(r"(?m)^    timeout-minutes: (\d+)$", block).group(1))
-                wait = int(re.search(r"--wait-seconds (\d+)", block).group(1))
                 self.assertGreaterEqual(timeout * 60, wait + self.SETUP_ALLOWANCE_SECONDS)
 
     def test_the_documented_wait_succeeds_late_and_fails_when_it_expires(self) -> None:
         """The real 600 second wait, on a fake clock, in both directions."""
-        wait = int(re.search(r"--wait-seconds (\d+)", self.gate_job("release-skills.yml")).group(1))
+        wait = self.gate_wait_seconds()
         for elapsed, expected in ((360.0, True), (wait + 30.0, False)):
             with self.subTest(elapsed=elapsed):
                 github = complete_success()

@@ -16,6 +16,11 @@ on:
         description: Lower-case hyphenated stem used for all release assets.
         required: true
         type: string
+      crate-registry:
+        description: Registry declared by the crate manifest. Use crates-io or none.
+        required: false
+        type: string
+        default: none
       binary:
         description: >-
           Cargo binary targets to ship, separated by spaces: each the package's
@@ -80,11 +85,6 @@ jobs:
           path: policy
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
       - name: Require an immutable policy pin
         env:
           MODULE_SHA: ${{ job.workflow_sha }}
@@ -114,11 +114,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "$REQUIRED_CHECKS" \
-            | python policy/scripts/required_checks.py \
-                --repository "$GITHUB_REPOSITORY" \
-                --commit "$GITHUB_SHA" \
-                --wait-seconds 600
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"
 
   build:
     timeout-minutes: 45
@@ -206,6 +204,7 @@ jobs:
         env:
           ARTIFACT_STEM: ${{ inputs.artifact-stem }}
           BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
           SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
         working-directory: consumer
         run: |
@@ -216,7 +215,8 @@ jobs:
           )
           binary="${BINARY:-$stem}"
           python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
-            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary"
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY"
           epoch="$(git log -1 --format=%ct "$GITHUB_SHA")"
           {
             echo "stem=$stem"
@@ -350,6 +350,7 @@ jobs:
         env:
           ARTIFACT_STEM: ${{ inputs.artifact-stem }}
           BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
           SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
         shell: bash
         run: |
@@ -360,7 +361,8 @@ jobs:
           )
           binary="${BINARY:-$stem}"
           package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
-            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary")"
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY")"
           {
             echo "stem=$stem"
             echo "version=$version"
@@ -379,7 +381,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
             --commit "$GITHUB_SHA" \
             --prefix "$STEM-$VERSION/" \
             --source-directory "$SOURCE_DIRECTORY" \
@@ -694,6 +699,7 @@ jobs:
         working-directory: consumer
         env:
           BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
           SOURCE_DIRECTORY: ${{ steps.release.outputs.source-directory }}
           STEM: ${{ steps.release.outputs.stem }}
           VERSION: ${{ steps.release.outputs.version }}
@@ -702,7 +708,8 @@ jobs:
           set -euo pipefail
           binary="${BINARY:-$STEM}"
           package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
-            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary")"
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY")"
           python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" toolchain \
             --source "$SOURCE_DIRECTORY" --root .
           {
@@ -723,7 +730,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
             --commit "$COMMIT" \
             --prefix "$PREFIX" \
             --source-directory "$SOURCE_DIRECTORY" \
@@ -1132,6 +1142,7 @@ jobs:
         working-directory: consumer
         env:
           BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
           SOURCE_DIRECTORY: ${{ steps.release.outputs.source-directory }}
           STEM: ${{ steps.release.outputs.stem }}
           VERSION: ${{ steps.release.outputs.version }}
@@ -1140,7 +1151,8 @@ jobs:
           set -euo pipefail
           binary="${BINARY:-$STEM}"
           package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
-            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary")"
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY")"
           python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" toolchain \
             --source "$SOURCE_DIRECTORY" --root .
           {
@@ -1161,7 +1173,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python "$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
             --commit "$COMMIT" \
             --prefix "$PREFIX" \
             --source-directory "$SOURCE_DIRECTORY" \

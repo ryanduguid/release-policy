@@ -220,6 +220,18 @@ def main() -> int:
             assert_parity(binary, ws, cmd, env=env)
             compared += 1
 
+        registry_manifest = ws / "registry_Cargo.toml"
+        for publish in ('["crates-io"]', '["crates-io", "other"]', "false", "true", "[]"):
+            registry_manifest.write_text(
+                f'[package]\nname = "demo"\nversion = "1.2.3"\npublish = {publish}\n',
+                encoding="utf-8",
+            )
+            args = ["cargo-package", "--version", "1.2.3", "--binary", "demo",
+                    "--manifest", str(registry_manifest)]
+            for registry in ("none", "crates-io"):
+                assert_parity(binary, ws, [*args, "--crate-registry", registry], env=env)
+                compared += 1
+
         assert_parity(binary, ws, ["toolchain", "--source", str(src), "--root", str(ws)], env=env)
         compared += 1
         assert_parity(

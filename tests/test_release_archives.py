@@ -696,7 +696,8 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         checks_job = self.mapping_block(
             self.mapping_block(adapter, "jobs", indent=0), "checks", indent=2
         )
-        self.assertIn("required_checks.py", checks_job)
+        native_check = 'gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"'
+        self.assertIn(native_check, checks_job)
         self.assertIn("actions: read", checks_job)
         self.assertNotIn("path: consumer", checks_job)
         # The strict head check runs first, before the wait; the publish job's
@@ -704,16 +705,16 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         head_check = 'gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
         self.assertIn(head_check, checks_job)
         self.assertLess(
-            checks_job.index(head_check), checks_job.index("required_checks.py")
+            checks_job.index(head_check), checks_job.index(native_check)
         )
         self.assertNotIn("gate_main_matches", consumer_job)
         self.assertEqual(self.mapping_value(consumer_job, "needs", indent=4), "checks")
-        self.assertNotIn("required_checks.py", consumer_job)
+        self.assertNotIn("gate_required_checks", consumer_job)
         self.assertNotIn("actions: read", consumer_job)
         core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("required_checks.py", core)
+        self.assertIn(native_check, core)
         core_jobs = self.mapping_block(core, "jobs", indent=0)
         core_publish = self.mapping_block(core_jobs, "publish", indent=2)
         self.assertEqual(self.mapping_value(core_publish, "needs", indent=4), "checks")
@@ -784,7 +785,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertEqual(self.mapping_keys(jobs, indent=2), ("checks", "publish"))
         checks = self.mapping_block(jobs, "checks", indent=2)
         self.assertEqual(self.permission_map(checks, indent=4), {"contents": "read", "actions": "read"})
-        self.assertIn("required_checks.py", checks)
+        self.assertIn("gate_required_checks", checks)
         self.assertNotIn("Check out the tagged consumer", checks)
         publish_job = self.mapping_block(jobs, "publish", indent=2)
         self.assertEqual(
@@ -1047,7 +1048,10 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertRegex(core, r"\^\[0-9a-f\]\{40\}\$")
         self.assertIn('test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"', core)
         self.assertIn('$GITHUB_WORKSPACE/policy/scripts/gates.sh', core)
-        self.assertIn('$GITHUB_WORKSPACE/policy/scripts/build_release_archives.py', core)
+        self.assertIn("unset RELEASE_POLICY_BIN", core)
+        self.assertIn('rp="$(release_policy_bin)"', core)
+        self.assertEqual(core.count('"$rp" build-release-archives'), 2)
+        self.assertNotIn("build_release_archives.py", core)
         self.assertIn('$GITHUB_WORKSPACE/policy/scripts/publish_archives.sh', core)
         self.assertNotIn("../policy/scripts/", policy_code)
         for forbidden in (

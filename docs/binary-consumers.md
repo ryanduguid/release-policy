@@ -68,7 +68,10 @@ names its TLS and DNS tests here; the release workflow cannot know them.
 - A tracked `VERSION` file with one `MAJOR.MINOR.PATCH` line, equal to the tag
   version and to the literal `[package] version` in `Cargo.toml`. Workspace
   inheritance of the name or version is refused.
-- `publish = false` in `[package]`: binaries ship on GitHub Releases only.
+- `publish = false` in `[package]` for the default `crate-registry: none`.
+  For a crate released separately on crates.io, set `crate-registry: crates-io`
+  in the workflow and `publish = ["crates-io"]` in the manifest. In both modes,
+  the workflow publishes the binaries to GitHub Releases.
 - Code and tests that build and pass on each target below, and an
   executable that answers `--version` with a first line ending in the
   version, for each binary shipped.
@@ -79,6 +82,30 @@ names its TLS and DNS tests here; the release workflow cannot know them.
   crate directory or else at the repository root.
 - `RELEASE_NOTES.md` with the version header the [release gates](../scripts/gates.sh)
   require.
+
+## Verifying a crates.io release
+
+From the approved release commit, inspect `cargo package --locked --list` and
+run `cargo publish --dry-run --locked --registry crates-io`. Record the SHA-256
+of the resulting `.crate` for the exact release toolchain and checkout. The
+first approved upload requires a registry API token. Configure Trusted
+Publishing against the consumer's repository and release workflow after the
+crate exists. See [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing).
+
+After publishing, use a release of the policy CLI with `verify-crate` to compare
+the approved package digest with the Cargo index. Use a clean Cargo
+configuration and set `$installRoot` to an empty scratch directory so Cargo
+checks crates.io and performs a fresh install. Public read-back needs no
+publishing token.
+
+```powershell
+release-policy verify-crate --name $package --version $version --sha256 $approvedDigest &&
+    cargo install --locked --registry crates-io --root $installRoot --version "=$version" $package
+```
+
+If Cargo times out whilst waiting for a new version to reach the index, repeat
+the read-back and install checks. Cargo may have accepted the upload before the
+timeout.
 
 ## Recording the released commit
 

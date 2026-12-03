@@ -249,10 +249,7 @@ fn real_skill_families_share_the_verifier_inputs() {
     let release = pin_families::inputs(entry("release-skills"), "HEAD", checkout()).unwrap();
     assert_eq!(
         verifier,
-        set(&[
-            ".github/workflows/verify-skills.yml",
-            "scripts/verify_skills.py"
-        ])
+        set(&[".github/workflows/verify-skills.yml", "scripts/gates.sh"])
     );
     assert!(verifier.is_subset(&release) && verifier != release);
 }
@@ -300,12 +297,12 @@ fn the_real_release_python_family_is_the_audited_set() {
     for path in [
         ".github/workflows/release-python.yml",
         "scripts/gates.sh",
-        "scripts/required_checks.py",
         "scripts/publish_python.sh",
         "scripts/publish_common.sh",
     ] {
         assert!(found.contains(path), "{path}: {found:?}");
     }
+    assert!(!found.contains("scripts/required_checks.py"));
     assert!(!found.contains("scripts/python_release.py"));
     assert!(!found.contains(".github/workflows/attribution-policy.yml"));
 }

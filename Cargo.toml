@@ -19,6 +19,7 @@ regex = "1.13.1"
 ruff_python_parser = "0.0.23"
 ruff_text_size = "0.0.23"
 ruff_python_ast = "0.0.23"
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 sha2 = "0.11.1"
 tempfile = "3.27.0"
@@ -66,6 +67,10 @@ path = "tests/rust/check_egress.rs"
 [[test]]
 name = "release_archives"
 path = "tests/rust/release_archives.rs"
+
+[[test]]
+name = "skill_bundle"
+path = "tests/rust/skill_bundle.rs"
 
 [[test]]
 name = "check_canaries"
