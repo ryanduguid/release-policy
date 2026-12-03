@@ -1,3 +1,19 @@
+# v0.8.0
+
+Released 4 December 2026.
+
+Changes a caller must act on when it moves its pin:
+
+- `release-python.yml` runs the build in 2 jobs. 'gate and build distribution' builds the distribution and 'verify build and freeze candidate' re-derives the release inputs on a fresh runner, checks the raw build artefact and freezes the candidate, with no Python or consumer code. The job that was 'gate and build exact candidate' no longer exists, so a `required-checks` selector or branch protection rule naming it must change. (#358)
+
+Other changes:
+
+- `release-policy verify-crate` checks a published crate against the SHA-256 approved for its release, using the crates.io index. It refuses an absent, duplicate, yanked or mismatched version. (#365)
+- `release-policy build-skill-bundle` is `scripts/build_skill_bundle.py` as a native subcommand. (#365)
+- `release-binary.yml` accepts an optional `dry-run` input that rehearses the checks, builds, admission, SBOMs and attestation checks without creating a tag or release. `binary-release` also refuses NUL bytes and PAX headers in tar archives, trailing slashes and drive-letter escapes in archive member names. (#359)
+- `release-python.yml`, `scripts/gates.sh` and the attribution repin workflow call the published v0.7.0 binary instead of the Python scripts. `scripts/python_release.py` is retired. (#358, #366)
+- The README banners use platinum in place of ivory. (#367)
+
 # v0.7.0
 
 Released 1 December 2026.
