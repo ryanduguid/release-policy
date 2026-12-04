@@ -193,8 +193,8 @@ Recorded evidence and latest-success selection must both match exactly
 `vMAJOR.MINOR.PATCH` tags; skills and verification entries cannot use a non-empty
 prefix. A sibling component's successful release never satisfies the canary.
 
-The maintained canaries, selected in `canaries.json`, use the Australian Tax
-Legislation Corpus archive release, `release-policy`'s own Rust binary release,
+The maintained canaries, selected in `canaries.json`, use Accounting Review
+Pipeline's Accounting Excel Toolkit archive release, `release-policy`'s own Rust binary release,
 Australian Accounting's Aus Accounting MCP Python release, and Australian Accounting Skills' release and read-only shared
 verification workflow. Existing published releases supply the
 release evidence; migrating these references does not require new releases.
