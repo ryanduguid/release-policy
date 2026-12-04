@@ -125,7 +125,8 @@ class PinLagStepTests(unittest.TestCase):
                "GITHUB_STEP_SUMMARY": str(work / "summary.md"), "MANIFEST_ERROR": manifest_error or "",
                "RELEASE_POLICY_BIN": str(bin_dir / "untrusted"), "TEST_POLICY_BIN": str(policy),
                "TEST_RESOLVER_FAILURE": "1" if resolver_failure else ""}
-        result = subprocess.run(["bash", "-c", step_script()], cwd=work, env=env,  # nosec B603 B607
+        # -e as the runner's default shell, bash -e {0}, sets it.
+        result = subprocess.run(["bash", "-e", "-c", step_script()], cwd=work, env=env,  # nosec B603 B607
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
         summary = work / "summary.md"
         self.summary = summary.read_text(encoding="utf-8") if summary.exists() else ""

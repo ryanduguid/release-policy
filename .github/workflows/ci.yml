@@ -214,7 +214,8 @@ jobs:
             else
               # Only an active uses: line naming this workflow and a full commit SHA counts.
               uses="^[[:space:]]*(- )?uses: $GITHUB_REPOSITORY/${workflow//./\\.}@[0-9a-f]{40}([[:space:]]|$)"
-              pin="$(grep -oE "$uses" <<< "$content" | sed -E 's/.*@([0-9a-f]{40}).*/\1/' | sort -u)"
+              # The runner's bash -e would end the step silently when grep finds no pin.
+              pin="$({ grep -oE "$uses" <<< "$content" || true; } | sed -E 's/.*@([0-9a-f]{40}).*/\1/' | sort -u)"
               if [ -z "$pin" ] || [ "$(wc -l <<< "$pin")" -ne 1 ]; then
                 status="not measured: $repository/$caller has no single $workflow pin"
               elif ! report="$("$rp" pin-families "$pin" origin/main 2>&1)"; then

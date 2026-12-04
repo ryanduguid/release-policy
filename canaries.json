@@ -1,27 +1,28 @@
 {
   "families": [
     {
-      "current_policy_sha": "ca5492bd09693be9e1fd47d980e2740ef8daf023",
+      "current_policy_sha": "c804e3f9ddfbb9ca86963680ea52d1f97ce6c4be",
       "evidence": {
-        "head_sha": "134c96cc523328a8c786d87e76121ee7d4146a75",
+        "head_sha": "c887c1e1790e5accf6bc29ae2a27123d4c7c4b50",
         "policy_sha": "ca5492bd09693be9e1fd47d980e2740ef8daf023",
-        "ref": "v0.8.0",
-        "run_id": 45401616926,
-        "started_at": "2026-11-24T13:15:50Z"
+        "ref": "accounting-excel-toolkit/v1.0.1",
+        "run_id": 43561210696,
+        "started_at": "2026-11-14T05:22:20Z"
       },
       "family": "archive",
       "policy_workflow": ".github/workflows/release-archive.yml",
-      "repository": "ryanduguid/PaulGoodman",
-      "workflow_path": ".github/workflows/release.yml"
+      "repository": "ryanduguid/accounting-review-pipeline",
+      "tag_prefix": "accounting-excel-toolkit",
+      "workflow_path": ".github/workflows/release-accounting-excel-toolkit.yml"
     },
     {
       "current_policy_sha": "ffbeffd5ff595b9b2fcaa885395ffb21108aaa2b",
       "evidence": {
-        "head_sha": "d7039efe6d8c441f1f213c674902909e80535599",
+        "head_sha": "4e66fcfe46059fe632b5e76384f2e939ba5eeca6",
         "policy_sha": "ffbeffd5ff595b9b2fcaa885395ffb21108aaa2b",
-        "ref": "v0.5.0",
-        "run_id": 44229318936,
-        "started_at": "2026-11-18T03:17:06Z"
+        "ref": "v0.8.0",
+        "run_id": 47189602707,
+        "started_at": "2026-12-03T19:51:32Z"
       },
       "family": "binary",
       "policy_workflow": ".github/workflows/release-binary.yml",
@@ -29,13 +30,13 @@
       "workflow_path": ".github/workflows/release.yml"
     },
     {
-      "current_policy_sha": "ca5492bd09693be9e1fd47d980e2740ef8daf023",
+      "current_policy_sha": "c804e3f9ddfbb9ca86963680ea52d1f97ce6c4be",
       "evidence": {
-        "head_sha": "bf2619c95e211685ca4c996cc7c04f9e400a616e",
+        "head_sha": "14fbe26767c74645f5e7e2c324c375c0f48b7336",
         "policy_sha": "ca5492bd09693be9e1fd47d980e2740ef8daf023",
-        "ref": "aus-accounting-mcp/v0.12.0",
-        "run_id": 45065509057,
-        "started_at": "2026-11-22T20:16:35Z"
+        "ref": "aus-accounting-mcp/v0.14.0",
+        "run_id": 46330372979,
+        "started_at": "2026-11-30T00:41:08Z"
       },
       "family": "python",
       "policy_workflow": ".github/workflows/release-python.yml",
@@ -44,13 +45,13 @@
       "workflow_path": ".github/workflows/release-aus-accounting-mcp.yml"
     },
     {
-      "current_policy_sha": "d7039efe6d8c441f1f213c674902909e80535599",
+      "current_policy_sha": "c804e3f9ddfbb9ca86963680ea52d1f97ce6c4be",
       "evidence": {
-        "head_sha": "46d76b2b3b6c80b298dcdfc4da9aa245437f695f",
-        "policy_sha": "d7039efe6d8c441f1f213c674902909e80535599",
-        "ref": "v0.8.0",
-        "run_id": 45467176579,
-        "started_at": "2026-11-24T19:09:16Z"
+        "head_sha": "db6e4a4c098e80352129899148cd6b79c0e6afd5",
+        "policy_sha": "c804e3f9ddfbb9ca86963680ea52d1f97ce6c4be",
+        "ref": "v0.9.0",
+        "run_id": 47029011218,
+        "started_at": "2026-12-03T03:47:43Z"
       },
       "family": "skills",
       "policy_workflow": ".github/workflows/release-skills.yml",
@@ -58,13 +59,13 @@
       "workflow_path": ".github/workflows/release.yml"
     },
     {
-      "current_policy_sha": "d7039efe6d8c441f1f213c674902909e80535599",
+      "current_policy_sha": "c804e3f9ddfbb9ca86963680ea52d1f97ce6c4be",
       "evidence": {
-        "head_sha": "51ac3469669ef4908a663c2dd3cbbe5cfac72c8a",
-        "policy_sha": "d7039efe6d8c441f1f213c674902909e80535599",
+        "head_sha": "3da11aa7b45511036d1f2058a93f64658ba74daa",
+        "policy_sha": "c804e3f9ddfbb9ca86963680ea52d1f97ce6c4be",
         "ref": "main",
-        "run_id": 45494937055,
-        "started_at": "2026-11-24T21:49:28Z"
+        "run_id": 47183684861,
+        "started_at": "2026-12-03T19:19:18Z"
       },
       "family": "verify",
       "policy_workflow": ".github/workflows/verify-skills.yml",
