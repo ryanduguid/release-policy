@@ -7,7 +7,7 @@ use std::path::Path;
 
 /// Each gate of scripts/gates.sh this command ports, with the arguments its
 /// shell function requires and the most it reads.
-const GATES: [(&str, usize, usize); 7] = [
+const GATES: [(&str, usize, usize); 9] = [
     ("tag-format", 1, 2),
     ("component-identity", 4, 4),
     ("annotated-tag", 1, 1),
@@ -15,6 +15,8 @@ const GATES: [(&str, usize, usize); 7] = [
     ("notes-header", 1, 2),
     ("clean-tree", 0, 0),
     ("archive-metadata", 2, 3),
+    ("skill-archives", 3, 3),
+    ("validate-skill-archives", 3, 3),
 ];
 
 /// `gates GATE ARG...`, read as the shell function reads its arguments: every
@@ -56,6 +58,16 @@ pub(super) fn execute(cwd: &Path, args: Vec<OsString>) -> i32 {
         "tag-commit-matches" => gates::tag_commit_matches(value(1), value(2)),
         "notes-header" => gates::notes_header(value(1), value(2)),
         "clean-tree" => gates::clean_tree(),
+        "skill-archives" | "validate-skill-archives" => {
+            let mut out = String::new();
+            let result = if gate == "skill-archives" {
+                gates::skill_archives(value(1), value(2), value(3), &mut out)
+            } else {
+                gates::validate_skill_archives(value(1), value(2), value(3).as_bytes(), &mut out)
+            };
+            print(&out, false);
+            result
+        }
         _ => gates::archive_metadata(cwd, value(1), value(2), value(3))
             .map(|lines| print(&format!("{lines}\n"), false)),
     };
