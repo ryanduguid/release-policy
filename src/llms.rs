@@ -55,75 +55,89 @@ pub fn check_checkout(
 /// The rule failures in `text` as `LINE: message`. `exists` answers whether a
 /// checkout-relative path exists.
 pub fn check(text: &str, repo: Option<&str>, exists: impl Fn(&str) -> bool) -> Vec<String> {
+    let lines = content(text);
+    let mut failures = layout_failures(&lines);
+    failures.extend(link_failures(&lines, repo, &exists));
+    failures
+}
+
+/// The numbered non-blank lines outside fenced code.
+fn content(text: &str) -> Vec<(usize, &str)> {
+    let mut fenced = false;
+    (1..)
+        .zip(text.lines())
+        .filter(|(_, line)| {
+            let fence = line.trim_start().starts_with("```");
+            fenced ^= fence;
+            !fenced && !fence && !line.trim().is_empty()
+        })
+        .collect()
+}
+
+/// The H1 and blockquote summary rules.
+fn layout_failures(lines: &[(usize, &str)]) -> Vec<String> {
+    let Some(&(first, line)) = lines.first() else {
+        return vec!["1: empty; llms.txt must start with an H1 '# <title>'".into()];
+    };
     let mut failures = Vec::new();
-    let (mut fenced, mut started, mut summary_due) = (false, false, None);
-    let mut h1 = None;
-    let mut section = String::from("(before the first section)");
-    let mut targets: HashMap<String, usize> = HashMap::new();
-    for (number, line) in (1..).zip(text.lines()) {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        }
-        if fenced || line.trim_start().starts_with("```") || line.trim().is_empty() {
-            continue;
-        }
-        let first = !started;
-        started = true;
-        if summary_due.take().is_some()
-            && line
+    match heading(line) {
+        Some((1, title)) => {
+            if title.is_empty() {
+                failures.push(format!("{first}: the H1 has no title"));
+            }
+            let (at, summary) = lines.get(1).copied().unwrap_or((first, ""));
+            if summary
                 .strip_prefix('>')
                 .is_none_or(|summary| summary.trim().is_empty())
-        {
-            failures.push(format!(
-                "{number}: the H1 must be followed by a blockquote summary '> ...'"
-            ));
-        }
-        match heading(line) {
-            Some((1, title)) => {
-                if let Some(at) = h1 {
-                    failures.push(format!("{number}: a second H1 (the first is on line {at}); llms.txt has exactly one"));
-                } else if first {
-                    summary_due = Some(number);
-                }
-                if title.is_empty() {
-                    failures.push(format!("{number}: the H1 has no title"));
-                }
-                h1 = h1.or(Some(number));
+            {
+                failures.push(format!(
+                    "{at}: the H1 must be followed by a blockquote summary '> ...'"
+                ));
             }
-            Some((2, title)) => {
-                section = format!("## {title}");
-                targets.clear();
-            }
-            _ => {}
         }
-        if first && h1.is_none() {
-            failures.push(format!(
-                "{number}: the first non-blank line must be an H1 '# <title>'"
-            ));
+        _ => failures.push(format!(
+            "{first}: the first non-blank line must be an H1 '# <title>'"
+        )),
+    }
+    let mut h1s = lines
+        .iter()
+        .filter(|(_, line)| matches!(heading(line), Some((1, _))));
+    if let Some((at, _)) = h1s.next() {
+        failures.extend(h1s.map(|(number, _)| {
+            format!("{number}: a second H1 (the first is on line {at}); llms.txt has exactly one")
+        }));
+    }
+    failures
+}
+
+/// The link text, target and per-section duplicate rules.
+fn link_failures(
+    lines: &[(usize, &str)],
+    repo: Option<&str>,
+    exists: &impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut section = String::from("(before the first section)");
+    let mut targets: HashMap<&str, usize> = HashMap::new();
+    for &(number, line) in lines {
+        if let Some((2, title)) = heading(line) {
+            section = format!("## {title}");
+            targets.clear();
         }
         for (label, target) in links(line) {
             if label.trim().is_empty() {
                 failures.push(format!("{number}: a link to '{target}' has no text"));
             }
-            if let Some(failure) = target_failure(target, repo, &exists) {
+            if let Some(failure) = target_failure(target, repo, exists) {
                 failures.push(format!("{number}: {failure}"));
             }
-            if let Some(at) = targets.get(target) {
+            if let Some(at) = targets.insert(target, number) {
+                targets.insert(target, at);
                 failures.push(format!(
                     "{number}: duplicate link target '{target}' in {section} (first on line {at})"
                 ));
-            } else {
-                targets.insert(target.to_owned(), number);
             }
         }
-    }
-    if !started {
-        failures.push("1: empty; llms.txt must start with an H1 '# <title>'".into());
-    }
-    if let Some(at) = summary_due {
-        failures.push(format!(
-            "{at}: the H1 must be followed by a blockquote summary '> ...'"
-        ));
     }
     failures
 }

@@ -245,40 +245,42 @@ fn this_repository_s_llms_txt_passes() {
     );
 }
 
+/// Edge cases for the parser, each fed to every rule.
+const EDGE_CASES: &[&str] = &[
+    "",
+    "\n",
+    "#",
+    "##",
+    "# ",
+    "[",
+    "]",
+    "(",
+    ")",
+    "[](",
+    "[x](",
+    "[x](<",
+    "[x](<>)",
+    "[[x](y)",
+    "[x]((y)",
+    "`[x](y",
+    "``",
+    "[é](https://é.com/)",
+    "[x](https://a.b:99999/)",
+    "[x](..)",
+    "[x](https://github.com/ryanduguid/tool/blob)",
+    "[x](https://github.com/ryanduguid/toolé/)",
+    "> [x](#)",
+    "```\n",
+    "\u{feff}# T",
+    "#\t\u{3000}",
+    "[x](a:b)",
+    "[x](1:b)",
+    "[x](?q)",
+];
+
 #[test]
 fn no_input_panics() {
-    let table = [
-        "",
-        "\n",
-        "#",
-        "##",
-        "# ",
-        "[",
-        "]",
-        "(",
-        ")",
-        "[](",
-        "[x](",
-        "[x](<",
-        "[x](<>)",
-        "[[x](y)",
-        "[x]((y)",
-        "`[x](y",
-        "``",
-        "[é](https://é.com/)",
-        "[x](https://a.b:99999/)",
-        "[x](..)",
-        "[x](https://github.com/ryanduguid/tool/blob)",
-        "[x](https://github.com/ryanduguid/toolé/)",
-        "> [x](#)",
-        "```\n",
-        "\u{feff}# T",
-        "#\t\u{3000}",
-        "[x](a:b)",
-        "[x](1:b)",
-        "[x](?q)",
-    ];
-    for text in table {
+    for text in EDGE_CASES {
         let _ = failures(text);
         let _ = check_facts(text, text, "f");
     }
