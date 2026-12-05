@@ -284,7 +284,7 @@ class CiLaneTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn("rustsec", self.needs_values_of("ci-gates"))
         self.assertNotIn("--exempt rustsec", self.mapping_block(self.jobs, "ci-gates", indent=2))
         install = self.step_block(job, "Install the pinned cargo-audit")
-        self.assertIn("tool: cargo-audit@0.22.2\n", install)
+        self.assertIn("tool: cargo-audit@0.23.0\n", install)
         self.assertIn("fallback: none\n", install)
         verdicts = self.step_block(job, "Check each lane's verdicts with the pinned cargo-audit")
         self.assertIn('RUSTSEC_LANES_LIVE: "1"\n', verdicts)
