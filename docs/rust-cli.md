@@ -215,10 +215,13 @@ the exit code is unchanged except where a difference below says otherwise.
   beyond those the function reads ignored. A missing gate or required
   argument exits 2, where bash stopped on an unbound variable. The gates that
   ask GitHub, the composite `run_*_release_gates` and
-  `write_release_input_outputs`, and the binary download stay in the shell, which the workflows still
-  source. On Unix, `tests/rust/gates.rs` runs each case through the sourced
-  function too. Differences, each of which only fails a value the shell
-  passed or changes a failure's wording:
+  `write_release_input_outputs`, and the binary download stay in the shell,
+  which the workflows still source. On Unix, `tests/rust/gates.rs` runs each
+  case through the sourced function too. The binary is locale-free; the
+  shell's comparisons follow the locale, and the list below describes it in
+  a UTF-8 locale such as the runners' `C.UTF-8`. Differences, each of which
+  only fails a value the shell passed or changes a failure's wording, except
+  the Turkish and Azerbaijani locales below:
   - `tag-commit-matches` behaves as the release gates call it, after
     `|| return 1`: a failed git fails the gate with its message, where a bare
     call under `set -e` exited 128, and also where the shell passed: a failed
@@ -248,15 +251,30 @@ the exit code is unchanged except where a difference below says otherwise.
     and a directory's `SKILL.md` path to grep. A hyphen-led commit fails as
     having no tracked files or no skill directories, and a hyphen-led skill
     directory fails as lacking exactly one `SKILL.md`, without the tool's
-    usage text. Through grep's `-e` and `-f` forms the shell could pass such
-    a directory; the binary never does.
-  - The skill-archive gates count a `SKILL.md` in any letter case by folding
-    each character through its upper case, so `ſ` (U+017F), `ı` (U+0131)
-    and the Kelvin sign count in every locale; the shell's grep counted them
-    only where its locale folds them.
+    usage text. Through grep's `-f` form, which reads patterns from a file
+    named in the directory, the shell could pass such a directory; the
+    binary never does.
+  - The skill-archive gates count a `SKILL.md` in ASCII letters of either
+    case, with `ſ` (U+017F) for `s` and `ı` (U+0131) for `i`, as GNU grep
+    does in a UTF-8 locale, in every locale; in the C locale the shell's
+    grep counted neither.
   - A skill directory listed by a parent line whose name is not UTF-8 is
-    refused as unsafe, as the shell refuses it, but shown in the message
-    with replacement characters.
+    refused as unsafe, shown with replacement characters. In a UTF-8 locale
+    the shell's grep dropped that line as binary and skipped the directory,
+    so the shell passed the rest of the parent, or failed as having no skill
+    directories; in the C locale it refused it as unsafe.
+  - The shell's `[[ =~ ]]` ranges follow the locale; the binary's are ASCII.
+    Where `[a-z]` matches more letters (`é` in `en_AU.UTF-8`, `et_EE.UTF-8`
+    and `lt_LT.UTF-8`) the shell passed a name the binary refuses. In
+    `tr_TR.UTF-8` and `az_AZ.UTF-8`, `[a-z]` and `[A-Z]` leave out `i` and
+    `I` and grep does not match `SKILL.md` with `skill\.md`, so the shell
+    fails every non-empty list where the binary may pass. The binary keeps its answer there: those refusals are false,
+    and would block every correct skill release on such a runner.
+  - A gate that prints (`archive-metadata` and the skill-archive gates)
+    exits 1 with `release-policy: stdout is closed` when the caller closed
+    stdout, where the shell's printf failed with a write error. Rust reopens
+    a closed stdout read-write on `/dev/null`, so a stdout opened read-write
+    on `/dev/null` (`1<>/dev/null`) fails too, where the shell passed.
   - `notes-header` on a notes file it cannot read exits 1 with
     `first line ''`, where the shell printed sed's error.
   - `archive-metadata` with a source directory it refuses exits 1 even where

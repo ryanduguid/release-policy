@@ -51,6 +51,7 @@ pub(super) fn execute(cwd: &Path, args: Vec<OsString>) -> i32 {
         return 1;
     };
     let value = |i: usize| values[i - 1].as_str();
+    let mut out = String::new();
     let result = match gate {
         "tag-format" => gates::tag_format(value(1), value(2)),
         "component-identity" => gates::component_identity(value(1), value(2), value(3), value(4)),
@@ -58,22 +59,41 @@ pub(super) fn execute(cwd: &Path, args: Vec<OsString>) -> i32 {
         "tag-commit-matches" => gates::tag_commit_matches(value(1), value(2)),
         "notes-header" => gates::notes_header(value(1), value(2)),
         "clean-tree" => gates::clean_tree(),
-        "skill-archives" | "validate-skill-archives" => {
-            let mut out = String::new();
-            let result = if gate == "skill-archives" {
-                gates::skill_archives(value(1), value(2), value(3), &mut out)
-            } else {
-                gates::validate_skill_archives(value(1), value(2), value(3).as_bytes(), &mut out)
-            };
-            print(&out, false);
-            result
+        "skill-archives" => gates::skill_archives(value(1), value(2), value(3), &mut out),
+        "validate-skill-archives" => {
+            gates::validate_skill_archives(value(1), value(2), value(3).as_bytes(), &mut out)
         }
         _ => gates::archive_metadata(cwd, value(1), value(2), value(3))
-            .map(|lines| print(&format!("{lines}\n"), false)),
+            .map(|lines| out = format!("{lines}\n")),
     };
+    // The shell's printf fails on a closed stdout before any later message.
+    if !out.is_empty() && stdout_closed() {
+        print("release-policy: stdout is closed\n", true);
+        return 1;
+    }
+    print(&out, false);
     if let Err(error) = result {
         print(&format!("{error}\n"), true);
         return 1;
     }
     0
+}
+
+/// Whether the caller closed stdout. Rust reopens a closed standard stream
+/// read-write on /dev/null, where writes succeed; a redirection to
+/// /dev/null opens it write-only, so a read there fails.
+#[cfg(unix)]
+fn stdout_closed() -> bool {
+    use std::io::Read;
+    use std::os::{fd::AsFd, unix::fs::MetadataExt};
+    let null = std::fs::metadata("/dev/null").map(|m| m.rdev()).ok();
+    let out = std::io::stdout().as_fd().try_clone_to_owned();
+    out.map(std::fs::File::from).is_ok_and(|mut out| {
+        out.metadata().map(|m| m.rdev()).ok() == null && out.read(&mut [0]).is_ok()
+    })
+}
+
+#[cfg(not(unix))]
+fn stdout_closed() -> bool {
+    false
 }

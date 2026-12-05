@@ -23,7 +23,7 @@ fn binary(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str,
         out.stderr
     );
     assert!(
-        out.stderr.ends_with(expected.2),
+        out.stderr.ends_with(expected.2) && (out.stderr.is_empty() || !expected.2.is_empty()),
         "{gate:?}: {:?}",
         out.stderr
     );
@@ -505,7 +505,7 @@ fn a_git_that_cannot_start_fails_the_git_gates() {
         ),
     ];
     for (gate, stderr) in gates {
-        let out = binary(root, gate, &[], (1, "", ""));
+        let out = binary(root, gate, &[], (1, "", stderr));
         assert_eq!(out.stderr, stderr);
     }
 }
@@ -839,11 +839,6 @@ fn skills() -> (Repo, String) {
         ("100644", "skills/quoted-skill/caf\u{e9}/SKILL.md".into()),
         ("100644", "skills/case-skill/SKILL.md".into()),
         ("100644", "skills/case-skill/references/skill.md".into()),
-        ("100644", "skills/fold-skill/SKILL.md".into()),
-        (
-            "100644",
-            "skills/fold-skill/references/\u{17f}kill.md".into(),
-        ),
         ("100644", "skills/attr-skill/SKILL.md".into()),
         (
             "100644",
@@ -857,15 +852,27 @@ fn skills() -> (Repo, String) {
         let path = format!("skills/big-skill/references/note-{n:04}-padding-to-lengthen.md");
         index.push(("100644", path));
     }
+    for (skill, name, _) in FOLDS {
+        index.push(("100644", format!("skills/{skill}-skill/SKILL.md")));
+        index.push(("100644", format!("skills/{skill}-skill/sub/{name}")));
+    }
     if cfg!(unix) {
         // Git for Windows refuses a control character in a path.
         index.push(("100644", "skills/line-skill/SKILL.md".into()));
         index.push(("100644", "skills/line-skill/a\nSKILL.md".into()));
+        index.push(("100644", "binpack/z-skill/SKILL.md".into()));
     }
-    let info: String = index
+    let mut info: Vec<u8> = index
         .iter()
-        .map(|(mode, path)| format!("{mode} {blob}\t{path}\0"))
+        .flat_map(|(mode, path)| format!("{mode} {blob}\t{path}\0").into_bytes())
         .collect();
+    if cfg!(unix) {
+        // A directory name that is not UTF-8, alone and beside a skill.
+        for parent in ["binpack", "onlybad"] {
+            info.extend(format!("100644 {blob}\t{parent}/").bytes());
+            info.extend(b"\xffbad/SKILL.md\0");
+        }
+    }
     let mut update = Command::new("git")
         .args(["update-index", "--add", "-z", "--index-info"])
         .current_dir(repo.root())
@@ -873,12 +880,7 @@ fn skills() -> (Repo, String) {
         .spawn()
         .unwrap();
     use std::io::Write;
-    update
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(info.as_bytes())
-        .unwrap();
+    update.stdin.take().unwrap().write_all(&info).unwrap();
     assert!(update.wait().unwrap().success());
     repo.git(&["config", "core.quotePath", "true"]);
     repo.git(&["commit", "-q", "-m", "skills"]);
@@ -1071,18 +1073,151 @@ fn validate_skill_archives_refuses_each_bad_entry() {
     );
 }
 
+/// Names below a skill's top that GNU grep -i, in a UTF-8 locale, reads as
+/// `skill.md` (true) or not (false).
+const FOLDS: [(&str, &str, bool); 6] = [
+    ("long-s", "\u{17f}kill.md", true),
+    ("dotless", "sk\u{131}ll.md", true),
+    ("kelvin", "s\u{212a}ill.md", false),
+    ("eszett", "\u{df}kill.md", false),
+    ("ligature", "\u{fb06}kill.md", false),
+    ("dotted", "sk\u{130}ll.md", false),
+];
+
+/// A second SKILL.md spelt with `ſ` or `ı` fails, as the shell's grep counts
+/// it in a UTF-8 locale; no other character outside ASCII counts.
+#[test]
+fn skill_md_is_counted_as_grep_counts_it() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    for (skill, _, counted) in FOLDS {
+        let directory = format!("skills/{skill}-skill");
+        let gate: [&str; 4] = ["validate-skill-archives", &commit, ".", &directory];
+        let (code, stdout, stderr) = if counted {
+            let message = "needs exactly one SKILL.md, at its top";
+            (
+                1,
+                String::new(),
+                format!("validate_skill_archives: {directory} {message}\n"),
+            )
+        } else {
+            (0, format!("{directory}\n"), String::new())
+        };
+        let out = binary(root, &gate, &[], (code, &stdout, &stderr));
+        assert_eq!(out.stderr, stderr);
+        #[cfg(target_os = "linux")]
+        {
+            let shell = shell(root, gate[0], &os(&gate[1..]), &[("LC_ALL", "C.UTF-8")]);
+            let shell = (shell.status.code(), shell.stdout, shell.stderr);
+            assert_eq!(
+                shell,
+                (Some(code), stdout.into_bytes(), stderr.into_bytes())
+            );
+        }
+    }
+}
+
+/// A hyphen-led commit fails with the gate's message alone: git, which would
+/// read it as an option, never runs.
+#[test]
+fn a_hyphen_led_commit_fails_without_reaching_git() {
+    let (repo, _) = skills();
+    let root = repo.root();
+    for commit in ["-x", "--help", "-h"] {
+        for (gate, list, stderr) in [
+            (
+                "validate-skill-archives",
+                "skills/good-skill",
+                format!(
+                    "validate_skill_archives: skills/good-skill has no tracked files at {commit}\n"
+                ),
+            ),
+            (
+                "skill-archives",
+                "pack/*",
+                format!("expand_skill_archives: pack has no skill directories at {commit}\n"),
+            ),
+        ] {
+            let out = binary(root, &[gate, commit, ".", list], &[], (1, "", &stderr));
+            assert_eq!(out.stderr, stderr);
+            status_only(root, gate, &os(&[commit, ".", list]), 1);
+        }
+    }
+}
+
+/// A parent's directory whose name is not UTF-8 is refused as unsafe. In a
+/// UTF-8 locale the shell's grep drops its line as binary and skips it, so
+/// there the shell passes the other directories (the binary is stricter).
+#[cfg(unix)]
+#[test]
+fn a_parent_line_refuses_a_directory_name_that_is_not_utf8() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    let refused = "validate_skill_archives: 'binpack/\u{fffd}bad' is not a safe relative path\n";
+    let gate: [&str; 4] = ["skill-archives", &commit, ".", "binpack/*"];
+    binary(root, &gate, &[], (1, "binpack/z-skill\n", refused));
+    let refused = refused.replace("binpack", "onlybad");
+    let gate: [&str; 4] = ["skill-archives", &commit, ".", "onlybad/*"];
+    binary(root, &gate, &[], (1, "", &refused));
+    #[cfg(target_os = "linux")]
+    for (list, code, stdout) in [("binpack/*", 0, "binpack/z-skill\n"), ("onlybad/*", 1, "")] {
+        let values = os(&[&commit, ".", list]);
+        let shell = shell(root, "skill-archives", &values, &[("LC_ALL", "C.UTF-8")]);
+        let shell = (shell.status.code(), shell.stdout);
+        assert_eq!(shell, (Some(code), stdout.as_bytes().to_vec()));
+    }
+}
+
+/// A closed stdout fails a gate that prints, as the shell's printf fails
+/// there; a redirection to /dev/null passes in both.
+#[cfg(unix)]
+#[test]
+fn a_closed_stdout_fails_a_gate_that_prints() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    repo.write("VERSION", "1.2.3\n");
+    repo.commit("version");
+    let gates: [&[&str]; 3] = [
+        &["validate-skill-archives", &commit, ".", "skills/good-skill"],
+        &["skill-archives", &commit, ".", "pack/*"],
+        &["archive-metadata", "example-toolkit", "VERSION"],
+    ];
+    for gate in gates {
+        for (redirect, code, stderr) in [
+            (">&-", 1, "release-policy: stdout is closed\n"),
+            (">/dev/null", 0, ""),
+        ] {
+            let out = Command::new("bash")
+                .arg("-c")
+                .arg(format!(r#""$0" gates "$@" {redirect}"#))
+                .arg(env!("CARGO_BIN_EXE_release-policy"))
+                .args(gate)
+                .current_dir(root)
+                .output()
+                .unwrap();
+            let rust = (out.status.code(), String::from_utf8(out.stderr).unwrap());
+            assert_eq!(
+                rust,
+                (Some(code), stderr.to_string()),
+                "{gate:?} {redirect}"
+            );
+            for call in [
+                format!(r#""$@" {redirect}"#),
+                format!(r#""$@" {redirect} || exit 1"#),
+            ] {
+                let shell = shell_as(root, gate[0], &os(&gate[1..]), &[], &call);
+                assert_eq!(shell.status.code(), Some(code), "{gate:?} {call}");
+            }
+        }
+    }
+}
+
 /// Where the shell fails on another tool's reading of a value, the binary
 /// fails with the gate's message, and is stricter where that tool varies.
 #[test]
 fn skill_archives_refuse_what_other_tools_misread() {
     let (repo, commit) = skills();
     let root = repo.root();
-    // GNU grep folds `ſ` to `s` in a UTF-8 locale and counts 2 SKILL.md files;
-    // the binary counts it in every locale.
-    let stderr =
-        "validate_skill_archives: skills/fold-skill needs exactly one SKILL.md, at its top\n";
-    let gate: [&str; 4] = ["validate-skill-archives", &commit, ".", "skills/fold-skill"];
-    binary(root, &gate, &[], (1, "", stderr));
     // The shell's grep reads a hyphen-led directory as options and fails.
     let stderr = "validate_skill_archives: -x/hy-skill needs exactly one SKILL.md, at its top\n";
     for (gate, source, list) in [

@@ -228,18 +228,15 @@ fn safe_skill_path(path: &[u8]) -> bool {
     })
 }
 
-/// `grep -i '\(^\|/\)skill\.md$'` on one path. Each character is folded
-/// through its upper case, so `ſ`, `ı` and the Kelvin sign count, as GNU
-/// grep's case folding counts them; a count can only grow.
+/// `grep -i '\(^\|/\)skill\.md$'` on one path, as GNU grep matches it in a
+/// UTF-8 locale: ASCII letters in either case, `ſ` (U+017F) for `s` and `ı`
+/// (U+0131) for `i`, and no other character.
 fn names_skill_md(path: &[u8]) -> bool {
     let path = String::from_utf8_lossy(path);
-    let fold = |c: char| {
-        c.to_uppercase()
-            .next()
-            .unwrap()
-            .to_lowercase()
-            .next()
-            .unwrap()
+    let fold = |c: char| match c {
+        'ſ' => 's',
+        'ı' => 'i',
+        c => c.to_ascii_lowercase(),
     };
     path.rsplit('/')
         .next()
