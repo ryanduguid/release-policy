@@ -74,10 +74,12 @@ pub fn annotated_tag(tag: &str) -> Result<()> {
 }
 
 /// `gate_tag_commit_matches`, as the release gates call it: git's own error
-/// passes through and the comparison still runs.
+/// passes through, and a failed git fails the gate even where its output
+/// equals `expected`.
 pub fn tag_commit_matches(tag: &str, expected: &str) -> Result<()> {
-    let actual = git_output(&["rev-parse", &format!("refs/tags/{tag}^{{commit}}")], true).1;
-    if actual != expected {
+    let (resolved, actual) =
+        git_output(&["rev-parse", &format!("refs/tags/{tag}^{{commit}}")], true);
+    if !resolved || actual != expected {
         return Err(format!(
             "gate_tag_commit_matches: tag commit {actual} != expected {expected}"
         ));
@@ -98,8 +100,9 @@ pub fn notes_header(version_tag: &str, source: &str) -> Result<()> {
         return Err("gate_notes_header: RELEASE_NOTES.md missing".into());
     }
     let raw = std::fs::read(&notes).unwrap_or_default();
-    let first = String::from_utf8_lossy(raw.split(|&b| b == b'\n').next().unwrap());
-    if first != format!("# {version_tag}") {
+    let first = raw.split(|&b| b == b'\n').next().unwrap();
+    if first != format!("# {version_tag}").as_bytes() {
+        let first = String::from_utf8_lossy(first);
         return Err(format!(
             "gate_notes_header: first line '{first}' != '# {version_tag}'"
         ));

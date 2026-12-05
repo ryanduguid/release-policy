@@ -208,17 +208,32 @@ the exit code is unchanged except where a difference below says otherwise.
 - `gates` ports the functions of `scripts/gates.sh` that read only the
   checkout: `tag-format`, `component-identity`, `annotated-tag`,
   `tag-commit-matches`, `notes-header`, `clean-tree` and `archive-metadata`
-  (`derive_archive_metadata`), with the functions' positional arguments. The
-  gates that ask GitHub, the composite `run_*_release_gates`, the skill-archive
-  checks and the binary download stay in the shell, which the workflows still
-  source. `tests/rust/gates.rs` runs each case through both. Differences:
-  `tag-commit-matches` behaves as the release gates call it, after
-  `|| return 1`, so a tag git cannot resolve exits 1 with the gate's message
-  where a bare call under `set -e` exited 128; a NUL byte in the release
-  notes' first line fails `notes-header`, where bash dropped it; bytes that
-  are not UTF-8 in that line are shown with replacement characters; and a
-  version file that cannot be read exits 1 with an OS error where Python
-  printed a traceback.
+  (`derive_archive_metadata`). It reads `gates GATE ARG...` as the function
+  reads its arguments: every value literally, so `--help`, `-h`, `--` and
+  hyphen-led values are data; a missing optional value as empty; values
+  beyond those the function reads ignored. A missing gate or required
+  argument exits 2, where bash stopped on an unbound variable. The gates that
+  ask GitHub, the composite `run_*_release_gates`, the skill-archive checks
+  and the binary download stay in the shell, which the workflows still
+  source. On Unix, `tests/rust/gates.rs` runs each case through the sourced
+  function too. Differences, each of which only fails a value the shell
+  passed or changes a failure's wording:
+  - `tag-commit-matches` behaves as the release gates call it, after
+    `|| return 1`: a failed git fails the gate with its message, where a bare
+    call under `set -e` exited 128, and also where git printed nothing and
+    the expected commit was empty, which the shell passed.
+  - A value the gate reads that is not valid Unicode exits 1 with
+    `release-policy: gate arguments must be valid Unicode`; the shell
+    compared the bytes.
+  - `notes-header` compares bytes, but shows bytes that are not UTF-8 in its
+    message with replacement characters; a NUL byte in the first line fails,
+    where bash dropped it.
+  - Where the shell passes a hyphen-led prefix or source directory to the
+    published binary's `python-release` options, that parser fails first and
+    prints its usage error; `gates` checks the value and prints the gate's
+    message. Both exit 1.
+  - A version file that cannot be read exits 1 with an OS error where Python
+    printed a traceback.
 - A TOML integer outside the 64-bit range or a float that overflows to
   infinity makes `pyproject.toml` invalid; `tomllib` accepted both.
 - A pattern passed to the library's `egress::scan_text` in place of the

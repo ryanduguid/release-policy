@@ -7,7 +7,9 @@
 
 mod support;
 
+use std::ffi::OsString;
 use std::path::Path;
+use std::process::Command;
 use support::{Output, Repo, cli_env};
 
 /// The binary's answer to `gates <gate...>` in `cwd`, held to `expected`
@@ -28,33 +30,45 @@ fn binary(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str,
     out
 }
 
+/// The sourced shell function for `gate`, given `values` exactly.
+#[cfg(unix)]
+fn shell(
+    cwd: &Path,
+    gate: &str,
+    values: &[OsString],
+    env: &[(&str, &str)],
+) -> std::process::Output {
+    let function = match gate {
+        "archive-metadata" => "derive_archive_metadata".to_string(),
+        name => format!("gate_{}", name.replace('-', "_")),
+    };
+    // The release gates call this one as `... || return 1`, which turns
+    // errexit off inside it; every other gate runs as a workflow step calls it.
+    let call = if gate == "tag-commit-matches" {
+        r#""$@" || exit 1"#
+    } else {
+        r#""$@""#
+    };
+    Command::new("bash")
+        .arg("-c")
+        .arg(format!(r#". "$0"; {call}"#))
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
+        .arg(function)
+        .args(values)
+        .current_dir(cwd)
+        .envs(env.iter().copied())
+        .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"))
+        .output()
+        .unwrap()
+}
+
 /// [`binary`], then on Unix the same call to the sourced shell function.
 fn check(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str, &str)) {
     let _out = binary(cwd, gate, env, expected);
     #[cfg(unix)]
     {
-        let function = match gate[0] {
-            "archive-metadata" => "derive_archive_metadata".to_string(),
-            name => format!("gate_{}", name.replace('-', "_")),
-        };
-        // The release gates call this one as `... || return 1`, which turns
-        // errexit off inside it; every other gate runs as a workflow step calls it.
-        let call = if gate[0] == "tag-commit-matches" {
-            r#""$@" || exit 1"#
-        } else {
-            r#""$@""#
-        };
-        let shell = std::process::Command::new("bash")
-            .arg("-c")
-            .arg(format!(r#". "$0"; {call}"#))
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
-            .arg(function)
-            .args(&gate[1..])
-            .current_dir(cwd)
-            .envs(env.iter().copied())
-            .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"))
-            .output()
-            .unwrap();
+        let values: Vec<OsString> = gate[1..].iter().map(OsString::from).collect();
+        let shell = shell(cwd, gate[0], &values, env);
         assert_eq!(
             (
                 shell.status.code().unwrap(),
@@ -64,6 +78,40 @@ fn check(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str, 
             (_out.code, _out.stdout, _out.stderr),
             "{gate:?}"
         );
+    }
+}
+
+/// `gates <gate> <values>` exits `code`; on Unix the shell function gives
+/// the same status and stdout, and the same stderr where every value is UTF-8.
+fn literal(cwd: &Path, gate: &str, values: &[OsString], code: i32) {
+    compare(cwd, gate, values, code, true);
+}
+
+/// [`literal`] without the stderr comparison: where the shell hands a value to
+/// the published binary's `python-release` options, which read a hyphen-led
+/// value as an option, or prints bytes that are not UTF-8.
+fn status_only(cwd: &Path, gate: &str, values: &[OsString], code: i32) {
+    compare(cwd, gate, values, code, false);
+}
+
+fn compare(cwd: &Path, gate: &str, values: &[OsString], code: i32, stderr: bool) {
+    let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
+        .arg("gates")
+        .arg(gate)
+        .args(values)
+        .current_dir(cwd)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+    assert_eq!(out.status.code(), Some(code), "{gate} {values:?}: {stdout}");
+    #[cfg(unix)]
+    {
+        let shell = shell(cwd, gate, values, &[]);
+        assert_eq!(shell.status.code(), out.status.code(), "{gate} {values:?}");
+        assert_eq!(shell.stdout, out.stdout, "{gate} {values:?}");
+        if stderr && values.iter().all(|value| value.to_str().is_some()) {
+            assert_eq!(shell.stderr, out.stderr, "{gate} {values:?}");
+        }
     }
 }
 
@@ -432,4 +480,177 @@ fn a_git_that_cannot_start_fails_the_git_gates() {
         let out = binary(root, gate, &[], (1, "", ""));
         assert_eq!(out.stderr, stderr);
     }
+}
+
+fn os(values: &[&str]) -> Vec<OsString> {
+    values.iter().map(OsString::from).collect()
+}
+
+/// Every value reaches the gate as data: no help flag, no `--` escape, no
+/// option, in any position, as the shell function reads its arguments.
+#[test]
+fn every_value_is_read_literally() {
+    let (repo, head) = tagged();
+    let root = repo.root();
+    repo.write("-VERSION", "1.2.3\n");
+    repo.write("dirty.txt", "clean\n");
+    repo.commit("more");
+    for v in ["--help", "-h", "--", "-x", ""] {
+        let tagless = if v.is_empty() { 0 } else { 1 };
+        literal(root, "tag-format", &os(&[v]), 1);
+        status_only(root, "tag-format", &os(&["v1.2.3", v]), tagless);
+        status_only(root, "tag-format", &os(&[v, "v1.2.3"]), 1);
+        literal(
+            root,
+            "component-identity",
+            &os(&[v, "tool", "tool", "artifact-stem"]),
+            1,
+        );
+        literal(
+            root,
+            "component-identity",
+            &os(&["pkg/tool", v, "tool", "artifact-stem"]),
+            1,
+        );
+        literal(
+            root,
+            "component-identity",
+            &os(&["pkg/tool", "tool", v, "artifact-stem"]),
+            1,
+        );
+        literal(
+            root,
+            "component-identity",
+            &os(&["pkg/tool", "tool", "tool", v]),
+            0,
+        );
+        literal(root, "annotated-tag", &os(&[v]), 1);
+        literal(root, "annotated-tag", &os(&[v, "v1.2.3"]), 1);
+        literal(root, "tag-commit-matches", &os(&[v, &head]), 1);
+        literal(root, "tag-commit-matches", &os(&["v1.2.3", v]), 1);
+        literal(root, "notes-header", &os(&[v]), 1);
+        literal(root, "notes-header", &os(&["v1.2.3", v]), tagless);
+        literal(root, "clean-tree", &os(&[v]), 0);
+        literal(root, "archive-metadata", &os(&[v, "VERSION"]), 1);
+        literal(root, "archive-metadata", &os(&["example-toolkit", v]), 1);
+        status_only(
+            root,
+            "archive-metadata",
+            &os(&["example-toolkit", "VERSION", v]),
+            tagless,
+        );
+    }
+    literal(
+        root,
+        "archive-metadata",
+        &os(&["example-toolkit", "-VERSION"]),
+        0,
+    );
+    literal(root, "tag-format", &os(&["v1.2.3", "", "--help"]), 0);
+    repo.write("dirty.txt", "dirty\n");
+    for v in ["--help", "-h", "--"] {
+        literal(root, "clean-tree", &os(&[v]), 1);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn values_that_are_not_utf8_fail_as_the_shell_fails() {
+    use std::os::unix::ffi::OsStringExt;
+    let (repo, head) = tagged();
+    let root = repo.root();
+    let bad = || OsString::from_vec(b"\xff".to_vec());
+    let with = |before: &[&str], after: &[&str]| [os(before), vec![bad()], os(after)].concat();
+    literal(root, "tag-format", &with(&[], &[]), 1);
+    literal(root, "tag-format", &with(&["v1.2.3"], &[]), 1);
+    literal(
+        root,
+        "component-identity",
+        &with(&[], &["tool", "tool", "artifact-stem"]),
+        1,
+    );
+    literal(root, "annotated-tag", &with(&[], &[]), 1);
+    literal(root, "tag-commit-matches", &with(&[], &[&head]), 1);
+    literal(root, "notes-header", &with(&[], &[]), 1);
+    literal(root, "clean-tree", &with(&[], &[]), 0);
+    literal(root, "archive-metadata", &with(&[], &["VERSION"]), 1);
+    literal(
+        root,
+        "archive-metadata",
+        &with(&["example-toolkit"], &[]),
+        1,
+    );
+    literal(
+        root,
+        "archive-metadata",
+        &with(&["example-toolkit", "VERSION"], &[]),
+        1,
+    );
+    // Bytes the shell would compare equal: the binary refuses them (stricter).
+    let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
+        .args([OsString::from("gates"), "component-identity".into()])
+        .args([
+            OsString::from_vec(b"pkg/\xff".to_vec()),
+            bad(),
+            bad(),
+            "label".into(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        out.stderr,
+        b"release-policy: gate arguments must be valid Unicode\n"
+    );
+}
+
+#[test]
+fn notes_header_compares_bytes_not_their_decoding() {
+    let (repo, _) = tagged();
+    repo.write("RELEASE_NOTES.md", b"# v1\xff\n");
+    status_only(repo.root(), "notes-header", &os(&["v1\u{fffd}"]), 1);
+}
+
+#[test]
+fn a_failed_git_fails_tag_commit_matches() {
+    // The shell, after `|| return 1`, passed here: git printed nothing on stdout.
+    let outside = support::tempdir();
+    let out = cli_env(
+        outside.path(),
+        &["gates", "tag-commit-matches", "v1.2.3", ""],
+        "",
+        &[(
+            "GIT_CEILING_DIRECTORIES",
+            outside.path().parent().unwrap().to_str().unwrap(),
+        )],
+    );
+    assert_eq!(out.code, 1);
+    assert!(
+        out.stderr
+            .ends_with("gate_tag_commit_matches: tag commit  != expected \n"),
+        "{}",
+        out.stderr
+    );
+}
+
+#[test]
+fn a_missing_gate_or_argument_is_a_usage_error() {
+    let root = support::tempdir();
+    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata\n";
+    for gate in [&[][..], &["--help"], &["nope"]] {
+        let out = support::cli(root.path(), &[&["gates"][..], gate].concat(), "");
+        assert_eq!((out.code, out.stderr.as_str()), (2, usage));
+    }
+    let out = support::cli(
+        root.path(),
+        &["gates", "component-identity", "a", "b", "c"],
+        "",
+    );
+    assert_eq!(
+        (out.code, out.stderr.as_str()),
+        (
+            2,
+            "release-policy: gates component-identity needs 4 arguments\n"
+        )
+    );
 }
