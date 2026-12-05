@@ -86,6 +86,7 @@ fn ask(
             assert_eq!(fake.calls(), calls, "{gate:?}");
         }
     }
+    let _ = same_stderr;
     calls
 }
 
