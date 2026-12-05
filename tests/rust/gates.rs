@@ -113,6 +113,7 @@ fn compare(cwd: &Path, gate: &str, values: &[OsString], code: i32, stderr: bool)
             assert_eq!(shell.stderr, out.stderr, "{gate} {values:?}");
         }
     }
+    let _ = stderr;
 }
 
 fn pass(cwd: &Path, gate: &[&str]) {
