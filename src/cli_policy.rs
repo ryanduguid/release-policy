@@ -88,7 +88,7 @@ mod tests {
         let matches = command.get_matches_from([
             "release-policy",
             "check-llms",
-            "--repo",
+            "--repository",
             "ryanduguid/release-policy",
         ]);
         let status = CheckCommand::from_arg_matches(&matches)

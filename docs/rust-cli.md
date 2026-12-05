@@ -159,24 +159,46 @@ Consumers switch after a release carries the command.
 
 ## The llms.txt check
 
-`release-policy check-llms [--repo OWNER/NAME] [--facts FILE]` checks
+`release-policy check-llms [--repository OWNER/NAME] [--facts FILE]` checks
 `llms.txt` at the root of the current checkout so the facts it gives
-assistants stay true. It reads only the checkout, never the network, and
-exits 0 when every rule holds or 1 with one `llms.txt:LINE:` line on standard
-error for each failure:
+assistants stay true. It never uses the network. It exits 0 when every rule
+holds, or 1 with one line on standard error for each failure
+(`llms.txt:LINE: ...`, `FILE:LINE: ...` or `FILE: ...` for the facts file) or
+for a file it cannot read (`release-policy: llms.txt: ...`). Rule failures
+print in rule order: layout first, then links.
 
-- the first non-blank line is the only H1, `# <title>`, and a blockquote
-  summary (`> ...`) follows it;
-- every Markdown link has text and a target that is a well-formed `https` URL
-  or a relative path that exists in the checkout without leaving it;
-- with `--repo`, a GitHub `blob` or `tree` link into that repository names a
-  path that exists in the checkout;
-- no link target repeats within one `##` section;
-- with `--facts`, each `key: value` line of the file has its value verbatim in
-  `llms.txt`, so a repository can pin a figure that drifts, such as a version.
+- The first non-blank line is the only H1, `# <title>`, and a blockquote
+  summary (`> ...`) follows it.
+- Every inline Markdown link has text and a target that is a well-formed
+  `https` URL or a relative path that exists in the checkout. A bare
+  `http://` URL is refused too. Reference-style links, autolinks to `https`
+  and links in HTML comments are not followed.
+- With `--repository`, a GitHub `blob` or `tree` link into that repository
+  names a path that exists in the checkout. The path is tested against the
+  current tree whatever the ref names, and a ref containing `/` is not
+  supported.
+- No link target repeats within one `##` section.
+- With `--facts`, each `key: value` line of the file (a checkout path) names a
+  value found as whole words in the visible text of `llms.txt`: fenced code
+  and HTML comments do not count, a word is a run of letters and digits
+  joined across `.`, `,`, `-`, `_`, `/` or `:` (so `183` does not match
+  `1830`, nor `1.2.3` match `v1.2.30`), and punctuation between words is not
+  compared. Keys must be unique and at most 100 facts are allowed.
+
+Only the checkout is read. Every path, including `llms.txt` and the facts
+file, is percent-decoded once and refused by its text if it is malformed,
+still encoded, absolute, holds a `..` component, a backslash or a colon. It is
+then walked from the checkout root one component at a time, and any symbolic
+link is refused, even one that stays inside the checkout, since GitHub serves
+a link as its target text rather than the file it names. Nothing outside the
+checkout is opened or tested, and only `llms.txt` and the facts file are
+echoed.
 
 Fenced code blocks and code spans are skipped. A file larger than 1 MiB or
-not UTF-8 is refused.
+not UTF-8 is refused; a leading byte-order mark is dropped. Time and memory
+grow linearly with the file: brackets are paired in one pass per line, and
+file text in a failure line has control characters escaped and is cut to 80
+characters.
 
 ## crates.io read-back
 
