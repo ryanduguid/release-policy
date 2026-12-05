@@ -50,6 +50,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_canaries.py` | `release-policy check-canaries` |
 | `scripts/check_egress.py` | `release-policy check-egress` |
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
+| `scripts/gates.sh` (local gates, see below) | `release-policy gates` |
 | `scripts/pin_families.py` | `release-policy pin-families` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` | `release-policy repin-issue` |
@@ -204,6 +205,49 @@ the exit code is unchanged except where a difference below says otherwise.
   `toJSON(needs)` never produces such bytes. A command-line argument that is
   not valid UTF-8 exits 2 with clap's usage text, where the script accepted it:
   stricter, and still non-zero.
+- `gates` ports the functions of `scripts/gates.sh` that read only the
+  checkout: `tag-format`, `component-identity`, `annotated-tag`,
+  `tag-commit-matches`, `notes-header`, `clean-tree` and `archive-metadata`
+  (`derive_archive_metadata`). It reads `gates GATE ARG...` as the function
+  reads its arguments: every value literally, so `--help`, `-h`, `--` and
+  hyphen-led values are data; a missing optional value as empty; values
+  beyond those the function reads ignored. A missing gate or required
+  argument exits 2, where bash stopped on an unbound variable. The gates that
+  ask GitHub, the composite `run_*_release_gates`, the skill-archive checks
+  and the binary download stay in the shell, which the workflows still
+  source. On Unix, `tests/rust/gates.rs` runs each case through the sourced
+  function too. Differences, each of which only fails a value the shell
+  passed or changes a failure's wording:
+  - `tag-commit-matches` behaves as the release gates call it, after
+    `|| return 1`: a failed git fails the gate with its message, where a bare
+    call under `set -e` exited 128, and also where the shell passed: a failed
+    `git rev-parse` prints the revision it was given, so an expected commit
+    of `refs/tags/<tag>^{commit}` matched it.
+  - A value the gate reads that is not valid Unicode exits 1 with
+    `release-policy: gate arguments must be valid Unicode`; the shell
+    compared the bytes.
+  - `notes-header` compares bytes, but shows bytes that are not UTF-8 in its
+    message with replacement characters; a NUL byte in the first line fails,
+    where bash dropped it.
+  - No value that begins with `-` passes `gates` where the shell, which
+    hands it to a parser reading it as an option, fails. The shell hands the
+    tag and prefix of `tag-format` to `python-release`, the source directory
+    of `archive-metadata` to `python-release` and that of `notes-header` to
+    sed; every other value reaches git after `refs/tags/`, Python after `-`,
+    or bash alone. `tag-format` refuses a hyphen-led tag or prefix as not
+    canonical, and `notes-header` and `archive-metadata` refuse a
+    hyphen-led source directory with `source-directory must not begin with
+    '-'`, even where it exists. Each exits 1 with the gate's message where
+    the shell printed the parser's error. BSD sed reads options only before
+    its script, so on macOS the shell's `notes-header` read such a directory
+    and could pass.
+  - `notes-header` on a notes file it cannot read exits 1 with
+    `first line ''`, where the shell printed sed's error.
+  - `archive-metadata` with a source directory it refuses exits 1 even where
+    the caller ignores errors, where the shell then read the version file at
+    the checkout root and passed.
+  - A version file that cannot be read exits 1 with an OS error where Python
+    printed a traceback.
 - A TOML integer outside the 64-bit range or a float that overflows to
   infinity makes `pyproject.toml` invalid; `tomllib` accepted both.
 - A pattern passed to the library's `egress::scan_text` in place of the

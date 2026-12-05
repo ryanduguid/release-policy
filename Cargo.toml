@@ -125,6 +125,10 @@ name = "check_gates"
 path = "tests/rust/check_gates.rs"
 
 [[test]]
+name = "gates"
+path = "tests/rust/gates.rs"
+
+[[test]]
 name = "commit_msg"
 path = "tests/rust/commit_msg.rs"
 
