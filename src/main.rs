@@ -11,6 +11,7 @@ mod cli_archives;
 mod cli_binary;
 mod cli_checks;
 mod cli_gates;
+mod cli_llms;
 mod cli_policy;
 
 #[derive(Parser)]

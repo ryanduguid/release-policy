@@ -27,6 +27,9 @@ pub(super) enum CheckCommand {
     /// Check a publication candidate for content that must not leave private hands (scripts/check_egress.py)
     #[command(name = "check-egress", alias = "check_egress")]
     CheckEgress(EgressArgs),
+    /// Check llms.txt in this checkout: its layout, links and named paths, and optionally pinned facts
+    #[command(name = "check-llms")]
+    CheckLlms(super::cli_llms::LlmsArgs),
     /// Require the consumer's mandatory checks to have succeeded for the exact release commit (scripts/required_checks.py)
     #[command(name = "required-checks", alias = "required_checks")]
     RequiredChecks(RequiredArgs),
@@ -57,6 +60,7 @@ impl CheckCommand {
             Self::CheckReviews(args) => args.execute(),
             Self::CheckCanaries(args) => args.execute(),
             Self::CheckEgress(args) => args.execute(),
+            Self::CheckLlms(args) => args.execute(std::path::Path::new(".")),
             Self::RequiredChecks(args) => args.execute(),
             Self::CommitMsg { message } => release_policy::commit_msg::run(&message, |name| {
                 std::env::var_os(name).map(std::ffi::OsString::into_encoded_bytes)
@@ -76,6 +80,23 @@ impl CheckCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_llms_passes_this_repository() {
+        use clap::{FromArgMatches, Subcommand};
+        let command = CheckCommand::augment_subcommands(clap::Command::new("release-policy"));
+        let matches = command.get_matches_from([
+            "release-policy",
+            "check-llms",
+            "--repo",
+            "ryanduguid/release-policy",
+        ]);
+        let status = CheckCommand::from_arg_matches(&matches)
+            .unwrap()
+            .execute()
+            .unwrap();
+        assert_eq!(status, 0);
+    }
 
     #[test]
     fn crate_verification_returns_success_after_the_verifier_accepts() {

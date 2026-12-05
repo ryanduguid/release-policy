@@ -157,6 +157,27 @@ SHA-256 of its `x86_64-unknown-linux-musl` archive from that release's
 The archive holds the binary at its top level beside the licence documents.
 Consumers switch after a release carries the command.
 
+## The llms.txt check
+
+`release-policy check-llms [--repo OWNER/NAME] [--facts FILE]` checks
+`llms.txt` at the root of the current checkout so the facts it gives
+assistants stay true. It reads only the checkout, never the network, and
+exits 0 when every rule holds or 1 with one `llms.txt:LINE:` line on standard
+error for each failure:
+
+- the first non-blank line is the only H1, `# <title>`, and a blockquote
+  summary (`> ...`) follows it;
+- every Markdown link has text and a target that is a well-formed `https` URL
+  or a relative path that exists in the checkout without leaving it;
+- with `--repo`, a GitHub `blob` or `tree` link into that repository names a
+  path that exists in the checkout;
+- no link target repeats within one `##` section;
+- with `--facts`, each `key: value` line of the file has its value verbatim in
+  `llms.txt`, so a repository can pin a figure that drifts, such as a version.
+
+Fenced code blocks and code spans are skipped. A file larger than 1 MiB or
+not UTF-8 is refused.
+
 ## crates.io read-back
 
 `release-policy verify-crate --name <name> --version <X.Y.Z> --sha256 <digest>`
