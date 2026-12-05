@@ -58,11 +58,16 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
+[`v0.9.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.9.0)
+is the latest release (6 December 2026), with the same 6 executables, SBOMs,
+provenance attestations and `SHA256SUMS`. It adds the `gates` and `check-llms`
+subcommands. The workflows still source `scripts/gates.sh` until a later
+release switches them to `gates`.
+
 [`v0.8.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.8.0)
-is the latest release (4 December 2026), with the same 6 executables, SBOMs,
-provenance attestations and `SHA256SUMS`. It adds the `verify-crate` and
+was the release of 4 December 2026. It added the `verify-crate` and
 `build-skill-bundle` subcommands and a `dry-run` input on `release-binary.yml`,
-and splits `release-python.yml`'s build into 2 jobs.
+and split `release-python.yml`'s build into 2 jobs.
 
 [`v0.7.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.7.0)
 was the release of 1 December 2026: the `release-policy` executable for

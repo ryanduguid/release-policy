@@ -1,3 +1,17 @@
+# v0.9.0
+
+Released 6 December 2026.
+
+No change a caller must act on when it moves its pin: no workflow input, job name or output changed. The shell script `scripts/gates.sh` remains the live gate; the workflows switch to the binary in a later release.
+
+Changes:
+
+- `release-policy gates` ports the gates of `scripts/gates.sh` to the binary, with the shell functions' positional arguments, messages and exit status. The single gates are `tag-format`, `component-identity`, `annotated-tag`, `tag-commit-matches`, `notes-header`, `clean-tree` and `archive-metadata`, the skill-archive checks `skill-archives` and `validate-skill-archives`, and the GitHub gates `main-matches`, `main-contains` and `no-existing-release`, which call `gh` as the shell does. The composites `release`, `archive-release` and `release-inputs` run them in the shell's order and write the step outputs to `GITHUB_OUTPUT`. Where the binary is stricter than the shell, `docs/rust-cli.md` lists the difference. (#371, #373, #374, #375)
+- `release-policy check-llms` checks that a repository's `llms.txt` keeps its layout, links and facts true, without using the network. (#372)
+- The release gate tests now fail 2 adjacent gates at once, so the order of the composites is pinned by message and not only by pass or fail, and `docs/rust-cli.md` states the lone `-`, unknown parser and hyphen-led prefix differences of the composites.
+- The Rust dependency checks use cargo-audit 0.23.0. (#370)
+- The archive canary moved to Accounting Excel Toolkit, and `pin-lag` now reports a consumer with no matching pin instead of ending silently. (#369)
+
 # v0.8.0
 
 Released 4 December 2026.
