@@ -13,19 +13,25 @@ use std::process::{Command, Stdio};
 /// stdout without trailing newlines. A git that cannot start fails with no
 /// output.
 fn git_output(args: &[&str], show_errors: bool) -> (bool, String) {
+    let (ok, out) = git_bytes(args, show_errors);
+    (
+        ok,
+        String::from_utf8_lossy(&out)
+            .trim_end_matches('\n')
+            .to_string(),
+    )
+}
+
+/// [`git_output`] with stdout as git wrote it.
+fn git_bytes(args: &[&str], show_errors: bool) -> (bool, Vec<u8>) {
     let stderr = if show_errors {
         Stdio::inherit()
     } else {
         Stdio::null()
     };
     match Command::new("git").args(args).stderr(stderr).output() {
-        Ok(out) => (
-            out.status.success(),
-            String::from_utf8_lossy(&out.stdout)
-                .trim_end_matches('\n')
-                .to_string(),
-        ),
-        Err(_) => (false, String::new()),
+        Ok(out) => (out.status.success(), out.stdout),
+        Err(_) => (false, Vec::new()),
     }
 }
 
@@ -173,4 +179,181 @@ pub fn archive_metadata(
         return refuse("version-file must contain one canonical MAJOR.MINOR.PATCH line");
     }
     Ok(format!("{stem}\n{line}"))
+}
+
+/// `$(git ls-tree [-r] -z --full-tree <commit> -- <directory>/ | tr '\n\0' '/\n')`
+/// as lines, with git's errors shown; `None` where git fails. The shell hands
+/// the commit to git before `--`, which reads a leading `-` as an option and
+/// fails.
+fn ls_tree(commit: &str, recursive: bool, directory: &str) -> Option<Vec<Vec<u8>>> {
+    if commit.starts_with('-') {
+        return None;
+    }
+    let path = format!("{directory}/");
+    let mut args = vec!["ls-tree", "-z", "--full-tree", commit, "--", &path];
+    if recursive {
+        args.insert(1, "-r");
+    }
+    let (ok, out) = git_bytes(&args, true);
+    ok.then(|| {
+        out.split(|&b| b == 0)
+            .filter(|entry| !entry.is_empty())
+            .map(|entry| {
+                entry
+                    .iter()
+                    .map(|&b| if b == b'\n' { b'/' } else { b })
+                    .collect()
+            })
+            .collect()
+    })
+}
+
+/// `cut -f2-`: an entry's path.
+fn entry_path(entry: &[u8]) -> &[u8] {
+    entry
+        .iter()
+        .position(|&b| b == b'\t')
+        .map_or(entry, |tab| &entry[tab + 1..])
+}
+
+/// `is_safe_skill_path`: a relative path of plain segments, none `.` or `..`.
+fn safe_skill_path(path: &[u8]) -> bool {
+    path.split(|&b| b == b'/').all(|segment| {
+        !segment.is_empty()
+            && segment != b"."
+            && segment != b".."
+            && segment
+                .iter()
+                .all(|&b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    })
+}
+
+/// `grep -i '\(^\|/\)skill\.md$'` on one path, as GNU grep matches it in a
+/// UTF-8 locale: ASCII letters in either case, `ſ` (U+017F) for `s` and `ı`
+/// (U+0131) for `i`, and no other character.
+fn names_skill_md(path: &[u8]) -> bool {
+    let path = String::from_utf8_lossy(path);
+    let fold = |c: char| match c {
+        'ſ' => 's',
+        'ı' => 'i',
+        c => c.to_ascii_lowercase(),
+    };
+    path.rsplit('/')
+        .next()
+        .unwrap()
+        .chars()
+        .map(fold)
+        .eq("skill.md".chars())
+}
+
+/// `validate_skill_archives`: each line of `list` names a tracked skill
+/// directory, inside `source`, that ships as its own upload ZIP. Each
+/// directory is written to `out` once checked, as the shell prints it before
+/// reading the next line.
+pub fn validate_skill_archives(
+    commit: &str,
+    source: &str,
+    list: &[u8],
+    out: &mut String,
+) -> Result<()> {
+    let refuse = |message: String| Err(format!("validate_skill_archives: {message}"));
+    let mut seen = Vec::new();
+    for line in list.split(|&b| b == b'\n') {
+        let directory = line.strip_suffix(b"\r").unwrap_or(line);
+        if directory.is_empty() {
+            continue;
+        }
+        if !safe_skill_path(directory) {
+            let shown = String::from_utf8_lossy(directory);
+            return refuse(format!("'{shown}' is not a safe relative path"));
+        }
+        // A safe path is ASCII.
+        let directory = std::str::from_utf8(directory).unwrap();
+        if source != "." && !directory.starts_with(&format!("{source}/")) {
+            return refuse(format!("{directory} is outside {source}"));
+        }
+        let name = directory.rsplit('/').next().unwrap();
+        if !full("[a-z0-9][a-z0-9-]*", name) {
+            return refuse(format!("'{name}' is not a lower-case hyphenated name"));
+        }
+        if seen.contains(&name) {
+            return refuse(format!("'{name}' is listed twice"));
+        }
+        seen.push(name);
+        skill_tree(commit, directory)
+            .map_err(|message| format!("validate_skill_archives: {directory} {message}"))?;
+        out.push_str(directory);
+        out.push('\n');
+    }
+    Ok(())
+}
+
+/// The checks of `validate_skill_archives` on what `directory` holds at
+/// `commit`: what the message says after the directory where one fails.
+fn skill_tree(commit: &str, directory: &str) -> Result<()> {
+    let Some(entries) = ls_tree(commit, true, directory).filter(|e| !e.is_empty()) else {
+        return Err(format!("has no tracked files at {commit}"));
+    };
+    if entries
+        .iter()
+        .any(|entry| !entry.starts_with(b"100644 blob "))
+    {
+        return Err("holds an executable, link or submodule".into());
+    }
+    let paths: Vec<&[u8]> = entries.iter().map(|entry| entry_path(entry)).collect();
+    if paths
+        .iter()
+        .any(|path| *path == b".gitattributes" || path.ends_with(b"/.gitattributes"))
+    {
+        return Err("holds a .gitattributes file".into());
+    }
+    // The shell's grep reads a hyphen-led directory as options and fails.
+    let top = format!("{directory}/SKILL.md");
+    if paths.iter().filter(|path| names_skill_md(path)).count() != 1
+        || directory.starts_with('-')
+        || !paths.contains(&top.as_bytes())
+    {
+        return Err("needs exactly one SKILL.md, at its top".into());
+    }
+    Ok(())
+}
+
+/// `expand_skill_archives`: a list of one `<parent>/*` line stands for each
+/// directory directly inside that tracked parent, in byte order, each then
+/// held to [`validate_skill_archives`]; any other list goes there unchanged.
+pub fn skill_archives(commit: &str, source: &str, list: &str, out: &mut String) -> Result<()> {
+    let refuse = |message: String| Err(format!("expand_skill_archives: {message}"));
+    let lines: Vec<&str> = list
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .filter(|line| !line.is_empty())
+        .collect();
+    let Some(parent) = lines.iter().rev().find_map(|line| line.strip_suffix("/*")) else {
+        return validate_skill_archives(commit, source, list.as_bytes(), out);
+    };
+    if lines.len() != 1 {
+        return refuse(format!(
+            "a parent line ({parent}/*) must be the only skill-archives line"
+        ));
+    }
+    if !safe_skill_path(parent.as_bytes()) {
+        return refuse(format!("'{parent}' is not a safe relative path"));
+    }
+    let entries = ls_tree(commit, false, parent).unwrap_or_default();
+    if entries
+        .iter()
+        .any(|entry| entry.starts_with(b"120000 ") || entry.starts_with(b"160000 "))
+    {
+        return refuse(format!("{parent} holds a symbolic link or submodule"));
+    }
+    let mut directories: Vec<&[u8]> = entries
+        .iter()
+        .filter(|entry| entry.starts_with(b"040000 tree "))
+        .map(|entry| entry_path(entry))
+        .collect();
+    if directories.is_empty() {
+        return refuse(format!("{parent} has no skill directories at {commit}"));
+    }
+    directories.sort();
+    validate_skill_archives(commit, source, &directories.join(&b'\n'), out)
 }

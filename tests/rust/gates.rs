@@ -23,7 +23,7 @@ fn binary(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str,
         out.stderr
     );
     assert!(
-        out.stderr.ends_with(expected.2),
+        out.stderr.ends_with(expected.2) && (out.stderr.is_empty() || !expected.2.is_empty()),
         "{gate:?}: {:?}",
         out.stderr
     );
@@ -64,6 +64,8 @@ fn shell_as(
 ) -> std::process::Output {
     let function = match gate {
         "archive-metadata" => "derive_archive_metadata".to_string(),
+        "skill-archives" => "expand_skill_archives".to_string(),
+        "validate-skill-archives" => "validate_skill_archives".to_string(),
         name => format!("gate_{}", name.replace('-', "_")),
     };
     Command::new("bash")
@@ -480,7 +482,15 @@ fn a_git_that_cannot_start_fails_the_git_gates() {
     }
     let root = support::tempdir();
     let root = root.path();
-    let gates: [(&[&str], &str); 3] = [
+    let gates: [(&[&str], &str); 5] = [
+        (
+            &["validate-skill-archives", "HEAD", ".", "skills/a-skill"],
+            "validate_skill_archives: skills/a-skill has no tracked files at HEAD\n",
+        ),
+        (
+            &["skill-archives", "HEAD", ".", "skills/*"],
+            "expand_skill_archives: skills has no skill directories at HEAD\n",
+        ),
         (
             &["annotated-tag", "v1.2.3"],
             "gate_annotated_tag: 'v1.2.3' is not an annotated tag object\n",
@@ -495,7 +505,7 @@ fn a_git_that_cannot_start_fails_the_git_gates() {
         ),
     ];
     for (gate, stderr) in gates {
-        let out = binary(root, gate, &[], (1, "", ""));
+        let out = binary(root, gate, &[], (1, "", stderr));
         assert_eq!(out.stderr, stderr);
     }
 }
@@ -529,6 +539,18 @@ fn a_hyphen_led_source_directory_fails() {
             status_only(root, gate[0], &os(&gate[1..]), 1);
         }
     }
+    // clap reads a lone `-` as a value, so there the shell's
+    // `archive-metadata` passes a tracked directory the binary refuses.
+    repo.write("-/VERSION", "1.2.3\n");
+    repo.commit("dash");
+    let gate = ["archive-metadata", "example-toolkit", "VERSION", "-"];
+    let message = "derive_archive_metadata: source-directory must not begin with '-'\n";
+    binary(root, &gate, &[], (1, "", message));
+    #[cfg(unix)]
+    assert_eq!(
+        shell(root, gate[0], &os(&gate[1..]), &[]).status.code(),
+        Some(0)
+    );
 }
 
 /// No hyphen-led value, in any argument position of any gate, passes the
@@ -546,8 +568,9 @@ fn no_hyphen_led_value_passes_where_the_shell_fails() {
         repo.write(&format!("{directory}/VERSION"), "1.2.3\n");
     }
     repo.write("-VERSION", "1.2.3\n");
-    repo.commit("hyphen-led");
-    let gates: [&[&str]; 7] = [
+    repo.write("skills/good-skill/SKILL.md", "skill\n");
+    let commit = repo.commit("hyphen-led");
+    let gates: [&[&str]; 9] = [
         &["tag-format", "v1.2.3", ""],
         &["component-identity", "pkg/tool", "tool", "tool", "label"],
         &["annotated-tag", "v1.2.3"],
@@ -555,6 +578,8 @@ fn no_hyphen_led_value_passes_where_the_shell_fails() {
         &["notes-header", "v1.2.3", "."],
         &["clean-tree", ""],
         &["archive-metadata", "example-toolkit", "VERSION", "."],
+        &["skill-archives", &commit, ".", "skills/*"],
+        &["validate-skill-archives", &commit, ".", "skills/good-skill"],
     ];
     let mut passed = 0;
     for gate in gates {
@@ -684,6 +709,11 @@ fn values_that_are_not_utf8_fail_as_the_shell_fails() {
         &with(&["example-toolkit", "VERSION"], &[]),
         1,
     );
+    for gate in ["skill-archives", "validate-skill-archives"] {
+        literal(root, gate, &with(&[], &[".", "x"]), 1);
+        literal(root, gate, &with(&[&head], &["x"]), 1);
+        literal(root, gate, &with(&[&head, "."], &[]), 1);
+    }
     // Bytes the shell would compare equal: the binary refuses them (stricter).
     let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
         .args([OsString::from("gates"), "component-identity".into()])
@@ -734,7 +764,7 @@ fn a_failed_git_fails_tag_commit_matches() {
 #[test]
 fn a_missing_gate_or_argument_is_a_usage_error() {
     let root = support::tempdir();
-    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata\n";
+    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata, skill-archives, validate-skill-archives\n";
     for gate in [&[][..], &["--help"], &["nope"]] {
         let out = support::cli(root.path(), &[&["gates"][..], gate].concat(), "");
         assert_eq!((out.code, out.stderr.as_str()), (2, usage));
@@ -750,5 +780,600 @@ fn a_missing_gate_or_argument_is_a_usage_error() {
             2,
             "release-policy: gates component-identity needs 4 arguments\n"
         )
+    );
+    let out = support::cli(root.path(), &["gates", "skill-archives", "HEAD", "."], "");
+    assert_eq!(
+        (out.code, out.stderr.as_str()),
+        (
+            2,
+            "release-policy: gates skill-archives needs 3 arguments\n"
+        )
+    );
+}
+
+/// The skill fixture of `tests/test_gates.sh` and more: directories that pass,
+/// one for each refusal, modes and paths set only in the index (no executable
+/// bit, link or odd name on disk), a listing longer than a pipe buffer and an
+/// untracked directory. Returns the checkout and its commit.
+fn skills() -> (Repo, String) {
+    let repo = Repo::new();
+    for file in [
+        "skills/good-skill/SKILL.md",
+        "skills/other-skill/SKILL.md",
+        "other/good-skill/SKILL.md",
+        "skills/nested-skill/SKILL.md",
+        "skills/nested-skill/inner/SKILL.md",
+        "skills/deep-skill/inner/SKILL.md",
+        "skills/Bad_Name/SKILL.md",
+        "-x/hy-skill/SKILL.md",
+        "pack/a-skill/SKILL.md",
+        "pack/a-skill-two/SKILL.md",
+        "pack/b-skill/SKILL.md",
+        "linkpack/a-skill/SKILL.md",
+        "modpack/a-skill/SKILL.md",
+        "mixpack/a-skill/SKILL.md",
+    ] {
+        repo.write(file, "skill\n");
+    }
+    for file in [
+        "skills/good-skill/references/notes.md",
+        "skills/bare-skill/notes.md",
+        "packages/tool/source.txt",
+        "pack/a-skill/references/notes.md",
+        "pack/README.md",
+        "emptypack/README.md",
+        "mixpack/b-skill/notes.md",
+    ] {
+        repo.write(file, "notes\n");
+    }
+    repo.git(&["add", "-A"]);
+    let blob = repo.git(&["hash-object", "-w", "pack/README.md"]);
+    let mut index = vec![
+        ("100644", "skills/run-skill/SKILL.md".to_string()),
+        ("100755", "skills/run-skill/run.sh".into()),
+        ("100644", "skills/link-skill/SKILL.md".into()),
+        ("120000", "skills/link-skill/link".into()),
+        ("100644", "skills/sub-skill/SKILL.md".into()),
+        ("160000", "skills/sub-skill/module".into()),
+        ("100644", "skills/quoted-skill/SKILL.md".into()),
+        ("100644", "skills/quoted-skill/caf\u{e9}/SKILL.md".into()),
+        ("100644", "skills/case-skill/SKILL.md".into()),
+        ("100644", "skills/case-skill/references/skill.md".into()),
+        ("100644", "skills/attr-skill/SKILL.md".into()),
+        (
+            "100644",
+            "skills/attr-skill/references/.gitattributes".into(),
+        ),
+        ("120000", "linkpack/other-skill".into()),
+        ("160000", "modpack/module".into()),
+        ("100644", "skills/big-skill/SKILL.md".into()),
+    ];
+    for n in 1..=2000 {
+        let path = format!("skills/big-skill/references/note-{n:04}-padding-to-lengthen.md");
+        index.push(("100644", path));
+    }
+    for (skill, name, _) in FOLDS {
+        index.push(("100644", format!("skills/{skill}-skill/SKILL.md")));
+        index.push(("100644", format!("skills/{skill}-skill/sub/{name}")));
+    }
+    if cfg!(unix) {
+        // Git for Windows refuses a control character in a path.
+        index.push(("100644", "skills/line-skill/SKILL.md".into()));
+        index.push(("100644", "skills/line-skill/a\nSKILL.md".into()));
+        index.push(("100644", "binpack/z-skill/SKILL.md".into()));
+    }
+    let mut info: Vec<u8> = index
+        .iter()
+        .flat_map(|(mode, path)| format!("{mode} {blob}\t{path}\0").into_bytes())
+        .collect();
+    if cfg!(unix) {
+        // A directory name that is not UTF-8, alone and beside a skill.
+        for parent in ["binpack", "onlybad"] {
+            info.extend(format!("100644 {blob}\t{parent}/").bytes());
+            info.extend(b"\xffbad/SKILL.md\0");
+        }
+    }
+    let mut update = Command::new("git")
+        .args(["update-index", "--add", "-z", "--index-info"])
+        .current_dir(repo.root())
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    update.stdin.take().unwrap().write_all(&info).unwrap();
+    assert!(update.wait().unwrap().success());
+    repo.git(&["config", "core.quotePath", "true"]);
+    repo.git(&["commit", "-q", "-m", "skills"]);
+    repo.write("skills/loose-skill/SKILL.md", "skill\n");
+    let commit = repo.git(&["rev-parse", "HEAD"]);
+    (repo, commit)
+}
+
+/// `gates <gate> <commit> <source> <list>` against [`skills`], as [`check`].
+fn skill_case(
+    root: &Path,
+    gate: &str,
+    commit: &str,
+    source: &str,
+    list: &str,
+    out: (i32, &str, &str),
+) {
+    check(root, &[gate, commit, source, list], &[], out);
+}
+
+#[test]
+fn validate_skill_archives_passes_tracked_skill_directories() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    for (source, list, stdout) in [
+        (
+            ".",
+            "skills/good-skill\r\n\nskills/other-skill",
+            "skills/good-skill\nskills/other-skill\n",
+        ),
+        ("skills", "skills/good-skill", "skills/good-skill\n"),
+        (".", "", ""),
+        (".", "\n\r\n", ""),
+        (".", "skills/big-skill", "skills/big-skill\n"),
+    ] {
+        skill_case(
+            root,
+            "validate-skill-archives",
+            &commit,
+            source,
+            list,
+            (0, stdout, ""),
+        );
+    }
+}
+
+#[test]
+fn validate_skill_archives_refuses_each_bad_entry() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    let one = "needs exactly one SKILL.md, at its top";
+    let odd = "holds an executable, link or submodule";
+    let loose = format!("skills/loose-skill has no tracked files at {commit}");
+    let mut cases = vec![
+        (
+            ".",
+            "skills/quoted-skill",
+            "",
+            format!("skills/quoted-skill {one}"),
+        ),
+        (
+            ".",
+            "skills/case-skill",
+            "",
+            format!("skills/case-skill {one}"),
+        ),
+        (
+            ".",
+            "skills/nested-skill",
+            "",
+            format!("skills/nested-skill {one}"),
+        ),
+        (
+            ".",
+            "skills/deep-skill",
+            "",
+            format!("skills/deep-skill {one}"),
+        ),
+        (
+            ".",
+            "skills/bare-skill",
+            "",
+            format!("skills/bare-skill {one}"),
+        ),
+        (
+            ".",
+            "skills/run-skill",
+            "",
+            format!("skills/run-skill {odd}"),
+        ),
+        (
+            ".",
+            "skills/link-skill",
+            "",
+            format!("skills/link-skill {odd}"),
+        ),
+        (
+            ".",
+            "skills/sub-skill",
+            "",
+            format!("skills/sub-skill {odd}"),
+        ),
+        (
+            ".",
+            "skills/attr-skill",
+            "",
+            "skills/attr-skill holds a .gitattributes file".into(),
+        ),
+        (
+            ".",
+            "skills/Bad_Name",
+            "",
+            "'Bad_Name' is not a lower-case hyphenated name".into(),
+        ),
+        (
+            ".",
+            "skills/good-skill\nother/good-skill",
+            "skills/good-skill\n",
+            "'good-skill' is listed twice".into(),
+        ),
+        (
+            ".",
+            "skills/good-skill\nskills/bare-skill",
+            "skills/good-skill\n",
+            format!("skills/bare-skill {one}"),
+        ),
+        (".", "skills/loose-skill", "", loose),
+        (
+            "packages/tool",
+            "skills/good-skill",
+            "",
+            "skills/good-skill is outside packages/tool".into(),
+        ),
+        (
+            "",
+            "skills/good-skill",
+            "",
+            "skills/good-skill is outside ".into(),
+        ),
+        (
+            "skills/",
+            "skills/good-skill",
+            "",
+            "skills/good-skill is outside skills/".into(),
+        ),
+    ];
+    for unsafe_path in [
+        "skills/../skills/good-skill",
+        "skills/./good-skill",
+        "/skills/good-skill",
+        "skills//good-skill",
+        "skills/good-skill/",
+        " skills/good-skill",
+        "skills/*",
+        "..",
+        ".",
+    ] {
+        let message = format!("'{unsafe_path}' is not a safe relative path");
+        cases.push((".", unsafe_path, "", message));
+    }
+    if cfg!(unix) {
+        // git -z keeps the newline, which tr makes a slash: a second SKILL.md.
+        cases.push((
+            ".",
+            "skills/line-skill",
+            "",
+            format!("skills/line-skill {one}"),
+        ));
+    }
+    for (source, list, stdout, message) in cases {
+        let stderr = format!("validate_skill_archives: {message}\n");
+        skill_case(
+            root,
+            "validate-skill-archives",
+            &commit,
+            source,
+            list,
+            (1, stdout, stderr.as_str()),
+        );
+    }
+    // Git's own error comes first, as in the shell.
+    let stderr = "validate_skill_archives: skills/good-skill has no tracked files at nope\n";
+    skill_case(
+        root,
+        "validate-skill-archives",
+        "nope",
+        ".",
+        "skills/good-skill",
+        (1, "", stderr),
+    );
+}
+
+/// Names below a skill's top that GNU grep -i, in a UTF-8 locale, reads as
+/// `skill.md` (true) or not (false).
+const FOLDS: [(&str, &str, bool); 6] = [
+    ("long-s", "\u{17f}kill.md", true),
+    ("dotless", "sk\u{131}ll.md", true),
+    ("kelvin", "s\u{212a}ill.md", false),
+    ("eszett", "\u{df}kill.md", false),
+    ("ligature", "\u{fb06}kill.md", false),
+    ("dotted", "sk\u{130}ll.md", false),
+];
+
+/// A second SKILL.md spelt with `ſ` or `ı` fails, as the shell's grep counts
+/// it in a UTF-8 locale; no other character outside ASCII counts.
+#[test]
+fn skill_md_is_counted_as_grep_counts_it() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    for (skill, _, counted) in FOLDS {
+        let directory = format!("skills/{skill}-skill");
+        let gate: [&str; 4] = ["validate-skill-archives", &commit, ".", &directory];
+        let (code, stdout, stderr) = if counted {
+            let message = "needs exactly one SKILL.md, at its top";
+            (
+                1,
+                String::new(),
+                format!("validate_skill_archives: {directory} {message}\n"),
+            )
+        } else {
+            (0, format!("{directory}\n"), String::new())
+        };
+        let out = binary(root, &gate, &[], (code, &stdout, &stderr));
+        assert_eq!(out.stderr, stderr);
+        #[cfg(target_os = "linux")]
+        {
+            let shell = shell(root, gate[0], &os(&gate[1..]), &[("LC_ALL", "C.UTF-8")]);
+            let shell = (shell.status.code(), shell.stdout, shell.stderr);
+            assert_eq!(
+                shell,
+                (Some(code), stdout.into_bytes(), stderr.into_bytes())
+            );
+        }
+    }
+}
+
+/// A hyphen-led commit fails with the gate's message alone: git, which would
+/// read it as an option, never runs.
+#[test]
+fn a_hyphen_led_commit_fails_without_reaching_git() {
+    let (repo, _) = skills();
+    let root = repo.root();
+    for commit in ["-x", "--help", "-h"] {
+        for (gate, list, stderr) in [
+            (
+                "validate-skill-archives",
+                "skills/good-skill",
+                format!(
+                    "validate_skill_archives: skills/good-skill has no tracked files at {commit}\n"
+                ),
+            ),
+            (
+                "skill-archives",
+                "pack/*",
+                format!("expand_skill_archives: pack has no skill directories at {commit}\n"),
+            ),
+        ] {
+            let out = binary(root, &[gate, commit, ".", list], &[], (1, "", &stderr));
+            assert_eq!(out.stderr, stderr);
+            status_only(root, gate, &os(&[commit, ".", list]), 1);
+        }
+    }
+}
+
+/// A parent's directory whose name is not UTF-8 is refused as unsafe. In a
+/// UTF-8 locale the shell's grep drops its line as binary and skips it, so
+/// there the shell passes the other directories (the binary is stricter).
+#[cfg(unix)]
+#[test]
+fn a_parent_line_refuses_a_directory_name_that_is_not_utf8() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    let refused = "validate_skill_archives: 'binpack/\u{fffd}bad' is not a safe relative path\n";
+    let gate: [&str; 4] = ["skill-archives", &commit, ".", "binpack/*"];
+    binary(root, &gate, &[], (1, "binpack/z-skill\n", refused));
+    let refused = refused.replace("binpack", "onlybad");
+    let gate: [&str; 4] = ["skill-archives", &commit, ".", "onlybad/*"];
+    binary(root, &gate, &[], (1, "", &refused));
+    #[cfg(target_os = "linux")]
+    for (list, code, stdout) in [("binpack/*", 0, "binpack/z-skill\n"), ("onlybad/*", 1, "")] {
+        let values = os(&[&commit, ".", list]);
+        let shell = shell(root, "skill-archives", &values, &[("LC_ALL", "C.UTF-8")]);
+        let shell = (shell.status.code(), shell.stdout);
+        assert_eq!(shell, (Some(code), stdout.as_bytes().to_vec()));
+    }
+}
+
+/// A closed stdout fails a gate that prints, as the shell's printf fails
+/// there; a redirection to /dev/null passes in both.
+#[cfg(unix)]
+#[test]
+fn a_closed_stdout_fails_a_gate_that_prints() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    repo.write("VERSION", "1.2.3\n");
+    repo.commit("version");
+    let gates: [&[&str]; 3] = [
+        &["validate-skill-archives", &commit, ".", "skills/good-skill"],
+        &["skill-archives", &commit, ".", "pack/*"],
+        &["archive-metadata", "example-toolkit", "VERSION"],
+    ];
+    for gate in gates {
+        for (redirect, code, stderr) in [
+            (">&-", 1, "release-policy: stdout is closed\n"),
+            (">/dev/null", 0, ""),
+        ] {
+            let out = Command::new("bash")
+                .arg("-c")
+                .arg(format!(r#""$0" gates "$@" {redirect}"#))
+                .arg(env!("CARGO_BIN_EXE_release-policy"))
+                .args(gate)
+                .current_dir(root)
+                .output()
+                .unwrap();
+            let rust = (out.status.code(), String::from_utf8(out.stderr).unwrap());
+            assert_eq!(
+                rust,
+                (Some(code), stderr.to_string()),
+                "{gate:?} {redirect}"
+            );
+            for call in [
+                format!(r#""$@" {redirect}"#),
+                format!(r#""$@" {redirect} || exit 1"#),
+            ] {
+                let shell = shell_as(root, gate[0], &os(&gate[1..]), &[], &call);
+                // The shell's archive-metadata writes through tr, which
+                // passed on a closed stdout on some hosts (Ubuntu runners).
+                if code == 0 || gate[0] != "archive-metadata" {
+                    assert_eq!(shell.status.code(), Some(code), "{gate:?} {call}");
+                }
+            }
+        }
+    }
+}
+
+/// Where the shell fails on another tool's reading of a value, the binary
+/// fails with the gate's message, and is stricter where that tool varies.
+#[test]
+fn skill_archives_refuse_what_other_tools_misread() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    // The shell's grep reads a hyphen-led directory as options and fails.
+    let stderr = "validate_skill_archives: -x/hy-skill needs exactly one SKILL.md, at its top\n";
+    for (gate, source, list) in [
+        ("validate-skill-archives", ".", "-x/hy-skill"),
+        ("validate-skill-archives", "-x", "-x/hy-skill"),
+        ("skill-archives", ".", "-x/*"),
+    ] {
+        binary(root, &[gate, &commit, source, list], &[], (1, "", stderr));
+        status_only(root, gate, &os(&[&commit, source, list]), 1);
+    }
+}
+
+#[test]
+fn skill_archives_expand_a_parent_line() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    // Git lists a-skill-two before a-skill; byte order puts it after.
+    let all = "pack/a-skill\npack/a-skill-two\npack/b-skill\n";
+    for (source, list, stdout) in [
+        (".", "\npack/*\r\n", all),
+        ("pack", "pack/*", all),
+        (
+            ".",
+            "pack/b-skill\r\npack/a-skill",
+            "pack/b-skill\npack/a-skill\n",
+        ),
+        (".", "", ""),
+        (".", "skills/good-skill", "skills/good-skill\n"),
+    ] {
+        skill_case(
+            root,
+            "skill-archives",
+            &commit,
+            source,
+            list,
+            (0, stdout, ""),
+        );
+    }
+}
+
+#[test]
+fn skill_archives_refuse_a_bad_parent_line() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    let expand = |message: &str| format!("expand_skill_archives: {message}\n");
+    let validate = |message: &str| format!("validate_skill_archives: {message}\n");
+    let only = "must be the only skill-archives line";
+    let cases = [
+        (
+            ".",
+            "emptypack/*",
+            "",
+            expand(&format!("emptypack has no skill directories at {commit}")),
+        ),
+        (
+            ".",
+            "nopack/*",
+            "",
+            expand(&format!("nopack has no skill directories at {commit}")),
+        ),
+        (
+            ".",
+            "linkpack/*",
+            "",
+            expand("linkpack holds a symbolic link or submodule"),
+        ),
+        (
+            ".",
+            "modpack/*",
+            "",
+            expand("modpack holds a symbolic link or submodule"),
+        ),
+        (
+            ".",
+            "skills/*",
+            "",
+            validate("'Bad_Name' is not a lower-case hyphenated name"),
+        ),
+        (
+            "packages/tool",
+            "pack/*",
+            "",
+            validate("pack/a-skill is outside packages/tool"),
+        ),
+        (
+            ".",
+            "mixpack/*",
+            "mixpack/a-skill\n",
+            validate("mixpack/b-skill needs exactly one SKILL.md, at its top"),
+        ),
+        (".", "../*", "", expand("'..' is not a safe relative path")),
+        (
+            ".",
+            "pack/../../*",
+            "",
+            expand("'pack/../..' is not a safe relative path"),
+        ),
+        (".", "/*", "", expand("'' is not a safe relative path")),
+        (
+            ".",
+            "/etc/*",
+            "",
+            expand("'/etc' is not a safe relative path"),
+        ),
+        (
+            ".",
+            "pack/*/*",
+            "",
+            expand("'pack/*' is not a safe relative path"),
+        ),
+        (
+            ".",
+            "pack/**",
+            "",
+            validate("'pack/**' is not a safe relative path"),
+        ),
+        (
+            ".",
+            "pack/*\npack/a-skill",
+            "",
+            expand(&format!("a parent line (pack/*) {only}")),
+        ),
+        (
+            ".",
+            "pack/*\nemptypack/*",
+            "",
+            expand(&format!("a parent line (emptypack/*) {only}")),
+        ),
+        (
+            ".",
+            "pack/*\npack/*",
+            "",
+            expand(&format!("a parent line (pack/*) {only}")),
+        ),
+    ];
+    for (source, list, stdout, stderr) in &cases {
+        skill_case(
+            root,
+            "skill-archives",
+            &commit,
+            source,
+            list,
+            (1, *stdout, stderr.as_str()),
+        );
+    }
+    let stderr = expand("pack has no skill directories at nope");
+    skill_case(
+        root,
+        "skill-archives",
+        "nope",
+        ".",
+        "pack/*",
+        (1, "", stderr.as_str()),
     );
 }
