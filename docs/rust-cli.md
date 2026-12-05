@@ -272,7 +272,9 @@ the exit code is unchanged except where a difference below says otherwise.
     and would block every correct skill release on such a runner.
   - A gate that prints (`archive-metadata` and the skill-archive gates)
     exits 1 with `release-policy: stdout is closed` when the caller closed
-    stdout, where the shell's printf failed with a write error. Rust reopens
+    stdout, where the shell's printf failed with a write error. The shell's
+    `archive-metadata` writes through `tr`, which failed there on some hosts
+    and passed on others, such as the Ubuntu runner. Rust reopens
     a closed stdout read-write on `/dev/null`, so a stdout opened read-write
     on `/dev/null` (`1<>/dev/null`) fails too, where the shell passed.
   - `notes-header` on a notes file it cannot read exits 1 with
