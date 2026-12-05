@@ -764,7 +764,7 @@ fn a_failed_git_fails_tag_commit_matches() {
 #[test]
 fn a_missing_gate_or_argument_is_a_usage_error() {
     let root = support::tempdir();
-    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata, skill-archives, validate-skill-archives\n";
+    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata, skill-archives, validate-skill-archives, main-matches, main-contains, no-existing-release\n";
     for gate in [&[][..], &["--help"], &["nope"]] {
         let out = support::cli(root.path(), &[&["gates"][..], gate].concat(), "");
         assert_eq!((out.code, out.stderr.as_str()), (2, usage));
@@ -1178,7 +1178,10 @@ fn a_closed_stdout_fails_a_gate_that_prints() {
     repo.write("VERSION", "1.2.3\n");
     repo.commit("version");
     let piped_tr_passes = Command::new("bash")
-        .args(["-c", r#"set -o pipefail; f() { printf 'x\n' | tr -d '\r'; }; f >&-"#])
+        .args([
+            "-c",
+            r#"set -o pipefail; f() { printf 'x\n' | tr -d '\r'; }; f >&-"#,
+        ])
         .status()
         .unwrap()
         .success();

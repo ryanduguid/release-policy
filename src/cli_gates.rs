@@ -1,7 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-use release_policy::{common::print, gates};
+use release_policy::{common::print, gates, gates_github};
 use std::ffi::OsString;
 use std::path::Path;
 #[cfg(unix)]
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Each gate of scripts/gates.sh this command ports, with the arguments its
 /// shell function requires and the most it reads.
-const GATES: [(&str, usize, usize); 9] = [
+const GATES: [(&str, usize, usize); 12] = [
     ("tag-format", 1, 2),
     ("component-identity", 4, 4),
     ("annotated-tag", 1, 1),
@@ -19,6 +19,9 @@ const GATES: [(&str, usize, usize); 9] = [
     ("archive-metadata", 2, 3),
     ("skill-archives", 3, 3),
     ("validate-skill-archives", 3, 3),
+    ("main-matches", 2, 2),
+    ("main-contains", 2, 3),
+    ("no-existing-release", 2, 2),
 ];
 
 /// `gates GATE ARG...`, read as the shell function reads its arguments: every
@@ -62,6 +65,9 @@ pub(super) fn execute(cwd: &Path, args: Vec<OsString>) -> i32 {
         "notes-header" => gates::notes_header(value(1), value(2)),
         "clean-tree" => gates::clean_tree(),
         "skill-archives" => gates::skill_archives(value(1), value(2), value(3), &mut out),
+        "main-matches" => gates_github::main_matches(value(1), value(2)),
+        "main-contains" => gates_github::main_contains(value(1), value(2), value(3)),
+        "no-existing-release" => gates_github::no_existing_release(value(1), value(2)),
         "validate-skill-archives" => {
             gates::validate_skill_archives(value(1), value(2), value(3).as_bytes(), &mut out)
         }
@@ -89,7 +95,10 @@ static STDOUT_CLOSED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
 #[used]
-#[cfg_attr(target_vendor = "apple", unsafe(link_section = "__DATA,__mod_init_func"))]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__DATA,__mod_init_func")
+)]
 #[cfg_attr(not(target_vendor = "apple"), unsafe(link_section = ".init_array"))]
 static READ_STDOUT: extern "C" fn() = {
     extern "C" fn read_stdout() {
