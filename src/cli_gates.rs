@@ -4,6 +4,8 @@
 use release_policy::{common::print, gates};
 use std::ffi::OsString;
 use std::path::Path;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Each gate of scripts/gates.sh this command ports, with the arguments its
 /// shell function requires and the most it reads.
@@ -79,18 +81,33 @@ pub(super) fn execute(cwd: &Path, args: Vec<OsString>) -> i32 {
     0
 }
 
-/// Whether the caller closed stdout. Rust reopens a closed standard stream
-/// read-write on /dev/null, where writes succeed; a redirection to
-/// /dev/null opens it write-only, so a read there fails.
+/// Whether the caller closed stdout. The Rust runtime reopens a closed
+/// standard stream on /dev/null before `main`, where it looks like a caller's
+/// /dev/null, so the descriptor is read first, from the initialiser list.
+#[cfg(unix)]
+static STDOUT_CLOSED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+#[used]
+#[cfg_attr(target_vendor = "apple", unsafe(link_section = "__DATA,__mod_init_func"))]
+#[cfg_attr(not(target_vendor = "apple"), unsafe(link_section = ".init_array"))]
+static READ_STDOUT: extern "C" fn() = {
+    extern "C" fn read_stdout() {
+        unsafe extern "C" {
+            fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+        }
+        // SAFETY: F_GETFD (1 on Linux and macOS) reads descriptor 1's flags
+        // and touches no memory.
+        // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+        let closed = unsafe { fcntl(1, 1) } == -1;
+        STDOUT_CLOSED.store(closed, Ordering::Relaxed);
+    }
+    read_stdout
+};
+
 #[cfg(unix)]
 fn stdout_closed() -> bool {
-    use std::io::Read;
-    use std::os::{fd::AsFd, unix::fs::MetadataExt};
-    let null = std::fs::metadata("/dev/null").map(|m| m.rdev()).ok();
-    let out = std::io::stdout().as_fd().try_clone_to_owned();
-    out.map(std::fs::File::from).is_ok_and(|mut out| {
-        out.metadata().map(|m| m.rdev()).ok() == null && out.read(&mut [0]).is_ok()
-    })
+    STDOUT_CLOSED.load(Ordering::Relaxed)
 }
 
 #[cfg(not(unix))]
