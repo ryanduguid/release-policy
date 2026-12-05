@@ -14,6 +14,7 @@ pub mod egress;
 pub mod fuzz;
 pub mod gates;
 pub mod gates_github;
+pub mod gates_release;
 pub mod git_revision;
 pub mod init;
 pub mod llms;

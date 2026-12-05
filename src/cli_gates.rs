@@ -1,15 +1,17 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-use release_policy::{common::print, gates, gates_github};
+use release_policy::common::{print, text_bytes};
+use release_policy::{gates, gates_github, gates_release};
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::Path;
 #[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Each gate of scripts/gates.sh this command ports, with the arguments its
 /// shell function requires and the most it reads.
-const GATES: [(&str, usize, usize); 12] = [
+const GATES: [(&str, usize, usize); 15] = [
     ("tag-format", 1, 2),
     ("component-identity", 4, 4),
     ("annotated-tag", 1, 1),
@@ -22,6 +24,9 @@ const GATES: [(&str, usize, usize); 12] = [
     ("main-matches", 2, 2),
     ("main-contains", 2, 3),
     ("no-existing-release", 2, 2),
+    ("release", 5, 7),
+    ("archive-release", 5, 7),
+    ("release-inputs", 3, 3),
 ];
 
 /// `gates GATE ARG...`, read as the shell function reads its arguments: every
@@ -55,36 +60,65 @@ pub(super) fn execute(cwd: &Path, args: Vec<OsString>) -> i32 {
         );
         return 1;
     };
-    let value = |i: usize| values[i - 1].as_str();
     let mut out = String::new();
-    let result = match gate {
+    let result = run(cwd, gate, &values, &mut out);
+    // The shell's printf fails on a closed stdout before any later message.
+    if !out.is_empty() && stdout_closed() {
+        print("release-policy: stdout is closed\n", true);
+        return 1;
+    }
+    if let Err(error) = write_stdout(&out) {
+        print(&format!("release-policy: stdout: {error}\n"), true);
+        return 1;
+    }
+    if let Err(error) = result {
+        print(&format!("{error}\n"), true);
+        return 1;
+    }
+    0
+}
+
+/// Runs `gate` on `values`, collecting what it prints in `out`.
+fn run(cwd: &Path, gate: &str, values: &[String], out: &mut String) -> release_policy::Result<()> {
+    let value = |i: usize| values[i - 1].as_str();
+    let composite = || std::array::from_fn(|i| value(i + 1));
+    match gate {
         "tag-format" => gates::tag_format(value(1), value(2)),
         "component-identity" => gates::component_identity(value(1), value(2), value(3), value(4)),
         "annotated-tag" => gates::annotated_tag(value(1)),
         "tag-commit-matches" => gates::tag_commit_matches(value(1), value(2)),
         "notes-header" => gates::notes_header(value(1), value(2)),
         "clean-tree" => gates::clean_tree(),
-        "skill-archives" => gates::skill_archives(value(1), value(2), value(3), &mut out),
+        "skill-archives" => gates::skill_archives(value(1), value(2), value(3), out),
         "main-matches" => gates_github::main_matches(value(1), value(2)),
         "main-contains" => gates_github::main_contains(value(1), value(2), value(3)),
         "no-existing-release" => gates_github::no_existing_release(value(1), value(2)),
+        "release" => gates_release::release(cwd, false, composite()),
+        "archive-release" => gates_release::release(cwd, true, composite()),
+        "release-inputs" => gates_release::input_outputs(cwd, value(1), value(2), value(3)),
         "validate-skill-archives" => {
-            gates::validate_skill_archives(value(1), value(2), value(3).as_bytes(), &mut out)
+            gates::validate_skill_archives(value(1), value(2), value(3).as_bytes(), out)
         }
         _ => gates::archive_metadata(cwd, value(1), value(2), value(3))
-            .map(|lines| out = format!("{lines}\n")),
-    };
-    // The shell's printf fails on a closed stdout before any later message.
-    if !out.is_empty() && stdout_closed() {
-        print("release-policy: stdout is closed\n", true);
-        return 1;
+            .map(|lines| *out = format!("{lines}\n")),
     }
-    print(&out, false);
-    if let Err(error) = result {
-        print(&format!("{error}\n"), true);
-        return 1;
+}
+
+/// Writes a gate's output at once, failing as the shell's printf does on a
+/// full device, a read-only descriptor or a pipe with no reader.
+fn write_stdout(out: &str) -> std::io::Result<()> {
+    if out.is_empty() {
+        return Ok(());
     }
-    0
+    let raw = text_bytes(out);
+    // Rust's stdout treats EBADF as success; a duplicate reports it.
+    #[cfg(unix)]
+    let mut stdout =
+        std::fs::File::from(std::os::fd::AsFd::as_fd(&std::io::stdout()).try_clone_to_owned()?);
+    #[cfg(not(unix))]
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(&raw)?;
+    stdout.flush()
 }
 
 /// Whether the caller closed stdout. The Rust runtime reopens a closed

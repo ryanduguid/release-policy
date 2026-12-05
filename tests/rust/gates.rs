@@ -69,6 +69,7 @@ fn shell_as(
         name => format!("gate_{}", name.replace('-', "_")),
     };
     Command::new("bash")
+        .env_remove("GH")
         .arg("-c")
         .arg(format!(r#". "$0"; {call}"#))
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
@@ -115,6 +116,7 @@ fn status_only(cwd: &Path, gate: &str, values: &[OsString], code: i32) {
 
 fn compare(cwd: &Path, gate: &str, values: &[OsString], code: i32, stderr: bool) {
     let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
+        .env_remove("GH")
         .arg("gates")
         .arg(gate)
         .args(values)
@@ -716,6 +718,7 @@ fn values_that_are_not_utf8_fail_as_the_shell_fails() {
     }
     // Bytes the shell would compare equal: the binary refuses them (stricter).
     let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
+        .env_remove("GH")
         .args([OsString::from("gates"), "component-identity".into()])
         .args([
             OsString::from_vec(b"pkg/\xff".to_vec()),
@@ -764,7 +767,7 @@ fn a_failed_git_fails_tag_commit_matches() {
 #[test]
 fn a_missing_gate_or_argument_is_a_usage_error() {
     let root = support::tempdir();
-    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata, skill-archives, validate-skill-archives, main-matches, main-contains, no-existing-release\n";
+    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata, skill-archives, validate-skill-archives, main-matches, main-contains, no-existing-release, release, archive-release, release-inputs\n";
     for gate in [&[][..], &["--help"], &["nope"]] {
         let out = support::cli(root.path(), &[&["gates"][..], gate].concat(), "");
         assert_eq!((out.code, out.stderr.as_str()), (2, usage));
@@ -1198,6 +1201,7 @@ fn a_closed_stdout_fails_a_gate_that_prints() {
             ("1<>/dev/null", 0, ""),
         ] {
             let out = Command::new("bash")
+                .env_remove("GH")
                 .arg("-c")
                 .arg(format!(r#""$0" gates "$@" {redirect}"#))
                 .arg(env!("CARGO_BIN_EXE_release-policy"))
@@ -1223,6 +1227,102 @@ fn a_closed_stdout_fails_a_gate_that_prints() {
                 }
             }
         }
+    }
+}
+
+/// A write that fails exits 1, as the shell's printf does, where the binary
+/// once exited 120 with Python's words; a pipe with no reader ended the shell
+/// by SIGPIPE instead.
+#[cfg(unix)]
+#[test]
+fn a_failed_stdout_write_fails_a_gate_that_prints() {
+    let (repo, commit) = skills();
+    let root = repo.root();
+    repo.write("VERSION", "1.2.3\n");
+    repo.commit("version");
+    let gates: [&[&str]; 3] = [
+        &["validate-skill-archives", &commit, ".", "skills/good-skill"],
+        &["skill-archives", &commit, ".", "pack/*"],
+        &["archive-metadata", "example-toolkit", "VERSION"],
+    ];
+    let mut redirects = vec![("1</dev/null", "Bad file descriptor (os error 9)")];
+    if cfg!(target_os = "linux") {
+        redirects.push((">/dev/full", "No space left on device (os error 28)"));
+    }
+    for gate in gates {
+        for (redirect, error) in &redirects {
+            let out = Command::new("bash")
+                .env_remove("GH")
+                .arg("-c")
+                .arg(format!(r#""$0" gates "$@" {redirect}"#))
+                .arg(env!("CARGO_BIN_EXE_release-policy"))
+                .args(gate)
+                .current_dir(root)
+                .output()
+                .unwrap();
+            assert_eq!(
+                (out.status.code(), String::from_utf8(out.stderr).unwrap()),
+                (Some(1), format!("release-policy: stdout: {error}\n")),
+                "{gate:?} {redirect}"
+            );
+            let shell = shell_as(
+                root,
+                gate[0],
+                &os(&gate[1..]),
+                &[],
+                &format!(r#""$@" {redirect}"#),
+            );
+            // The shell's archive-metadata fails only where the host's tr does.
+            let tr_passes = Command::new("bash")
+                .arg("-c")
+                .arg(format!(
+                    r#"set -o pipefail; f() {{ printf 'x\n' | tr -d '\r'; }}; f {redirect}"#
+                ))
+                .status()
+                .unwrap()
+                .success();
+            if gate[0] != "archive-metadata" || !tr_passes {
+                assert_eq!(shell.status.code(), Some(1), "{gate:?} {redirect}");
+            }
+        }
+        let closed = || {
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            writer
+        };
+        let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
+            .env_remove("GH")
+            .arg("gates")
+            .args(gate)
+            .current_dir(root)
+            .stdout(closed())
+            .output()
+            .unwrap();
+        assert_eq!(
+            (out.status.code(), String::from_utf8(out.stderr).unwrap()),
+            (
+                Some(1),
+                "release-policy: stdout: Broken pipe (os error 32)\n".into()
+            ),
+            "{gate:?}"
+        );
+        let shell = Command::new("bash")
+            .env_remove("GH")
+            .arg("-c")
+            .arg(r#". "$0"; "$@""#)
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
+            .arg(match gate[0] {
+                "validate-skill-archives" => "validate_skill_archives",
+                "skill-archives" => "expand_skill_archives",
+                _ => "derive_archive_metadata",
+            })
+            .args(&gate[1..])
+            .current_dir(root)
+            .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"))
+            .stdout(closed())
+            .output()
+            .unwrap();
+        assert!(!shell.status.success(), "{gate:?}");
     }
 }
 

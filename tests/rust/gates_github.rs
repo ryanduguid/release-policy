@@ -64,16 +64,8 @@ fn ask(
     #[cfg(unix)]
     {
         let (fake, vars) = run(&[]);
-        let shell = std::process::Command::new("bash")
-            .arg("-c")
-            .arg(r#". "$0"; "$@""#)
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
-            .arg(format!("gate_{}", gate[0].replace('-', "_")))
-            .args(&gate[1..])
-            .current_dir(root.path())
-            .envs(vars)
-            .output()
-            .unwrap();
+        let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let shell = shell(root.path(), gate, &vars);
         let text = |raw: &[u8]| String::from_utf8_lossy(raw).into_owned();
         assert_eq!(
             (shell.status.code(), text(&shell.stdout)),
@@ -88,6 +80,22 @@ fn ask(
     }
     let _ = same_stderr;
     calls
+}
+
+/// The sourced shell function for `gate` in `cwd`, with `GH` only as `vars` set it.
+#[cfg(unix)]
+fn shell(cwd: &std::path::Path, gate: &[&str], vars: &[(&str, &str)]) -> std::process::Output {
+    std::process::Command::new("bash")
+        .arg("-c")
+        .arg(r#". "$0"; "$@""#)
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
+        .arg(format!("gate_{}", gate[0].replace('-', "_")))
+        .args(&gate[1..])
+        .current_dir(cwd)
+        .env_remove("GH")
+        .envs(vars.iter().copied())
+        .output()
+        .unwrap()
 }
 
 fn main_ref(stdout: &str, stderr: &str, code: i32) -> Value {
@@ -166,33 +174,64 @@ fn main_matches_refuses_before_asking_github() {
 
 #[test]
 fn main_matches_reaches_gh_as_the_shell_does() {
-    // `$GH` names gh; one that cannot start fails the gate.
+    // `$GH` names gh; one that cannot start fails the gate. The shell reads
+    // the same `GH` and gives the same status and stdout.
     let root = support::tempdir();
     let hub = FakeGh::program("hub", json!([main_ref(OLD, "", 0)]));
     let gh = hub
         .bin()
         .join(format!("hub{}", std::env::consts::EXE_SUFFIX));
-    let mut env = hub.env();
-    env.push(("GH".into(), gh.to_string_lossy().into_owned()));
-    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let out = support::cli_env(root.path(), &["gates", "main-matches", OLD, REPO], "", &env);
-    assert_eq!((out.code, out.stderr.as_str()), (0, ""));
     let missing = root.path().join("no-such-gh");
-    let missing = missing.to_string_lossy();
-    let out = support::cli_env(
-        root.path(),
-        &["gates", "main-matches", OLD, REPO],
-        "",
-        &[("GH", &missing)],
-    );
-    assert_eq!(out.code, 1);
-    assert!(
-        out.stderr
-            .starts_with(&format!("release-policy: {missing}: "))
-    );
-    assert!(out.stderr.ends_with(&format!(
-        "\ngate_main_matches: origin main unreadable != {OLD}\n"
-    )));
+    let gate = ["main-matches", OLD, REPO];
+    for (path, code) in [(gh, 0), (missing.clone(), 1)] {
+        let mut env = hub.env();
+        env.push(("GH".into(), path.to_string_lossy().into_owned()));
+        let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let out = support::cli_env(root.path(), &[&["gates"], &gate[..]].concat(), "", &env);
+        assert_eq!((out.code, out.stdout.as_str()), (code, ""));
+        if code == 0 {
+            assert_eq!(out.stderr, "");
+        } else {
+            let missing = missing.to_string_lossy();
+            assert!(
+                out.stderr
+                    .starts_with(&format!("release-policy: {missing}: "))
+            );
+            assert!(out.stderr.ends_with(&format!(
+                "\ngate_main_matches: origin main unreadable != {OLD}\n"
+            )));
+        }
+        #[cfg(unix)]
+        {
+            let shell = shell(root.path(), &gate, &env);
+            assert_eq!(
+                (shell.status.code(), shell.stdout.as_slice()),
+                (Some(code), b"".as_slice())
+            );
+        }
+    }
+    assert_eq!(hub.calls().len(), 1 + usize::from(cfg!(unix)));
+}
+
+#[test]
+fn an_unset_or_empty_gh_means_gh_on_path() {
+    let root = support::tempdir();
+    let fake = FakeGh::new(json!([main_ref(OLD, "", 0)]));
+    let gate = ["main-matches", OLD, REPO];
+    for gh in [None, Some("")] {
+        let mut env: Vec<(String, String)> =
+            fake.env().into_iter().filter(|(k, _)| k != "GH").collect();
+        env.extend(gh.map(|gh| ("GH".to_string(), gh.to_string())));
+        let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let out = support::cli_env(root.path(), &[&["gates"], &gate[..]].concat(), "", &env);
+        assert_eq!(
+            (out.code, out.stdout.as_str(), out.stderr.as_str()),
+            (0, "", "")
+        );
+        #[cfg(unix)]
+        assert_eq!(shell(root.path(), &gate, &env).status.code(), Some(0));
+    }
+    assert_eq!(fake.calls().len(), 2 * (1 + usize::from(cfg!(unix))));
 }
 
 fn contains_ref(stdout: &str, code: i32) -> Value {
