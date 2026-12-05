@@ -283,36 +283,40 @@ pub fn validate_skill_archives(
             return refuse(format!("'{name}' is listed twice"));
         }
         seen.push(name);
-        let Some(entries) = ls_tree(commit, true, directory).filter(|e| !e.is_empty()) else {
-            return refuse(format!("{directory} has no tracked files at {commit}"));
-        };
-        if entries
-            .iter()
-            .any(|entry| !entry.starts_with(b"100644 blob "))
-        {
-            return refuse(format!(
-                "{directory} holds an executable, link or submodule"
-            ));
-        }
-        let paths: Vec<&[u8]> = entries.iter().map(|entry| entry_path(entry)).collect();
-        if paths
-            .iter()
-            .any(|path| *path == b".gitattributes" || path.ends_with(b"/.gitattributes"))
-        {
-            return refuse(format!("{directory} holds a .gitattributes file"));
-        }
-        // The shell's grep reads a hyphen-led directory as options and fails.
-        let top = format!("{directory}/SKILL.md");
-        if paths.iter().filter(|path| names_skill_md(path)).count() != 1
-            || directory.starts_with('-')
-            || !paths.contains(&top.as_bytes())
-        {
-            return refuse(format!(
-                "{directory} needs exactly one SKILL.md, at its top"
-            ));
-        }
+        skill_tree(commit, directory)
+            .map_err(|message| format!("validate_skill_archives: {directory} {message}"))?;
         out.push_str(directory);
         out.push('\n');
+    }
+    Ok(())
+}
+
+/// The checks of `validate_skill_archives` on what `directory` holds at
+/// `commit`: what the message says after the directory where one fails.
+fn skill_tree(commit: &str, directory: &str) -> Result<()> {
+    let Some(entries) = ls_tree(commit, true, directory).filter(|e| !e.is_empty()) else {
+        return Err(format!("has no tracked files at {commit}"));
+    };
+    if entries
+        .iter()
+        .any(|entry| !entry.starts_with(b"100644 blob "))
+    {
+        return Err("holds an executable, link or submodule".into());
+    }
+    let paths: Vec<&[u8]> = entries.iter().map(|entry| entry_path(entry)).collect();
+    if paths
+        .iter()
+        .any(|path| *path == b".gitattributes" || path.ends_with(b"/.gitattributes"))
+    {
+        return Err("holds a .gitattributes file".into());
+    }
+    // The shell's grep reads a hyphen-led directory as options and fails.
+    let top = format!("{directory}/SKILL.md");
+    if paths.iter().filter(|path| names_skill_md(path)).count() != 1
+        || directory.starts_with('-')
+        || !paths.contains(&top.as_bytes())
+    {
+        return Err("needs exactly one SKILL.md, at its top".into());
     }
     Ok(())
 }
