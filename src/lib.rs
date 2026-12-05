@@ -15,6 +15,7 @@ pub mod fuzz;
 pub mod gates;
 pub mod git_revision;
 pub mod init;
+pub mod llms;
 pub mod pin_families;
 pub mod py;
 pub mod pyjson;
