@@ -79,7 +79,7 @@ enum Command {
     /// Read a publication back from PyPI and compare it with the files that were built (scripts/verify_pypi.py)
     #[command(name = "verify-pypi", alias = "verify_pypi")]
     VerifyPypi(VerifyPypiArgs),
-    /// The release gates that read only the checkout (scripts/gates.sh): GATE ARG..., each value read literally
+    /// The release gates (scripts/gates.sh): GATE ARG..., each value read literally
     #[command(disable_help_flag = true)]
     Gates {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]

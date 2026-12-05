@@ -764,7 +764,7 @@ fn a_failed_git_fails_tag_commit_matches() {
 #[test]
 fn a_missing_gate_or_argument_is_a_usage_error() {
     let root = support::tempdir();
-    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata, skill-archives, validate-skill-archives\n";
+    let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata, skill-archives, validate-skill-archives, main-matches, main-contains, no-existing-release\n";
     for gate in [&[][..], &["--help"], &["nope"]] {
         let out = support::cli(root.path(), &[&["gates"][..], gate].concat(), "");
         assert_eq!((out.code, out.stderr.as_str()), (2, usage));
@@ -1177,15 +1177,25 @@ fn a_closed_stdout_fails_a_gate_that_prints() {
     let root = repo.root();
     repo.write("VERSION", "1.2.3\n");
     repo.commit("version");
+    let piped_tr_passes = Command::new("bash")
+        .args([
+            "-c",
+            r#"set -o pipefail; f() { printf 'x\n' | tr -d '\r'; }; f >&-"#,
+        ])
+        .status()
+        .unwrap()
+        .success();
     let gates: [&[&str]; 3] = [
         &["validate-skill-archives", &commit, ".", "skills/good-skill"],
         &["skill-archives", &commit, ".", "pack/*"],
         &["archive-metadata", "example-toolkit", "VERSION"],
     ];
     for gate in gates {
+        // `1<>/dev/null` opens it read-write, as Python's subprocess.DEVNULL does.
         for (redirect, code, stderr) in [
             (">&-", 1, "release-policy: stdout is closed\n"),
             (">/dev/null", 0, ""),
+            ("1<>/dev/null", 0, ""),
         ] {
             let out = Command::new("bash")
                 .arg("-c")
@@ -1206,9 +1216,9 @@ fn a_closed_stdout_fails_a_gate_that_prints() {
                 format!(r#""$@" {redirect} || exit 1"#),
             ] {
                 let shell = shell_as(root, gate[0], &os(&gate[1..]), &[], &call);
-                // The shell's archive-metadata writes through tr, which
-                // passed on a closed stdout on some hosts (Ubuntu runners).
-                if code == 0 || gate[0] != "archive-metadata" {
+                // The shell's archive-metadata writes through a pipe to tr,
+                // which passes on a closed stdout on some hosts.
+                if code == 0 || gate[0] != "archive-metadata" || !piped_tr_passes {
                     assert_eq!(shell.status.code(), Some(code), "{gate:?} {call}");
                 }
             }

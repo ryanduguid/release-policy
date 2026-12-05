@@ -50,7 +50,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_canaries.py` | `release-policy check-canaries` |
 | `scripts/check_egress.py` | `release-policy check-egress` |
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
-| `scripts/gates.sh` (local gates, see below) | `release-policy gates` |
+| `scripts/gates.sh` (gates, see below) | `release-policy gates` |
 | `scripts/pin_families.py` | `release-policy pin-families` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` | `release-policy repin-issue` |
@@ -248,19 +248,24 @@ the exit code is unchanged except where a difference below says otherwise.
   `toJSON(needs)` never produces such bytes. A command-line argument that is
   not valid UTF-8 exits 2 with clap's usage text, where the script accepted it:
   stricter, and still non-zero.
-- `gates` ports the functions of `scripts/gates.sh` that read only the
-  checkout: `tag-format`, `component-identity`, `annotated-tag`,
-  `tag-commit-matches`, `notes-header`, `clean-tree`, `archive-metadata`
-  (`derive_archive_metadata`), `skill-archives` (`expand_skill_archives`) and
-  `validate-skill-archives`. It reads `gates GATE ARG...` as the function
-  reads its arguments: every value literally, so `--help`, `-h`, `--` and
-  hyphen-led values are data; a missing optional value as empty; values
-  beyond those the function reads ignored. A missing gate or required
-  argument exits 2, where bash stopped on an unbound variable. The gates that
-  ask GitHub, the composite `run_*_release_gates` and
-  `write_release_input_outputs`, and the binary download stay in the shell,
-  which the workflows still source. On Unix, `tests/rust/gates.rs` runs each
-  case through the sourced function too. The binary is locale-free; the
+- `gates` ports these functions of `scripts/gates.sh`: `tag-format`,
+  `component-identity`, `annotated-tag`, `tag-commit-matches`,
+  `notes-header`, `clean-tree`, `archive-metadata`
+  (`derive_archive_metadata`), `skill-archives` (`expand_skill_archives`),
+  `validate-skill-archives`, and the gates that ask GitHub, `main-matches`,
+  `main-contains` and `no-existing-release`. It reads `gates GATE ARG...` as
+  the function reads its arguments: every value literally, so `--help`, `-h`,
+  `--` and hyphen-led values are data; a missing optional value as empty;
+  values beyond those the function reads ignored. A missing gate or required
+  argument exits 2, where bash stopped on an unbound variable. The composite
+  `run_*_release_gates` and `write_release_input_outputs`, and the binary
+  download, stay in the shell, which the workflows still source. On Unix,
+  `tests/rust/gates.rs` and `tests/rust/gates_github.rs` run each case
+  through the sourced function too. The GitHub gates call `gh api` (or
+  `$GH`) with the shell's arguments, `--jq` filters included, so gh reads the
+  token and handles authentication, pagination, redirects and rate limits as
+  it does for the shell; a failed gh call fails the gate. The tests answer
+  both from the same fake `gh`. The binary is locale-free; the
   shell's comparisons follow the locale, and the list below describes it in
   a UTF-8 locale such as the runners' `C.UTF-8`. Differences, each of which
   only fails a value the shell passed or changes a failure's wording, except
@@ -316,10 +321,26 @@ the exit code is unchanged except where a difference below says otherwise.
   - A gate that prints (`archive-metadata` and the skill-archive gates)
     exits 1 with `release-policy: stdout is closed` when the caller closed
     stdout, where the shell's printf failed with a write error. The shell's
-    `archive-metadata` writes through `tr`, which failed there on some hosts
-    and passed on others, such as the Ubuntu runner. Rust reopens
-    a closed stdout read-write on `/dev/null`, so a stdout opened read-write
-    on `/dev/null` (`1<>/dev/null`) fails too, where the shell passed.
+    `archive-metadata` writes through a pipe to `tr`, which failed there on
+    some hosts and passed on others. A stdout sent to `/dev/null`, read-write
+    or not, passes in both. The check is Unix only.
+  - The GitHub gates refuse a repository that is not `owner/name`, or has a
+    `.` or `..` part, with `<function>: '<repo>' is not owner/name` before
+    calling gh; the shell asked GitHub for that path.
+  - `no-existing-release` refuses a tag holding `"`, `\` or a control
+    character with `'<tag>' cannot be matched in the release list`. The
+    shell wrote the tag into its jq program, which only `gate_tag_format`
+    made safe.
+  - `main-contains` reads the comparison as the shell's jq did. Where jq
+    failed on it (a value it cannot index, or text that is not JSON) the
+    shell also printed jq's error. A body of several JSON values, for which
+    jq printed one verdict each, and JSON the binary's parser refuses (a lone
+    surrogate escape, nesting past its limit) fail as `could not be compared
+    with`.
+  - gh output holding a NUL byte never matches a commit or counts as no
+    release; bash dropped NUL bytes from `$(...)`.
+  - A gh that cannot start prints `release-policy: <gh>: <error>` where bash
+    printed `command not found`; both fail. Neither sets a timeout on gh.
   - `notes-header` on a notes file it cannot read exits 1 with
     `first line ''`, where the shell printed sed's error.
   - `archive-metadata` with a source directory it refuses exits 1 even where

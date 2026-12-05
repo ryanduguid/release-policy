@@ -3,7 +3,7 @@
 
 //! The release gates of `scripts/gates.sh` that read only the checkout. Each
 //! returns what the shell function prints, or the text it writes to stderr
-//! before returning 1. The gates that ask GitHub stay in the shell for now.
+//! before returning 1. The gates that ask GitHub are in `gates_github`.
 
 use crate::{Result, common::*, py, release::*};
 use std::path::Path;
