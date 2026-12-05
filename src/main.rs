@@ -10,6 +10,7 @@ use std::path::PathBuf;
 mod cli_archives;
 mod cli_binary;
 mod cli_checks;
+mod cli_gates;
 mod cli_policy;
 
 #[derive(Parser)]
@@ -77,6 +78,11 @@ enum Command {
     /// Read a publication back from PyPI and compare it with the files that were built (scripts/verify_pypi.py)
     #[command(name = "verify-pypi", alias = "verify_pypi")]
     VerifyPypi(VerifyPypiArgs),
+    /// The release gates that read only the checkout (scripts/gates.sh)
+    Gates {
+        #[command(subcommand)]
+        gate: cli_gates::Gate,
+    },
     /// Check an aggregate gate job's needs, their results and removed jobs (.github/ci/check_gates.py)
     #[command(name = "check-gates", alias = "check_gates", disable_help_flag = true)]
     CheckGates {
@@ -256,6 +262,7 @@ fn execute(cli: Cli) -> Result<i32> {
         Command::BinaryRelease(args) => return Ok(args.execute()),
         Command::VerifyPypi(args) => return Ok(run_verify_pypi(args)),
         Command::CheckGates { args } => return Ok(run_check_gates(&args)),
+        Command::Gates { gate } => return Ok(gate.execute(&cwd)),
     }
     Ok(0)
 }

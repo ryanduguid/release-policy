@@ -12,6 +12,7 @@ pub mod commit_msg;
 pub mod common;
 pub mod egress;
 pub mod fuzz;
+pub mod gates;
 pub mod git_revision;
 pub mod init;
 pub mod pin_families;

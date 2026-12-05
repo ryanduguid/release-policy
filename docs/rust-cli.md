@@ -50,6 +50,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_canaries.py` | `release-policy check-canaries` |
 | `scripts/check_egress.py` | `release-policy check-egress` |
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
+| `scripts/gates.sh` (local gates, see below) | `release-policy gates` |
 | `scripts/pin_families.py` | `release-policy pin-families` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` | `release-policy repin-issue` |
@@ -204,6 +205,20 @@ the exit code is unchanged except where a difference below says otherwise.
   `toJSON(needs)` never produces such bytes. A command-line argument that is
   not valid UTF-8 exits 2 with clap's usage text, where the script accepted it:
   stricter, and still non-zero.
+- `gates` ports the functions of `scripts/gates.sh` that read only the
+  checkout: `tag-format`, `component-identity`, `annotated-tag`,
+  `tag-commit-matches`, `notes-header`, `clean-tree` and `archive-metadata`
+  (`derive_archive_metadata`), with the functions' positional arguments. The
+  gates that ask GitHub, the composite `run_*_release_gates`, the skill-archive
+  checks and the binary download stay in the shell, which the workflows still
+  source. `tests/rust/gates.rs` runs each case through both. Differences:
+  `tag-commit-matches` behaves as the release gates call it, after
+  `|| return 1`, so a tag git cannot resolve exits 1 with the gate's message
+  where a bare call under `set -e` exited 128; a NUL byte in the release
+  notes' first line fails `notes-header`, where bash dropped it; bytes that
+  are not UTF-8 in that line are shown with replacement characters; and a
+  version file that cannot be read exits 1 with an OS error where Python
+  printed a traceback.
 - A TOML integer outside the 64-bit range or a float that overflows to
   infinity makes `pyproject.toml` invalid; `tomllib` accepted both.
 - A pattern passed to the library's `egress::scan_text` in place of the
