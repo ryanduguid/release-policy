@@ -110,6 +110,8 @@ pub fn cli_env(cwd: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> 
     let mut child = Command::new(env!("CARGO_BIN_EXE_release-policy"))
         .args(args)
         .current_dir(cwd)
+        // An exported GH would send a gate past the fake gh.
+        .env_remove("GH")
         .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -166,14 +168,21 @@ impl FakeGh {
         std::fs::write(self.dir.path().join("scenario.json"), scenario.to_string()).unwrap();
     }
 
-    /// PATH and scenario variables for a run that should reach this `gh`.
+    /// PATH, GH and scenario variables for a run that should reach this `gh`.
     pub fn env(&self) -> Vec<(String, String)> {
+        let program = std::fs::read_dir(self.bin())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
         let path = std::env::join_paths(std::iter::once(self.dir.path().join("bin")).chain(
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
         ))
         .unwrap();
         vec![
             ("PATH".into(), path.to_string_lossy().into_owned()),
+            ("GH".into(), program.to_string_lossy().into_owned()),
             (
                 "FAKE_GH_SCENARIO".into(),
                 self.dir

@@ -252,16 +252,19 @@ the exit code is unchanged except where a difference below says otherwise.
   `component-identity`, `annotated-tag`, `tag-commit-matches`,
   `notes-header`, `clean-tree`, `archive-metadata`
   (`derive_archive_metadata`), `skill-archives` (`expand_skill_archives`),
-  `validate-skill-archives`, and the gates that ask GitHub, `main-matches`,
-  `main-contains` and `no-existing-release`. It reads `gates GATE ARG...` as
+  `validate-skill-archives`, the gates that ask GitHub, `main-matches`,
+  `main-contains` and `no-existing-release`, and the composites that run them
+  in turn, `release` (`run_release_gates`), `archive-release`
+  (`run_archive_release_gates`) and `release-inputs`
+  (`write_release_input_outputs`). It reads `gates GATE ARG...` as
   the function reads its arguments: every value literally, so `--help`, `-h`,
   `--` and hyphen-led values are data; a missing optional value as empty;
   values beyond those the function reads ignored. A missing gate or required
-  argument exits 2, where bash stopped on an unbound variable. The composite
-  `run_*_release_gates` and `write_release_input_outputs`, and the binary
-  download, stay in the shell, which the workflows still source. On Unix,
-  `tests/rust/gates.rs` and `tests/rust/gates_github.rs` run each case
-  through the sourced function too. The GitHub gates call `gh api` (or
+  argument exits 2, where bash stopped on an unbound variable. The binary
+  download stays in the shell, which the workflows still source. On Unix,
+  `tests/rust/gates.rs`, `tests/rust/gates_github.rs` and
+  `tests/rust/gates_release.rs` run each case through the sourced function
+  too. The GitHub gates call `gh api` (or
   `$GH`) with the shell's arguments, `--jq` filters included, so gh reads the
   token and handles authentication, pagination, redirects and rate limits as
   it does for the shell; a failed gh call fails the gate. The tests answer
@@ -323,7 +326,11 @@ the exit code is unchanged except where a difference below says otherwise.
     stdout, where the shell's printf failed with a write error. The shell's
     `archive-metadata` writes through a pipe to `tr`, which failed there on
     some hosts and passed on others. A stdout sent to `/dev/null`, read-write
-    or not, passes in both. The check is Unix only.
+    or not, passes in both. The check is Unix only. A write that fails (a
+    full device, a read-only descriptor, a pipe with no reader) exits 1 with
+    `release-policy: stdout: <error>`; the shell exited 1 with a write error,
+    except on a pipe with no reader, where SIGPIPE ended it silently with
+    status 141.
   - The GitHub gates refuse a repository that is not `owner/name`, or has a
     `.` or `..` part, with `<function>: '<repo>' is not owner/name` before
     calling gh; the shell asked GitHub for that path.
@@ -334,13 +341,21 @@ the exit code is unchanged except where a difference below says otherwise.
   - `main-contains` reads the comparison as the shell's jq did. Where jq
     failed on it (a value it cannot index, or text that is not JSON) the
     shell also printed jq's error. A body of several JSON values, for which
-    jq printed one verdict each, and JSON the binary's parser refuses (a lone
-    surrogate escape, nesting past its limit) fail as `could not be compared
-    with`.
+    jq printed one verdict each, JSON the binary's parser refuses (a lone
+    surrogate escape, nesting past its limit) and text jq read that is not
+    JSON (`NaN`, `nan` or `Infinity` literals, a leading byte order mark)
+    fail as `could not be compared with`.
   - gh output holding a NUL byte never matches a commit or counts as no
     release; bash dropped NUL bytes from `$(...)`.
   - A gh that cannot start prints `release-policy: <gh>: <error>` where bash
     printed `command not found`; both fail. Neither sets a timeout on gh.
+  - gh's stdin is closed, where the shell's gh inherited it; `gh api` reads
+    stdin only for `--input -`, which no gate passes. gh output that is not
+    UTF-8 is compared after replacing those bytes, so it never equals a
+    commit and still counts as a release, as in the shell. A
+    `GITHUB_WORKFLOW_REF` that is not UTF-8 reads as empty and is refused;
+    bash compared its bytes. `GH` reaches the binary only when exported,
+    where `gates.sh` also reads a shell variable.
   - `notes-header` on a notes file it cannot read exits 1 with
     `first line ''`, where the shell printed sed's error.
   - `archive-metadata` with a source directory it refuses exits 1 even where
@@ -348,6 +363,28 @@ the exit code is unchanged except where a difference below says otherwise.
     the checkout root and passed.
   - A version file that cannot be read exits 1 with an OS error where Python
     printed a traceback.
+  - The composites read a failed input check, tag or version as a failure
+    wherever they run. The shell stopped there only under `set -e`, by
+    reading no line from the failed command; called from `if` or after
+    `||`, it carried on with empty values.
+  - `release` refuses a hyphen-led version file with `run_release_gates:
+    version-file must not begin with '-'`, and the composites refuse a
+    hyphen-led source directory with `<function>: source-directory must not
+    begin with '-'`, where the shell printed `python-release`'s usage error.
+  - The composites append their outputs to `GITHUB_OUTPUT` as the shell's
+    `echo "<name>=<value>"` lines did, the same names in the same order, in
+    one write, and only after every gate passed. `release` and
+    `archive-release` skip the write when `GITHUB_OUTPUT` is unset or empty,
+    as the shell did. `release-inputs` refuses an unset or empty
+    `GITHUB_OUTPUT` and an unset `GITHUB_WORKSPACE` with its own message,
+    where bash stopped on an unbound variable or an empty file name. A value
+    holding a line feed or carriage return, which would add an output line
+    (only the checkout directory and `GITHUB_WORKSPACE` can hold one), is
+    refused, where the shell wrote it; so is a `GITHUB_OUTPUT` that is a
+    symbolic link, which the shell followed, and a `GITHUB_WORKSPACE` that is
+    not UTF-8. An output file that cannot be opened or written fails with
+    `<function>: cannot write GITHUB_OUTPUT <path>: <error>` where bash
+    printed its redirection error.
 - A TOML integer outside the 64-bit range or a float that overflows to
   infinity makes `pyproject.toml` invalid; `tomllib` accepted both.
 - A pattern passed to the library's `egress::scan_text` in place of the

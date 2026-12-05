@@ -133,6 +133,10 @@ name = "gates_github"
 path = "tests/rust/gates_github.rs"
 
 [[test]]
+name = "gates_release"
+path = "tests/rust/gates_release.rs"
+
+[[test]]
 name = "commit_msg"
 path = "tests/rust/commit_msg.rs"
 

@@ -94,13 +94,13 @@ pub fn tag_commit_matches(tag: &str, expected: &str) -> Result<()> {
 }
 
 /// The shell's `${source:-.}`: an empty source directory is the root.
-fn or_root(source: &str) -> &str {
+pub(crate) fn or_root(source: &str) -> &str {
     if source.is_empty() { "." } else { source }
 }
 
 /// The shell hands a source directory to sed or to `python-release`, which
 /// read a leading `-` as an option and fail.
-fn not_option(function: &str, source: &str) -> Result<()> {
+pub(crate) fn not_option(function: &str, source: &str) -> Result<()> {
     if source.starts_with('-') {
         return Err(format!(
             "{function}: source-directory must not begin with '-'"
