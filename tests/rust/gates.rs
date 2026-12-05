@@ -38,16 +38,33 @@ fn shell(
     values: &[OsString],
     env: &[(&str, &str)],
 ) -> std::process::Output {
-    let function = match gate {
-        "archive-metadata" => "derive_archive_metadata".to_string(),
-        name => format!("gate_{}", name.replace('-', "_")),
-    };
     // The release gates call this one as `... || return 1`, which turns
     // errexit off inside it; every other gate runs as a workflow step calls it.
     let call = if gate == "tag-commit-matches" {
-        r#""$@" || exit 1"#
+        OR_EXIT
     } else {
-        r#""$@""#
+        BARE
+    };
+    shell_as(cwd, gate, values, env, call)
+}
+
+#[cfg(unix)]
+const BARE: &str = r#""$@""#;
+#[cfg(unix)]
+const OR_EXIT: &str = r#""$@" || exit 1"#;
+
+/// [`shell`] with the function called as `call`: [`BARE`] or [`OR_EXIT`].
+#[cfg(unix)]
+fn shell_as(
+    cwd: &Path,
+    gate: &str,
+    values: &[OsString],
+    env: &[(&str, &str)],
+    call: &str,
+) -> std::process::Output {
+    let function = match gate {
+        "archive-metadata" => "derive_archive_metadata".to_string(),
+        name => format!("gate_{}", name.replace('-', "_")),
     };
     Command::new("bash")
         .arg("-c")
@@ -485,6 +502,83 @@ fn a_git_that_cannot_start_fails_the_git_gates() {
 
 fn os(values: &[&str]) -> Vec<OsString> {
     values.iter().map(OsString::from).collect()
+}
+
+/// The shell hands the source directory to sed and to `python-release`,
+/// which read a leading `-` as an option, so it fails even where the
+/// directory exists and is tracked.
+#[test]
+fn a_hyphen_led_source_directory_fails() {
+    let (repo, _) = tagged();
+    let root = repo.root();
+    repo.write("-x/RELEASE_NOTES.md", "# v1.2.3\n");
+    repo.write("-x/VERSION", "1.2.3\n");
+    repo.commit("hyphen-led");
+    let cases: [(&[&str], &str); 2] = [
+        (&["notes-header", "v1.2.3", "-x"], "gate_notes_header"),
+        (
+            &["archive-metadata", "example-toolkit", "VERSION", "-x"],
+            "derive_archive_metadata",
+        ),
+    ];
+    for (gate, function) in cases {
+        let message = format!("{function}: source-directory must not begin with '-'\n");
+        binary(root, gate, &[], (1, "", &message));
+        status_only(root, gate[0], &os(&gate[1..]), 1);
+    }
+}
+
+/// No hyphen-led value, in any argument position of any gate, passes the
+/// binary where the shell function fails, called bare or after `|| exit 1`.
+/// Each value is also a tracked directory holding passing release notes and
+/// version file, or a tracked version file.
+#[cfg(unix)]
+#[test]
+fn no_hyphen_led_value_passes_where_the_shell_fails() {
+    let (repo, head) = tagged();
+    let root = repo.root();
+    let values = ["-x", "--help", "-h", "--", "-", "-VERSION"];
+    for directory in &values[..5] {
+        repo.write(&format!("{directory}/RELEASE_NOTES.md"), "# v1.2.3\n");
+        repo.write(&format!("{directory}/VERSION"), "1.2.3\n");
+    }
+    repo.write("-VERSION", "1.2.3\n");
+    repo.commit("hyphen-led");
+    let gates: [&[&str]; 7] = [
+        &["tag-format", "v1.2.3", ""],
+        &["component-identity", "pkg/tool", "tool", "tool", "label"],
+        &["annotated-tag", "v1.2.3"],
+        &["tag-commit-matches", "v1.2.3", &head],
+        &["notes-header", "v1.2.3", "."],
+        &["clean-tree", ""],
+        &["archive-metadata", "example-toolkit", "VERSION", "."],
+    ];
+    let mut passed = 0;
+    for gate in gates {
+        for position in 1..gate.len() {
+            for value in values {
+                let mut args = gate.to_vec();
+                args[position] = value;
+                let rust = cli_env(root, &[&["gates"], &args[..]].concat(), "", &[]);
+                if rust.code != 0 {
+                    continue;
+                }
+                passed += 1;
+                for call in [BARE, OR_EXIT] {
+                    let shell = shell_as(root, args[0], &os(&args[1..]), &[], call);
+                    assert_eq!(
+                        (
+                            shell.status.code(),
+                            String::from_utf8(shell.stdout).unwrap()
+                        ),
+                        (Some(0), rust.stdout.clone()),
+                        "{args:?} as {call}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(passed > 0);
 }
 
 /// Every value reaches the gate as data: no help flag, no `--` escape, no

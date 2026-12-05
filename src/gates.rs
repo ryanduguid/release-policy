@@ -92,6 +92,17 @@ fn or_root(source: &str) -> &str {
     if source.is_empty() { "." } else { source }
 }
 
+/// The shell hands a source directory to sed or to `python-release`, which
+/// read a leading `-` as an option and fail.
+fn not_option(function: &str, source: &str) -> Result<()> {
+    if source.starts_with('-') {
+        return Err(format!(
+            "{function}: source-directory must not begin with '-'"
+        ));
+    }
+    Ok(())
+}
+
 /// `gate_notes_header`: the first line of `<source>/RELEASE_NOTES.md` is
 /// `# <version_tag>`.
 pub fn notes_header(version_tag: &str, source: &str) -> Result<()> {
@@ -99,6 +110,7 @@ pub fn notes_header(version_tag: &str, source: &str) -> Result<()> {
     if !Path::new(&notes).is_file() {
         return Err("gate_notes_header: RELEASE_NOTES.md missing".into());
     }
+    not_option("gate_notes_header", source)?;
     let raw = std::fs::read(&notes).unwrap_or_default();
     let first = raw.split(|&b| b == b'\n').next().unwrap();
     if first != format!("# {version_tag}").as_bytes() {
@@ -131,6 +143,7 @@ pub fn archive_metadata(
     source: &str,
 ) -> Result<String> {
     let refuse = |message: &str| Err(format!("derive_archive_metadata: {message}"));
+    not_option("derive_archive_metadata", source)?;
     let source = validate_source_directory(root, or_root(source))
         .map_err(|error| format!("release-policy: {error}"))?;
     if !full("[a-z0-9]+(?:-[a-z0-9]+)*", stem) {
