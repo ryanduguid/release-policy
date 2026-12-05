@@ -238,7 +238,9 @@ the exit code is unchanged except where a difference below says otherwise.
     canonical, and `notes-header` and `archive-metadata` refuse a
     hyphen-led source directory with `source-directory must not begin with
     '-'`, even where it exists. Each exits 1 with the gate's message where
-    the shell printed the parser's error.
+    the shell printed the parser's error. BSD sed reads options only before
+    its script, so on macOS the shell's `notes-header` read such a directory
+    and could pass.
   - `notes-header` on a notes file it cannot read exits 1 with
     `first line ''`, where the shell printed sed's error.
   - `archive-metadata` with a source directory it refuses exits 1 even where

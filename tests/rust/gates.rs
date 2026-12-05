@@ -506,7 +506,8 @@ fn os(values: &[&str]) -> Vec<OsString> {
 
 /// The shell hands the source directory to sed and to `python-release`,
 /// which read a leading `-` as an option, so it fails even where the
-/// directory exists and is tracked.
+/// directory exists and is tracked. BSD sed stops reading options at its
+/// script, so on macOS `gate_notes_header` passes and the binary is stricter.
 #[test]
 fn a_hyphen_led_source_directory_fails() {
     let (repo, _) = tagged();
@@ -524,7 +525,9 @@ fn a_hyphen_led_source_directory_fails() {
     for (gate, function) in cases {
         let message = format!("{function}: source-directory must not begin with '-'\n");
         binary(root, gate, &[], (1, "", &message));
-        status_only(root, gate[0], &os(&gate[1..]), 1);
+        if cfg!(not(target_os = "macos")) || function == "derive_archive_metadata" {
+            status_only(root, gate[0], &os(&gate[1..]), 1);
+        }
     }
 }
 
