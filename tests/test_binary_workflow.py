@@ -50,7 +50,7 @@ AUDIT = ROOT / "scripts" / "audit_binaries.sh"
 CANARY_AUDIT = ROOT / "scripts" / "audit_binary_canaries.sh"
 LOCKFILE_AUDIT = ROOT / "scripts" / "audit_lockfiles.sh"
 LANES = ROOT / "scripts" / "rustsec_lanes.sh"
-CARGO_AUDIT = "0.22.2"
+CARGO_AUDIT = "0.23.0"
 INPUTS = ("artifact-stem", "crate-registry", "binary", "data-files", "source-directory", "tag-prefix",
           "required-checks", "dry-run")
 # Every release asset, as publish_binaries.sh uploads it.
