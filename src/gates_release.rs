@@ -49,19 +49,8 @@ pub fn release(cwd: &Path, archive: bool, args: [&str; 7]) -> Result<()> {
         cwd,
         function,
         archive,
-        [kind, version_file, &source, prefix],
+        [kind, version_file, &source, prefix, &tagged.version],
     )?;
-    if tagged.version != version {
-        let from = if archive {
-            version_file
-        } else {
-            "project metadata"
-        };
-        return Err(format!(
-            "{function}: tag version {} != {version} from {from}",
-            tagged.version
-        ));
-    }
     let archive_prefix = archive.then(|| format!("{stem}-{version}/"));
     let outputs = [
         ("tag", tagged.full_tag.as_str()),
@@ -82,23 +71,31 @@ pub fn release(cwd: &Path, archive: bool, args: [&str; 7]) -> Result<()> {
 }
 
 /// The release's stem and version as the shell derives them after the gates,
-/// and its identity checked against the source directory and tag prefix.
+/// with its identity checked against the source directory and tag prefix and
+/// its version against the tag's.
 fn identity(
     cwd: &Path,
     function: &str,
     archive: bool,
-    args: [&str; 4],
+    args: [&str; 5],
 ) -> Result<(String, String)> {
-    let [kind, version_file, source, prefix] = args;
-    if archive {
+    let [kind, version_file, source, prefix, tag_version] = args;
+    let (stem, version, from) = if archive {
         let lines = gates::archive_metadata(cwd, kind, version_file, source)?;
         let (stem, version) = lines.split_once('\n').unwrap();
         gates::component_identity(source, prefix, stem, "artifact-stem")?;
-        return Ok((stem.to_string(), version.to_string()));
+        (stem.to_string(), version.to_string(), version_file)
+    } else {
+        let (stem, version) = project(function, kind, version_file, source)?;
+        let identity = stem.replace('_', "-");
+        gates::component_identity(source, prefix, &identity, "distribution identity")?;
+        (stem, version, "project metadata")
+    };
+    if tag_version != version {
+        return Err(format!(
+            "{function}: tag version {tag_version} != {version} from {from}"
+        ));
     }
-    let (stem, version) = project(function, kind, version_file, source)?;
-    let identity = stem.replace('_', "-");
-    gates::component_identity(source, prefix, &identity, "distribution identity")?;
     Ok((stem, version))
 }
 

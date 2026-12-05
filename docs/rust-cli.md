@@ -328,9 +328,9 @@ the exit code is unchanged except where a difference below says otherwise.
     some hosts and passed on others. A stdout sent to `/dev/null`, read-write
     or not, passes in both. The check is Unix only. A write that fails (a
     full device, a read-only descriptor, a pipe with no reader) exits 1 with
-    `release-policy: stdout: <error>`; the shell exited 1 with a write error,
-    except on a pipe with no reader, where SIGPIPE ended it silently with
-    status 141.
+    `release-policy: stdout: <error>`; the shell exited 1 with a write error
+    (for `archive-metadata`, where the host's `tr` failed), except on a pipe
+    with no reader, where SIGPIPE ended it silently with status 141.
   - The GitHub gates refuse a repository that is not `owner/name`, or has a
     `.` or `..` part, with `<function>: '<repo>' is not owner/name` before
     calling gh; the shell asked GitHub for that path.
