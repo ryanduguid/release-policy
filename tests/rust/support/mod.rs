@@ -168,6 +168,23 @@ impl FakeGh {
         std::fs::write(self.dir.path().join("scenario.json"), scenario.to_string()).unwrap();
     }
 
+    /// As `set_rules`, also logging each call's stdin for `calls_with_stdin`.
+    pub fn set_rules_logging_stdin(&self, rules: serde_json::Value) {
+        let log = self.dir.path().join("calls.log");
+        let stdin_log = self.dir.path().join("stdin.log");
+        let scenario = serde_json::json!({"rules": rules, "log": log, "stdin_log": stdin_log});
+        std::fs::write(self.dir.path().join("scenario.json"), scenario.to_string()).unwrap();
+    }
+
+    /// Every call so far as `{"args": [...], "stdin": "..."}`.
+    pub fn calls_with_stdin(&self) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(self.dir.path().join("stdin.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
     /// PATH, GH and scenario variables for a run that should reach this `gh`.
     pub fn env(&self) -> Vec<(String, String)> {
         let program = std::fs::read_dir(self.bin())

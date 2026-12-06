@@ -67,7 +67,7 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
-    /// File or update an issue to repin the attribution action when main moves on (scripts/repin_issue.py)
+    /// File or update an issue to repin the attribution action when main moves on
     #[command(name = "repin-issue", alias = "repin_issue")]
     RepinIssue {
         #[command(subcommand)]
@@ -76,7 +76,7 @@ enum Command {
     /// Package, check and validate the per-target archives of a Rust binary release (scripts/binary_release.py)
     #[command(name = "binary-release", alias = "binary_release")]
     BinaryRelease(cli_binary::BinaryArgs),
-    /// Read a publication back from PyPI and compare it with the files that were built (scripts/verify_pypi.py)
+    /// Read a publication back from PyPI and compare it with the files that were built
     #[command(name = "verify-pypi", alias = "verify_pypi")]
     VerifyPypi(VerifyPypiArgs),
     /// The release gates (scripts/gates.sh): GATE ARG..., each value read literally
