@@ -44,7 +44,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | --- | --- |
 | `scripts/attribution_status.py` | `release-policy attribution-status` |
 | `scripts/binary_release.py` | `release-policy binary-release` |
-| `scripts/build_release_archives.py` | `release-policy build-release-archives` |
+| `scripts/build_release_archives.py` (retired) | `release-policy build-release-archives` |
 | `scripts/build_skill_bundle.py` | `release-policy build-skill-bundle` |
 | `.github/ci/check_gates.py` | `release-policy check-gates` |
 | `scripts/check_canaries.py` (retired) | `release-policy check-canaries` |

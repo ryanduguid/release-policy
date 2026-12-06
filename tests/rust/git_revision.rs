@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Commit identity is established before revisions reach other Git operations.
-//! Ported from tests/test_git_revision.py.
+//! Ported from tests/test_git_revision.py, retired with scripts/git_revision.py.
 mod support;
 
 use release_policy::git_revision::{commit_from_output, resolve_commit};

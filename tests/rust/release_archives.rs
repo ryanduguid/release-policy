@@ -1,9 +1,10 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Deterministic source-release archives. Ported from the builder tests in
-//! tests/test_release_archives.py; its workflow-contract tests read the
-//! reusable workflow YAML, which stays as it is, and remain in Python.
+//! Deterministic source-release archives. Ported from the builder tests of
+//! the retired Python archive builder in tests/test_release_archives.py; its
+//! workflow-contract tests read the reusable workflow YAML, which stays as it
+//! is, and remain in Python.
 mod support;
 
 use release_policy::archives::{
@@ -12,7 +13,8 @@ use release_policy::archives::{
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use support::{Repo, cli};
+use std::process::Command;
+use support::{Repo, cli, cli_env};
 
 fn checkout() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -68,13 +70,40 @@ fn inflate(data: &[u8]) -> Vec<u8> {
     out
 }
 
-fn tar_files(path: &Path) -> BTreeMap<String, Vec<u8>> {
-    let out = std::process::Command::new("gzip")
+fn gunzip(path: &Path) -> Vec<u8> {
+    Command::new("gzip")
         .args(["-dc"])
         .arg(path)
         .output()
-        .unwrap();
-    let raw = out.stdout;
+        .unwrap()
+        .stdout
+}
+
+/// The ZIP central directory without the fields that depend on the zlib git
+/// links: method, flags, version needed, compressed size and offset. Names,
+/// modes, times, CRCs and sizes of the content stay, as does the archive
+/// comment.
+fn zip_record(path: &Path) -> String {
+    let raw = std::fs::read(path).unwrap();
+    let u16_at = |i: usize| u16::from_le_bytes([raw[i], raw[i + 1]]) as usize;
+    let end = raw.windows(4).rposition(|w| w == b"PK\x05\x06").unwrap();
+    let mut at =
+        u32::from_le_bytes([raw[end + 16], raw[end + 17], raw[end + 18], raw[end + 19]]) as usize;
+    let mut out = Vec::new();
+    for _ in 0..u16_at(end + 10) {
+        assert_eq!(&raw[at..at + 4], b"PK\x01\x02");
+        let tail = u16_at(at + 28) + u16_at(at + 30) + u16_at(at + 32);
+        for (from, to) in [(4, 6), (12, 20), (24, 28), (36, 42), (46, 46 + tail)] {
+            out.extend_from_slice(&raw[at + from..at + to]);
+        }
+        at += 46 + tail;
+    }
+    out.extend_from_slice(&raw[end + 22..end + 22 + u16_at(end + 20)]);
+    release_policy::common::sha256(&out)
+}
+
+fn tar_files(path: &Path) -> BTreeMap<String, Vec<u8>> {
+    let raw = gunzip(path);
     let mut files = BTreeMap::new();
     let mut at = 0;
     while at + 512 <= raw.len() && raw[at] != 0 {
@@ -254,6 +283,197 @@ fn repeated_archives_are_identical_and_formats_agree() {
     assert!(zip.keys().all(|name| name.starts_with("release-test/")));
 }
 
+/// The component half of tests/test_determinism.sh, which ran the retired
+/// Python builder twice on the demo fixture at HEAD.
+#[test]
+fn component_archives_of_the_demo_fixture_are_repeatable() {
+    let temp = support::tempdir();
+    let build = |run: &str| {
+        build_release_archives(
+            checkout(),
+            "HEAD",
+            "demo-pkg-component/",
+            &temp.path().join(run).join("demo-pkg-component"),
+            "fixtures/demo-pkg",
+        )
+        .unwrap()
+        .iter()
+        .map(|p| sha(p))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(build("first"), build("second"));
+}
+
+const FIXTURE: [(&str, &str); 8] = [
+    ("root.txt", "root\n"),
+    (
+        "fixtures/demo-pkg/.gitattributes",
+        "skipped.txt export-ignore\n",
+    ),
+    ("fixtures/demo-pkg/.python-version", "3.14\n"),
+    (
+        "fixtures/demo-pkg/demo_pkg/__init__.py",
+        "\"\"\"Demo package.\"\"\"\n\n__version__ = \"0.1.0\"\n",
+    ),
+    ("fixtures/demo-pkg/notes/crlf.txt", "first\r\nsecond\r\n"),
+    (
+        "fixtures/demo-pkg/pyproject.toml",
+        "[project]\nname = \"demo-pkg\"\nversion = \"0.1.0\"\n",
+    ),
+    ("fixtures/demo-pkg/scripts/run.sh", "#!/bin/sh\necho demo\n"),
+    ("fixtures/demo-pkg/skipped.txt", "not shipped\n"),
+];
+
+/// The retired Python builder's output on `FIXTURE`, recorded before it was
+/// deleted: prefix, source directory, `zip_record` and the tar stream's
+/// SHA-256. The archive files themselves depend on the zlib git links (a
+/// zlib-ng git writes other deflate bytes), so the frozen digests cover what
+/// git writes before compression. On one machine both builders wrote
+/// byte-identical archives for these inputs and for the demo fixture.
+const PYTHON_ARCHIVES: [(&str, &str, &str, &str); 2] = [
+    (
+        "demo-pkg-component/",
+        "fixtures/demo-pkg",
+        "175192ee91a531ee317822f04587e39c54e8826df309ed11c4abf9cf18b75f0f",
+        "322dd0b7a82448c180663c5a4e61fd3c19daeb5f6046bdc733224edbe0413c29",
+    ),
+    (
+        "release-test/",
+        ".",
+        "b42cf33fc099f307e596fa4f0757d300c775b029888f51da2a0507b24e7ff092",
+        "08248a3a8469b092269e0ba4bc9196a9f3dd6a1f25ee98343503841ec1bcc695",
+    ),
+];
+const PYTHON_FIXTURE_HEAD: &str = "ff516fd1a568d31cd18e9c01757479e27f4a90a8";
+
+/// git with a fixed date and no system or global configuration, so the
+/// fixture commit is the one the Python builder archived.
+fn fixed_git(root: &Path, args: &[&str]) {
+    let date = "2026-01-01T00:00:00+0000";
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .env_remove("GIT_AUTHOR_NAME")
+        .env_remove("GIT_AUTHOR_EMAIL")
+        .env_remove("GIT_COMMITTER_NAME")
+        .env_remove("GIT_COMMITTER_EMAIL")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn archives_match_the_frozen_python_builder_output() {
+    let repo = Repo::new();
+    for (relative, data) in FIXTURE {
+        repo.write(relative, data);
+    }
+    fixed_git(repo.root(), &["add", "-A"]);
+    fixed_git(
+        repo.root(),
+        &["update-index", "--chmod=+x", "fixtures/demo-pkg/scripts/run.sh"],
+    );
+    fixed_git(repo.root(), &["commit", "-q", "-m", "fixture"]);
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), PYTHON_FIXTURE_HEAD);
+    let temp = support::tempdir();
+    for (prefix, source, zip, tar) in PYTHON_ARCHIVES {
+        // The Python cases ran the builder under 2 caller zones; it sets TZ.
+        for zone in ["Australia/Sydney", "Pacific/Auckland"] {
+            let base = temp
+                .path()
+                .join(zone.replace('/', "-"))
+                .join(source.replace('/', "-"))
+                .join("archive");
+            let out = cli_env(
+                repo.root(),
+                &[
+                    "build-release-archives",
+                    "--commit",
+                    "HEAD",
+                    "--prefix",
+                    prefix,
+                    "--source-directory",
+                    source,
+                    "--output-base",
+                    base.to_str().unwrap(),
+                ],
+                "",
+                &[("TZ", zone)],
+            );
+            assert_eq!(out.code, 0, "{}", out.stderr);
+            let archive = |suffix: &str| PathBuf::from(format!("{}{suffix}", base.display()));
+            assert_eq!(zip_record(&archive(".zip")), zip, "{source} {zone}");
+            assert_eq!(
+                release_policy::common::sha256(&gunzip(&archive(".tar.gz"))),
+                tar,
+                "{source} {zone}"
+            );
+            assert_eq!(
+                zip_files(&archive(".zip")),
+                tar_files(&archive(".tar.gz"))
+            );
+        }
+    }
+}
+
+/// The builder half of test_nested_publication_scopes_every_local_asset_to_the_component
+/// in tests/test_release_archives.py: the output template publish-archives.yml
+/// passes puts a nested component's archives in its own dist directory.
+#[test]
+fn nested_publication_output_template_lands_in_the_component() {
+    let workflow =
+        std::fs::read_to_string(checkout().join(".github/workflows/publish-archives.yml"))
+            .unwrap();
+    let template = workflow
+        .split("--output-base \"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap();
+    assert_eq!(
+        template,
+        "${{ steps.inputs.outputs.source-path }}/dist/$stem-$version"
+    );
+    let repo = Repo::new();
+    repo.write("root.txt", "root\n");
+    repo.write("packages/example-toolkit/VERSION", "1.2.3\n");
+    repo.commit("fixture");
+    let component = repo.path("packages/example-toolkit");
+    let output = template
+        .replace(
+            "${{ steps.inputs.outputs.source-path }}",
+            component.to_str().unwrap(),
+        )
+        .replace("$stem", "example-toolkit")
+        .replace("$version", "1.2.3");
+    let outputs = build_release_archives(
+        repo.root(),
+        "HEAD",
+        "example-toolkit-1.2.3/",
+        Path::new(&output),
+        "packages/example-toolkit",
+    )
+    .unwrap();
+    assert_eq!(
+        outputs,
+        [
+            component.join("dist").join("example-toolkit-1.2.3.zip"),
+            component.join("dist").join("example-toolkit-1.2.3.tar.gz"),
+        ]
+    );
+    assert!(!repo.path("dist").exists());
+}
+
 #[test]
 fn component_archive_contains_only_the_selected_tracked_tree() {
     let repo = Repo::new();
@@ -294,8 +514,12 @@ fn component_archive_rejects_unsafe_untracked_file_and_symlink_paths() {
     for (index, source) in [
         "",
         &resolved,
+        "/abs/escape",
+        "C:/escape",
+        "bad\u{1}dir",
         "../escape",
         "packages\\tracked",
+        "packages/bad name",
         "packages/untracked",
         "tracked-file.txt",
     ]
