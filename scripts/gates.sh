@@ -121,9 +121,13 @@ _release_policy_gates() {
   )
 }
 
-# The same for a gate that prints, without the carriage returns of Windows.
+# The same for a skill-archive gate, which prints; on Windows, without the
+# carriage returns the binary writes there.
 _release_policy_gates_lines() {
-  (set -o pipefail; _release_policy_gates "$@" | tr -d '\r')
+  case "${OSTYPE:-}" in
+    msys*|cygwin*) (set -o pipefail; _release_policy_gates "$@" | tr -d '\r') ;;
+    *) _release_policy_gates "$@" ;;
+  esac
 }
 
 gate_tag_format() {
@@ -212,7 +216,7 @@ derive_name_version() {
 }
 
 derive_archive_metadata() {
-  _release_policy_gates_lines archive-metadata "$@"
+  (set -o pipefail; _release_policy_gates archive-metadata "$@" | tr -d '\r')
 }
 
 run_release_gates() {

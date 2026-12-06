@@ -270,8 +270,9 @@ unchanged except where a difference below says otherwise.
   values beyond those the function reads ignored. A missing gate or required
   argument exits 2, where bash stopped on an unbound variable. Since `v0.9.0`
   each of these functions in `scripts/gates.sh` runs its gate from the pinned
-  binary, with the function's arguments, and strips carriage returns from the
-  gates that print, so the differences below are also those of
+  binary, with the function's arguments. It strips carriage returns from
+  `derive_archive_metadata`'s output, as before, and on Windows, where the
+  binary writes them, from the skill-archive gates' output, so the differences below are also those of
   `scripts/gates.sh` against its earlier shell, which needed Python for
   `derive_archive_metadata`. The binary download (`release_policy_bin`),
   `is_safe_skill_path` and the `python-release` wrappers stay in the shell,
