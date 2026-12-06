@@ -43,7 +43,7 @@ REMOVED = re.compile(
     r"|validate_skill_archives|expand_skill_archives|is_safe_skill_path"
     r"|_release_policy_gates)\b"
 )
-BOUNDARY = re.compile(r"(?m)^\s*- name:|^[a-z_]+\(\) \{$")
+BOUNDARY = re.compile(r"(?m)^[ \t]*- name:|^[a-z_]+\(\) \{$")
 
 
 def steps(text: str) -> list[str]:
