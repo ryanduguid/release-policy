@@ -511,40 +511,41 @@ fn component_archive_rejects_unsafe_untracked_file_and_symlink_paths() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    for (index, source) in [
-        "",
-        &resolved,
-        "/abs/escape",
-        "C:/escape",
-        "bad\u{1}dir",
-        "../escape",
-        "packages\\tracked",
-        "packages/bad name",
-        "packages/untracked",
-        "tracked-file.txt",
+    let syntax = "source-directory must be a relative POSIX directory";
+    for (index, (source, message)) in [
+        ("", syntax),
+        (resolved.as_str(), syntax),
+        ("/abs/escape", syntax),
+        ("C:/escape", syntax),
+        ("bad\u{1}dir", syntax),
+        ("../escape", syntax),
+        ("packages\\tracked", syntax),
+        ("packages/bad name", syntax),
+        ("packages/untracked", "missing at the selected commit"),
+        ("tracked-file.txt", "must be a tree at the selected commit"),
     ]
-    .iter()
+    .into_iter()
     .enumerate()
     {
         let base = repo.path(&format!("dist/unsafe-{index}"));
-        assert!(
-            build_release_archives(repo.root(), "HEAD", "safe/", &base, source).is_err(),
-            "{source:?}"
+        refused(
+            build_release_archives(repo.root(), "HEAD", "safe/", &base, source),
+            message,
         );
     }
     if support::symlink(
         &repo.path("packages/tracked"),
         &repo.path("packages/linked"),
     ) {
-        assert!(
+        refused(
             build_release_archives(
                 repo.root(),
                 "HEAD",
                 "safe/",
                 &repo.path("dist/linked"),
-                "packages/linked"
-            )
-            .is_err()
+                "packages/linked",
+            ),
+            "missing at the selected commit",
         );
     }
 }
@@ -704,6 +705,24 @@ fn preflight_rejects_resolved_parent_aliases_without_writing() {
     );
     assert_eq!(tree(&root), before);
     assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
+}
+
+/// The resolved-parent check alone: a parent that is no link anywhere along
+/// its spelling, yet resolves to another path. A relative spelling does so on
+/// every platform; on Windows an 8.3 short-name temp directory (`RUNNER~1`)
+/// does too, when the runner spells TEMP that way.
+#[test]
+fn preflight_refuses_a_parent_whose_resolved_form_differs_without_a_link() {
+    let relative = Path::new("release-policy-no-such-parent").join("archive");
+    assert!(!support_is_link(relative.parent().unwrap()));
+    refused(preflight(&relative, checkout(), false), "symbolic links");
+    let temp = std::env::temp_dir();
+    if release_policy::py::resolve(&temp) != temp {
+        refused(
+            preflight(&temp.join("archive"), checkout(), false),
+            "symbolic links",
+        );
+    }
 }
 
 #[test]
