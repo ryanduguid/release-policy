@@ -25,9 +25,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-
-import required_checks  # noqa: E402
 
 SHAPES = ROOT / "tests" / "data" / "init"
 USES = re.compile(
@@ -131,7 +128,6 @@ class InitGoldenTests(unittest.TestCase):
                 git("init", "-q", cwd=consumer)
                 git("add", "-A", cwd=consumer)
                 given = caller_inputs((SHAPES / name / "release.yml").read_text(encoding="utf-8"))
-                required_checks.parse_required_checks(given["required-checks"])
                 env = {
                     **os.environ,
                     "PYTHON": sys.executable,
@@ -142,10 +138,22 @@ class InitGoldenTests(unittest.TestCase):
                     "VERSION_FILE": given.get("version-file", "pyproject.toml"),
                     "ARTIFACT_STEM": given.get("artifact-stem", ""),
                     "BINARY": given.get("binary", ""),
+                    "REQUIRED_CHECKS": given["required-checks"],
                 }
                 script = (
                     '. "$POLICY/gates.sh"\n'
                     'RP="$(release_policy_bin)"\n'
+                    'fake_bin="$(mktemp -d)"\n'
+                    """trap 'rm -rf "$fake_bin"' EXIT\n"""
+                    """cat <<'EOF' > "$fake_bin/gh"\n#!/bin/sh\necho '{"workflow_runs":[],"total_count":0}'\nEOF\n"""
+                    'chmod +x "$fake_bin/gh"\n'
+                    'case "${OSTYPE:-}" in msys*|cygwin*) '
+                    """printf '@"%s" "%%~dp0gh" %%*\\r\\n' "$(cygpath -w "$BASH")" > "$fake_bin/gh.cmd" ;; esac\n"""
+                    'if rc_err="$(PATH="$fake_bin:$PATH" "$RP" required-checks --repository ryanduguid/example '
+                    '--commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 2>&1 <<<"$REQUIRED_CHECKS")"; then\n'
+                    '  echo "expected required-checks refusal from empty run list" >&2; exit 1\n'
+                    'fi\n'
+                    '[[ "$rc_err" == *"no push or workflow_dispatch run"* ]] || { echo "$rc_err" >&2; exit 1; }\n'
                     'validate_release_inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" >/dev/null\n'
                     + GATES[workflow]
                 )

@@ -2,11 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The consumer's mandatory checks for the exact release commit.
-//! Ported from tests/test_required_checks.py. The tests that read the
-//! adapter workflows' gate timeouts and the consumer guides (GateTimeoutTests'
-//! two workflow readers and ConsumerGuideTests) check files that stay as they
-//! are, and remain in Python; the documented-wait test reads its wait from the
-//! workflow here as well.
+//! Ported from tests/test_required_checks.py, including GateTimeoutTests
+//! and ConsumerGuideTests.
 mod support;
 
 use num_bigint::BigInt;
@@ -1236,19 +1233,69 @@ fn a_failed_or_missing_check_returns_without_waiting_for_other_pending_checks() 
     }
 }
 
-#[test]
-fn the_documented_wait_succeeds_late_and_fails_when_it_expires() {
-    let script =
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/gates.sh"))
-            .unwrap();
+fn gate_wait_seconds(root: &Path) -> u64 {
+    let script = std::fs::read_to_string(root.join("scripts/gates.sh")).unwrap();
     let (_, gates) = script.split_once("\ngate_required_checks() {").unwrap();
     let (gate, _) = gates.split_once("\n}").unwrap();
-    let wait: u64 = regex::Regex::new(r"--wait-seconds (\d+)")
+    regex::Regex::new(r"--wait-seconds (\d+)")
         .unwrap()
         .captures(gate)
         .unwrap()[1]
         .parse()
-        .unwrap();
+        .unwrap()
+}
+
+fn gate_job_block(workflow_text: &str, gate_call: &str) -> Option<String> {
+    let (_, jobs) = workflow_text.split_once("\njobs:\n")?;
+    let mut current = String::new();
+    for line in jobs.lines() {
+        let is_job_header = line.starts_with("  ")
+            && line
+                .as_bytes()
+                .get(2)
+                .is_some_and(|b| !b.is_ascii_whitespace());
+        if is_job_header && !current.is_empty() {
+            if current.contains(gate_call) {
+                return Some(current);
+            }
+            current.clear();
+        }
+        current.push_str(line);
+        current.push('\n');
+    }
+    current.contains(gate_call).then_some(current)
+}
+
+#[test]
+fn every_adapter_allows_the_gate_its_full_wait() {
+    const SETUP_ALLOWANCE_SECONDS: u64 = 300;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wait = gate_wait_seconds(root);
+    assert_eq!(wait, 600);
+    let gate_call =
+        "gate_required_checks \"$GITHUB_SHA\" \"$GITHUB_REPOSITORY\" \"$REQUIRED_CHECKS\"";
+    let timeout_re = regex::Regex::new(r"(?m)^    timeout-minutes: (\d+)$").unwrap();
+    for workflow in [
+        "release-python.yml",
+        "release-archive.yml",
+        "release-binary.yml",
+        "release-skills.yml",
+        "publish-archives.yml",
+    ] {
+        let text = std::fs::read_to_string(root.join(".github/workflows").join(workflow)).unwrap();
+        let block = gate_job_block(&text, gate_call)
+            .unwrap_or_else(|| panic!("{workflow} runs no gate job"));
+        let timeout: u64 = timeout_re.captures(&block).unwrap()[1].parse().unwrap();
+        assert!(
+            timeout * 60 >= wait + SETUP_ALLOWANCE_SECONDS,
+            "{workflow}: timeout {timeout}m too short for wait {wait}s"
+        );
+    }
+}
+
+#[test]
+fn the_documented_wait_succeeds_late_and_fails_when_it_expires() {
+    let wait = gate_wait_seconds(Path::new(env!("CARGO_MANIFEST_DIR")));
     assert_eq!(wait, 600);
     for (elapsed, expected) in [(360.0, true), (wait as f64 + 30.0, false)] {
         let github = std::cell::RefCell::new(complete_success());
@@ -1489,4 +1536,178 @@ fn the_command_line_waits_for_a_pending_check_then_fails_closed() {
             "FAIL {CI}: lint: run 10 is in_progress and has not reported this check yet after the 1s wait\n"
         )
     );
+}
+
+// ConsumerGuideTests
+
+const CALLS_RELEASE: &str = "uses: ryanduguid/release-policy/.github/workflows/release-";
+
+fn guide(name: &str) -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("docs")
+            .join(name),
+    )
+    .unwrap()
+}
+
+fn guides_with_release_callers() -> Vec<(String, String)> {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let mut entries = std::fs::read_dir(&docs)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .collect::<Vec<_>>();
+    entries.sort();
+    let found = entries
+        .into_iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).unwrap();
+            text.contains(CALLS_RELEASE).then(|| {
+                (
+                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    text,
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    assert!(found.iter().any(|(name, _)| name == "python-consumers.md"));
+    assert!(found.iter().any(|(name, _)| name == "pypi-publishing.md"));
+    found
+}
+
+fn caller_grants(text: &str) -> Vec<(usize, bool)> {
+    let lines = text.lines().collect::<Vec<_>>();
+    let mut results = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !line.contains(CALLS_RELEASE) {
+            continue;
+        }
+        let mut granted = false;
+        for previous in lines[..index].iter().rev() {
+            let stripped = previous.trim();
+            if stripped == "permissions:" {
+                break;
+            }
+            if stripped.ends_with(':') && !stripped.starts_with('-') && !stripped.contains(": ") {
+                break;
+            }
+            if stripped == "actions: read" {
+                granted = true;
+            }
+        }
+        results.push((index + 1, granted));
+    }
+    results
+}
+
+fn caller_inputs(text: &str) -> Vec<(usize, String)> {
+    let lines = text.lines().collect::<Vec<_>>();
+    let mut results = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !line.contains(CALLS_RELEASE) {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let mut block = Vec::new();
+        for following in &lines[index + 1..] {
+            if !following.trim().is_empty()
+                && (following.len() - following.trim_start().len()) < indent
+            {
+                break;
+            }
+            block.push(*following);
+        }
+        results.push((index + 1, block.join("\n")));
+    }
+    results
+}
+
+#[test]
+fn every_documented_release_caller_grants_actions_read() {
+    for (name, text) in guides_with_release_callers() {
+        let callers = caller_grants(&text);
+        assert!(
+            !callers.is_empty(),
+            "{name}: no release caller example found"
+        );
+        for (line_number, granted) in callers {
+            assert!(
+                granted,
+                "{name} line {line_number}: this caller example omits actions: read"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_documented_release_caller_supplies_required_checks() {
+    for (name, text) in guides_with_release_callers() {
+        for (line_number, block) in caller_inputs(&text) {
+            assert!(
+                block.contains("required-checks:"),
+                "{name} line {line_number}: required-checks missing"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_guide_checks_catch_a_deliberately_broken_example() {
+    let complete = concat!(
+        "    jobs:\n",
+        "      release:\n",
+        "        permissions:\n",
+        "          contents: write\n",
+        "          actions: read\n",
+        "        uses: ryanduguid/release-policy/.github/workflows/release-python.yml@0\n",
+        "        with:\n",
+        "          required-checks: |\n",
+        "            .github/workflows/ci.yml: lint\n",
+    );
+    assert_eq!(caller_grants(complete), [(6, true)]);
+    assert!(caller_inputs(complete)[0].1.contains("required-checks:"));
+
+    let without_permission = complete.replace("          actions: read\n", "");
+    assert_eq!(caller_grants(&without_permission), [(5, false)]);
+
+    let elsewhere = complete.replace(
+        "        permissions:\n          contents: write\n          actions: read\n",
+        "        permissions:\n          contents: write\n        steps:\n          - run: echo actions: read\n",
+    );
+    assert_eq!(caller_grants(&elsewhere), [(7, false)]);
+
+    let without_input = &complete[..complete.find("        with:").unwrap()];
+    assert!(
+        !caller_inputs(without_input)[0]
+            .1
+            .contains("required-checks:")
+    );
+
+    let neighbour = format!(
+        "{without_input}\n      other:\n        uses: ryanduguid/release-policy/.github/workflows/release-archive.yml@0\n        with:\n          required-checks: |\n            .github/workflows/ci.yml: lint\n"
+    );
+    let inputs = caller_inputs(&neighbour);
+    assert!(!inputs[0].1.contains("required-checks:"));
+    assert!(inputs[1].1.contains("required-checks:"));
+}
+
+#[test]
+fn the_verification_caller_needs_no_actions_read() {
+    let text = guide("skill-consumers.md");
+    let start = text.find("shared-conformance:").unwrap();
+    let end = start
+        + text[start..]
+            .find("uses: ryanduguid/release-policy")
+            .unwrap();
+    let block = &text[start..end];
+    assert!(block.contains("contents: read"));
+    assert!(!block.contains("actions: read"));
+}
+
+#[test]
+fn the_prerequisites_explain_why_the_caller_must_grant_it() {
+    let text = guide("consumer-prerequisites.md");
+    assert!(text.contains("actions: read"));
+    assert!(text.contains("cannot hold a permission its caller did not grant"));
 }

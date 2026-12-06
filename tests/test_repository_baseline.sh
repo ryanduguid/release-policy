@@ -37,7 +37,7 @@ CANONICAL_SHA256 = {
     ".github/actions/no-ai-attribution/action.yml": "c9181672a3b2e4ab7a486f906ba8481d33aabac5d7fcf21979d32d6b74fe9243",
     ".gitattributes": "1b68dbd3930948532f9bbdfa9e2302a5bd589e2c800d6e9ae74b9de7397a32d5",
     ".github/dependabot.yml": "90dbe47bed2575b91714fad2305edc9af9b4cc9b3ad6571310cd613b847db0b8",
-    ".github/workflows/ci.yml": "f5a202382469483b3f6aebc52213cd31c256f2048b4c85807ab4c2032265ae73",
+    ".github/workflows/ci.yml": "f0a745a3d205b3d1eb1fb7888d68a9f116fce4449440deda82d3945b4595fc71",
     ".github/workflows/codeql.yml": "efffd486f3ccf99bbbc6bc9510e80531e4096fb8a0b9280bede898fb53a8b4b2",
     ".github/workflows/scorecard.yml": "0cfb357dd0c38ab298a1c761f83f8c087997b05b6038a838ee27655a9199780c",
     ".github/workflows/no-ai-attribution.yml": "2c517d6f7eda8667c8a2eba186ef15d9e27b4c91d4617a39083b0a31f26f2834",
@@ -70,7 +70,7 @@ CANONICAL_SHA256 = {
     ".github/actions/secrets-scan/install.sh": "d57f582e0d41e389f2435936627466c1f5db25a54bfd67006815be62a71a3ff4",
     ".github/actions/secrets-scan/action.yml": "203e6ea46dcdfb1057e3802fa53bc0424913ff276b56d1c4b294430c0a957227",
     ".github/workflows/betterleaks-release.yml": "4cfc2ace35d233dc0ef77e835af99ad4b828fd0f37da980e1f14b477f119d6b9",
-    ".github/workflows/hook-coverage.yml": "196a42e41caee4d956a74219602fa747ea8fa267892fb049051220e9312eca77",
+    ".github/workflows/hook-coverage.yml": "c4ecbc7ee5cf737ad102c2e16187070d0d792b32900b13796394c63ae9ebba97",
 }
 
 # A third-party pin is hashed as action@<40 zeros> # vMAJOR, so a Dependabot minor

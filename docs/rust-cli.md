@@ -28,7 +28,7 @@ cargo build --locked --release --bin release-policy
 On Linux and Windows CI measures line coverage with `cargo llvm-cov` and fails
 below the floor written in the workflow. Codecov combines both reports using
 repository-relative paths. The `rust-fuzzing` job runs the cargo-fuzz
-target in `fuzz/` over the same corpus as the Python fuzzer.
+target in `fuzz/` over `fuzz/corpus/`.
 
 `tests/rust/data/python_goldens.json` records the Python scripts' answers for
 the pure parsers; `tests/rust/goldens.rs` requires the binary's library to
@@ -54,9 +54,9 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/pin_families.py` (retired) | `release-policy pin-families` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` (retired) | `release-policy repin-issue` |
-| `scripts/required_checks.py` | `release-policy required-checks` |
+| `scripts/required_checks.py` (retired) | `release-policy required-checks` |
 | `scripts/verify_pypi.py` (retired) | `release-policy verify-pypi` |
-| `.githooks/commit-msg` (its Python check) | `release-policy commit-msg` |
+| `.githooks/commit-msg` (retired Python check) | `release-policy commit-msg` |
 | `scripts/verify_skills.py` (retired) | `release-policy verify-skills` |
 
 For example, the retired `python scripts/python_release.py tag --tag v1.2.3 --tag-prefix v`
@@ -82,23 +82,13 @@ names and that the release's workflows accept each golden's inputs.
 `release-policy commit-msg <message file>` is the commit-msg hook's check. It
 reads the author and committer identities from `AUTHOR_IDENT` and
 `COMMITTER_IDENT` and the comment settings from `COMMENT_STRING` and
-`COMMENT_CHAR`, as the Python check did, and writes the same report and exit
-code. `scripts/commit-msg` is the hook that sets them and runs it; it
-replaces `.githooks/commit-msg` once a release has the command.
-`tests/rust/data/commit_msg_goldens.json` holds the Python check's answers
-(`tests/parity/commit_msg_goldens.py` records them), and
-`tests/test_commit_msg_parity.sh` runs both hooks on every hook test case and
-fails on any difference in exit code or standard error. A generated corpus of
-7,630 credits and look-alikes is compared in one process: CI records the
-Python check's answers with `commit_msg_goldens.py --corpus` and the corpus
-test in `tests/rust/commit_msg.rs` compares the Rust check with each. The
-corpus spells a refused and an accepted line for every alternative of the
-check's vendor, domain, credit verb, session key, AI name and blocked email
-tables, read from the Python check itself, and for the prose grammar's
-relation and descriptor words, and fails when a line is answered against its
-label. CI also re-records the goldens and regenerates
-`src/pyunicodedata.rs` (`tests/parity/pyunicodedata_tables.py`) with CPython
-3.15 and fails if either differs from the committed file.
+`COMMENT_CHAR`, as the retired Python check did, and writes the same report and
+exit code. `scripts/commit-msg` and `.githooks/commit-msg` are the identical
+wrapper hook that sets them and runs it. `tests/rust/data/commit_msg_goldens.json`
+holds the retired Python check's `114` recorded answers, `tests/rust/commit_msg.rs`
+checks both those goldens and the generated vendor/template/rule-table corpus,
+and CI regenerates `src/pyunicodedata.rs` (`tests/parity/pyunicodedata_tables.py`)
+with CPython 3.15 and fails if it differs from the committed file.
 
 `scripts/build_skill_bundle.py`, which `publish-archives.yml` runs, has no Rust
 command yet. `release-policy verify-pypi` verifies the PyPI JSON and Integrity

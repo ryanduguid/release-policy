@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Cases for .githooks/commit-msg beyond tests/test_commit_msg_hook.sh: with
 # them each rule has an accepted and a refused message and every line of the
-# hook runs; tests/coverage/measure.sh holds that at 100%. release-policy
-# owns this file; ryanduguid/.github keeps a byte-for-byte copy.
+# hook runs; tests/coverage/measure.sh holds that at 100%. ryanduguid/.github
+# maintains a matching binary-lookup variant alongside tests/test_commit_msg_hook.sh.
 set -u
 
 HOOK=${1:-$(cd "$(dirname "$0")/.." && pwd)/.githooks/commit-msg}
@@ -63,14 +63,14 @@ echo "--- identities git cannot form ---"
 check block "an author identity git refuses" 'Publish' ''
 check allow "a human identity" 'Publish' 'Ryan Duguid'
 
-echo "--- interpreter lookup ---"
-# Where only `python` is installed, the hook falls back to it.
-mkdir -p onlypython
-ln -s "$(command -v git)" onlypython/git
-ln -s "$(command -v python3)" onlypython/python
-path=$WORK/onlypython
-check allow "python stands in for a missing python3" 'Fix a thing'
-check block "python still refuses a credit" 'Fix
+echo "--- binary lookup ---"
+# With only `git` and `release-policy` on PATH (and no Python), the hook runs cleanly.
+mkdir -p onlybinary
+ln -s "$(command -v git)" onlybinary/git
+ln -s "$(command -v release-policy)" onlybinary/release-policy
+path=$WORK/onlybinary
+check allow "release-policy runs without Python on PATH" 'Fix a thing'
+check block "release-policy still refuses a credit without Python on PATH" 'Fix
 
 Co-Authored-By: Claude <noreply@anthropic.com>'
 path=
