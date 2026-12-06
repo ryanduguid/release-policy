@@ -25,6 +25,11 @@ in Bash with `POLICY_DIR` set to the checkout of that revision.
 )
 ```
 
+Each other release gate is a `gates` subcommand of the same binary. For
+example, with `scripts/gates.sh` sourced as above,
+`"$(release_policy_bin)" gates main-matches "$CANDIDATE_SHA" "$REPOSITORY"`
+confirms that the candidate is still main's head.
+
 For callers pinned to a revision that uses the Python gate, use its script.
 
 ```sh

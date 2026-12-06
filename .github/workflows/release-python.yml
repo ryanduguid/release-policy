@@ -105,8 +105,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . policy/scripts/gates.sh
-          gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+          rp="$(release_policy_bin)"
+          "$rp" gates main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
 
       - name: Require the mandatory consumer checks for this exact commit
         env:
@@ -172,8 +174,10 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
 
       - name: Require a release-ready tag and repository
         env:
@@ -186,8 +190,10 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          run_release_gates \
+          rp="$(release_policy_bin)"
+          "$rp" gates release \
             "$GITHUB_REF_NAME" \
             "$GITHUB_SHA" \
             "$GITHUB_REPOSITORY" \
@@ -258,7 +264,8 @@ jobs:
           set -euo pipefail
           unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
 
       - name: Require a release-ready tag and repository
         id: release
@@ -274,7 +281,8 @@ jobs:
           set -euo pipefail
           unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          run_release_gates \
+          rp="$(release_policy_bin)"
+          "$rp" gates release \
             "$GITHUB_REF_NAME" \
             "$GITHUB_SHA" \
             "$GITHUB_REPOSITORY" \
@@ -392,7 +400,8 @@ jobs:
           set -euo pipefail
           unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
 
       - name: Require a release-ready tag and repository
         id: release
@@ -408,7 +417,8 @@ jobs:
           set -euo pipefail
           unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          run_release_gates \
+          rp="$(release_policy_bin)"
+          "$rp" gates release \
             "$GITHUB_REF_NAME" \
             "$GITHUB_SHA" \
             "$GITHUB_REPOSITORY" \
@@ -610,7 +620,8 @@ jobs:
           set -euo pipefail
           unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" source
 
       - name: Bind the candidate artefact to this run and source commit
         env:
@@ -755,10 +766,12 @@ jobs:
           test -n "$remote_tag_commit"
           test "$remote_tag_commit" = "$expected_commit"
           test "$GITHUB_SHA" = "$expected_commit"
+          unset RELEASE_POLICY_BIN
           . policy/scripts/gates.sh
-          gate_main_contains "$expected_commit" "$GITHUB_REPOSITORY" \
+          rp="$(release_policy_bin)"
+          "$rp" gates main-contains "$expected_commit" "$GITHUB_REPOSITORY" \
             "${{ needs.candidate.outputs.source-directory }}"
-          gate_no_existing_release "$tag" "$GITHUB_REPOSITORY"
+          "$rp" gates no-existing-release "$tag" "$GITHUB_REPOSITORY"
 
       - name: Create, inspect and publish the immutable release
         env:

@@ -1,11 +1,11 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! `release-policy gates` for the functions of `scripts/gates.sh` that ask
-//! GitHub. Both call `gh api`; a fake `gh` first on PATH answers each exact
-//! argument list (any other exits 99), so the binary and, on Unix, the sourced
-//! shell function read the same answers and must give the same exit status
-//! and stdout, and the same stderr unless a case says otherwise.
+//! `release-policy gates` for the gates that ask GitHub. Each calls
+//! `gh api`; a fake `gh` first on PATH answers each exact argument list (any
+//! other exits 99), so the binary and, on Unix, the call a workflow step makes
+//! from bash read the same answers and must give the same exit status and
+//! stdout, and the same stderr unless a case says otherwise.
 
 mod support;
 
@@ -82,18 +82,19 @@ fn ask(
     calls
 }
 
-/// The sourced shell function for `gate` in `cwd`, with `GH` only as `vars` set it.
+/// `gate` in `cwd` called from bash as a workflow step calls it, with `GH`
+/// only as `vars` set it.
 #[cfg(unix)]
 fn shell(cwd: &std::path::Path, gate: &[&str], vars: &[(&str, &str)]) -> std::process::Output {
     std::process::Command::new("bash")
         .arg("-c")
-        .arg(r#". "$0"; "$@""#)
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
-        .arg(format!("gate_{}", gate[0].replace('-', "_")))
-        .args(&gate[1..])
+        .arg(r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; "$@""#)
+        .arg("bash")
+        .args(gate)
         .current_dir(cwd)
         .env_remove("GH")
         .envs(vars.iter().copied())
+        .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"))
         .output()
         .unwrap()
 }

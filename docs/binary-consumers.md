@@ -80,7 +80,7 @@ names its TLS and DNS tests here; the release workflow cannot know them.
   crate directory or a parent inside the repository. The nearest one is used.
 - `LICENSE` and `README.md`, and `NOTICE` where the licence needs one, in the
   crate directory or else at the repository root.
-- `RELEASE_NOTES.md` with the version header the [release gates](../scripts/gates.sh)
+- `RELEASE_NOTES.md` with the version header the [release gates](rust-cli.md)
   require.
 
 ## Verifying a crates.io release

@@ -41,17 +41,27 @@ finish() {
 # shellcheck source=scripts/gates.sh
 . "$GATES"
 
+# The cases call the pinned binary as the workflows do. A gate that prints is
+# read without the carriage returns the binary writes on Windows.
+RP="$(release_policy_bin)"
+gates() { "$RP" gates "$@"; }
+gate_lines() { (set -o pipefail; "$RP" gates "$@" | tr -d '\r'); }
+name_version() {
+  (set -o pipefail; "$RP" python-release metadata --root "${3:-.}" \
+    --version-parser "$1" --version-file "$2" --format lines | tr -d '\r')
+}
+
 # --- tag format ---
-run_case  "tag format accepts v1.2.3"        gate_tag_format "v1.2.3"
-run_case  "tag format accepts v0.1.0"        gate_tag_format "v0.1.0"
+run_case  "tag format accepts v1.2.3"        gates tag-format "v1.2.3"
+run_case  "tag format accepts v0.1.0"        gates tag-format "v0.1.0"
 run_case  "tag format accepts exact namespace" \
-  gate_tag_format "payday-super-checker/v1.2.3" "payday-super-checker"
-expect_fail "tag format rejects v1.2"        gate_tag_format "v1.2"
-expect_fail "tag format rejects v01.2.3"     gate_tag_format "v01.2.3"
-expect_fail "tag format rejects 1.2.3"       gate_tag_format "1.2.3"
-expect_fail "tag format rejects v1.2.3-rc1"  gate_tag_format "v1.2.3-rc1"
+  gates tag-format "payday-super-checker/v1.2.3" "payday-super-checker"
+expect_fail "tag format rejects v1.2"        gates tag-format "v1.2"
+expect_fail "tag format rejects v01.2.3"     gates tag-format "v01.2.3"
+expect_fail "tag format rejects 1.2.3"       gates tag-format "1.2.3"
+expect_fail "tag format rejects v1.2.3-rc1"  gates tag-format "v1.2.3-rc1"
 expect_fail "tag format rejects namespace mismatch" \
-  gate_tag_format "other/v1.2.3" "payday-super-checker"
+  gates tag-format "other/v1.2.3" "payday-super-checker"
 
 # --- component-directory and tag-prefix validation ---
 make_repo
@@ -72,13 +82,13 @@ case "${OSTYPE:-}" in msys*|cygwin*) workspace="$(cygpath -m "$PWD")/workspace" 
 root_input_outputs="$(mktemp)"
 GITHUB_OUTPUT="$root_input_outputs" GITHUB_WORKSPACE="$workspace" \
   run_case "release input outputs preserve the root checkout path" \
-    write_release_input_outputs "." "" source
+    gates release-inputs "." "" source
 run_case "root input outputs contain the root source path" \
   grep -q "^source-path=$workspace/source$" "$root_input_outputs"
 nested_input_outputs="$(mktemp)"
 GITHUB_OUTPUT="$nested_input_outputs" GITHUB_WORKSPACE="$workspace" \
   run_case "release input outputs scope the nested checkout path" \
-    write_release_input_outputs "packages/example-tool" "example-tool" source
+    gates release-inputs "packages/example-tool" "example-tool" source
 run_case "nested input outputs contain the component source path" \
   grep -q "^source-path=$workspace/source/packages/example-tool$" \
     "$nested_input_outputs"
@@ -116,27 +126,27 @@ run_case "prefix metacharacter fixture did not execute" test ! -e executed
 make_repo
 git tag -a v1.2.3 -m "release v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-run_case  "annotated tag accepted"           gate_annotated_tag "v1.2.3"
-run_case  "tag commit matches HEAD"          gate_tag_commit_matches "v1.2.3" "$head_sha"
-expect_fail "wrong expected sha rejected"    gate_tag_commit_matches "v1.2.3" "0000000000000000000000000000000000000000"
+run_case  "annotated tag accepted"           gates annotated-tag "v1.2.3"
+run_case  "tag commit matches HEAD"          gates tag-commit-matches "v1.2.3" "$head_sha"
+expect_fail "wrong expected sha rejected"    gates tag-commit-matches "v1.2.3" "0000000000000000000000000000000000000000"
 
 make_repo
 git tag v9.9.9   # lightweight
-expect_fail "lightweight tag rejected"       gate_annotated_tag "v9.9.9"
+expect_fail "lightweight tag rejected"       gates annotated-tag "v9.9.9"
 
 # --- notes header ---
 make_repo
-run_case  "notes header matches tag"     gate_notes_header "v1.2.3"
-expect_fail "notes header mismatch"      gate_notes_header "v1.2.4"
+run_case  "notes header matches tag"     gates notes-header "v1.2.3"
+expect_fail "notes header mismatch"      gates notes-header "v1.2.4"
 rm RELEASE_NOTES.md
-expect_fail "missing notes file"         gate_notes_header "v1.2.3"
+expect_fail "missing notes file"         gates notes-header "v1.2.3"
 
 # --- clean tree ---
 make_repo
-run_case  "clean tree accepted"          gate_clean_tree
+run_case  "clean tree accepted"          gates clean-tree
 echo dirty >> RELEASE_NOTES.md
-expect_fail "dirty tree rejected"        gate_clean_tree
-GIT_DIR="$PWD/missing" expect_fail "a failed git status fails" gate_clean_tree
+expect_fail "dirty tree rejected"        gates clean-tree
+GIT_DIR="$PWD/missing" expect_fail "a failed git status fails" gates clean-tree
 
 # --- API gates via stub gh ---
 make_repo
@@ -196,25 +206,25 @@ compare_response() {
                  else {filename: .[0], status: "modified"} end]}')"
   export STUB_COMPARE
 }
-contains() { gate_main_contains "$old_commit" "ryanduguid/example" "${1-packages/example-tool}"; }
+contains() { gates main-contains "$old_commit" "ryanduguid/example" "${1-packages/example-tool}"; }
 
 export STUB_MAIN_SHA="$head_commit" STUB_COMPARE_RANGE="$old_commit...$head_commit"
-run_case  "main matches"                  gate_main_matches "$head_commit" "ryanduguid/example"
-expect_fail "main mismatch"               gate_main_matches "$old_commit" "ryanduguid/example"
+run_case  "main matches"                  gates main-matches "$head_commit" "ryanduguid/example"
+expect_fail "main mismatch"               gates main-matches "$old_commit" "ryanduguid/example"
 STUB_MAIN_FAIL=1 expect_fail "a failed main read fails even when it printed the head" \
-  gate_main_matches "$head_commit" "ryanduguid/example"
+  gates main-matches "$head_commit" "ryanduguid/example"
 STUB_MAIN_FAIL=1 expect_fail "an empty expected commit fails when main cannot be read" \
-  gate_main_matches "" "ryanduguid/example"
+  gates main-matches "" "ryanduguid/example"
 STUB_MAIN_REF='{"ref":"refs/heads/main","object":{"type":"commit","sha":"aaaa"}}' \
   expect_fail "an abbreviated expected commit fails even when main reads the same" \
-  gate_main_matches "aaaa" "ryanduguid/example"
+  gates main-matches "aaaa" "ryanduguid/example"
 run_case "main head is contained" \
-  gate_main_contains "$head_commit" "ryanduguid/example" "."
+  gates main-contains "$head_commit" "ryanduguid/example" "."
 compare_response ahead "$old_commit" "packages/other-tool/source.py" "README.md" \
   ".github/workflows/ci.yml"
 run_case "ancestor with only other paths changed passes" contains
 expect_fail "the first gate still refuses that ancestor" \
-  gate_main_matches "$old_commit" "ryanduguid/example"
+  gates main-matches "$old_commit" "ryanduguid/example"
 STUB_MAIN_FAIL=1 expect_fail "a failed main read fails the later gate" contains
 STUB_COMPARE_FAIL=1 expect_fail "a failed comparison fails even when it printed a pass" contains
 for ref in '{"ref":"refs/heads/main","object":{"type":"commit","sha":"aaaa"}}' \
@@ -234,18 +244,18 @@ GITHUB_WORKFLOW_REF="ryanduguid/example/.github/workflows/release python.yml@ref
   run_case "a caller filename with a space is accepted" contains
 # Inputs are checked even when the release commit is main's head.
 GITHUB_WORKFLOW_REF="" expect_fail "a missing caller workflow ref fails at main's head" \
-  gate_main_contains "$head_commit" "ryanduguid/example" "."
+  gates main-contains "$head_commit" "ryanduguid/example" "."
 expect_fail "an empty source directory fails at main's head" \
-  gate_main_contains "$head_commit" "ryanduguid/example" ""
+  gates main-contains "$head_commit" "ryanduguid/example" ""
 STUB_COMPARE_RANGE="bbbbbbb...$head_commit" \
   STUB_COMPARE="$(jq -c '.base_commit.sha = "bbbbbbb" | .merge_base_commit.sha = "bbbbbbb"' <<<"$STUB_COMPARE")" \
   expect_fail "an abbreviated release commit fails" \
-  gate_main_contains "bbbbbbb" "ryanduguid/example" "packages/example-tool"
+  gates main-contains "bbbbbbb" "ryanduguid/example" "packages/example-tool"
 compare_response ahead "$old_commit" "packages/example-tool-two/source.py"
 run_case "a sibling sharing the directory name prefix is another component" contains
 expect_fail "an empty source directory fails closed" contains ""
 expect_fail "a missing source directory fails closed" \
-  gate_main_contains "$old_commit" "ryanduguid/example"
+  gates main-contains "$old_commit" "ryanduguid/example"
 compare_response ahead "$old_commit" "packages/example-tool/source.py"
 expect_fail "ancestor with the component changed since fails" contains
 compare_response ahead "$old_commit" ".github/workflows/release.yml"
@@ -299,23 +309,23 @@ real_compare() {
 }
 real_compare pr-184.json db555fbbeb74b3f41fc5b535d70527cbcd09f758
 run_case "a real comparison passes a component it left untouched" \
-  gate_main_contains "$real_base" "ryanduguid/example" "scripts"
+  gates main-contains "$real_base" "ryanduguid/example" "scripts"
 expect_fail "a real comparison fails a component it changed" \
-  gate_main_contains "$real_base" "ryanduguid/example" "src"
+  gates main-contains "$real_base" "ryanduguid/example" "src"
 GITHUB_WORKFLOW_REF="ryanduguid/example/.github/workflows/ci.yml@refs/tags/v1.2.3" \
   expect_fail "a real comparison fails a caller workflow it changed" \
-  gate_main_contains "$real_base" "ryanduguid/example" "scripts"
+  gates main-contains "$real_base" "ryanduguid/example" "scripts"
 real_compare rename.json 171aa487dbc0a8f437ed84407f0d506f814548c1
 run_case "a real rename record is readable and passes an untouched component" \
-  gate_main_contains "$real_base" "ryanduguid/example" "src"
+  gates main-contains "$real_base" "ryanduguid/example" "src"
 unset STUB_COMPARE STUB_COMPARE_RANGE real_base
 
 export STUB_RELEASE_IDS=""
-run_case  "no existing release"           gate_no_existing_release "v1.2.3" "ryanduguid/example"
+run_case  "no existing release"           gates no-existing-release "v1.2.3" "ryanduguid/example"
 export STUB_RELEASE_IDS="12345"
-expect_fail "existing release rejected"   gate_no_existing_release "v1.2.3" "ryanduguid/example"
+expect_fail "existing release rejected"   gates no-existing-release "v1.2.3" "ryanduguid/example"
 STUB_RELEASE_IDS="" STUB_RELEASE_FAIL=1 expect_fail "a failed release listing fails" \
-  gate_no_existing_release "v1.2.3" "ryanduguid/example"
+  gates no-existing-release "v1.2.3" "ryanduguid/example"
 unset GH STUB_MAIN_SHA STUB_RELEASE_IDS
 
 # --- name/version derivation ---
@@ -327,7 +337,7 @@ version = "1.2.3"
 EOF
 git add pyproject.toml && git commit --quiet -m "static metadata"
 run_case "derive static version" \
-  test "$(derive_name_version "pyproject" "pyproject.toml" | tr '\n' ' ')" = "demo_pkg 1.2.3 "
+  test "$(name_version "pyproject" "pyproject.toml" | tr '\n' ' ')" = "demo_pkg 1.2.3 "
 
 cat > pyproject.toml <<'EOF'
 [project]
@@ -340,11 +350,11 @@ __version__ = "9.8.7"
 EOF
 git add pyproject.toml version.py && git commit --quiet -m "dynamic metadata"
 run_case "derive dynamic version via literal parser" \
-  test "$(derive_name_version "python-literal" "version.py" | tr '\n' ' ')" = "dyn_pkg 9.8.7 "
-expect_fail "unknown parser fails closed" derive_name_version "shell" "version.py"
-expect_fail "untracked version file fails closed" derive_name_version "python-literal" "missing.py"
+  test "$(name_version "python-literal" "version.py" | tr '\n' ' ')" = "dyn_pkg 9.8.7 "
+expect_fail "unknown parser fails closed" name_version "shell" "version.py"
+expect_fail "untracked version file fails closed" name_version "python-literal" "missing.py"
 expect_fail "shell metacharacters are data, never commands" \
-  derive_name_version "python-literal" "version.py; touch executed"
+  name_version "python-literal" "version.py; touch executed"
 run_case "metacharacter fixture did not execute" test ! -e executed
 
 mkdir -p packages/nested-pkg
@@ -355,7 +365,7 @@ version = "1.2.3"
 EOF
 git add packages/nested-pkg/pyproject.toml && git commit --quiet -m "nested metadata"
 run_case "derive nested static version" \
-  test "$(derive_name_version "pyproject" "pyproject.toml" "packages/nested-pkg" | tr '\n' ' ')" = "nested_pkg 1.2.3 "
+  test "$(name_version "pyproject" "pyproject.toml" "packages/nested-pkg" | tr '\n' ' ')" = "nested_pkg 1.2.3 "
 
 # --- entrypoint ---
 make_repo
@@ -371,16 +381,16 @@ head_sha="$(git rev-parse HEAD)"
 export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 out_file="$(mktemp)"
 GITHUB_OUTPUT="$out_file" run_case "entrypoint passes and writes outputs" \
-  run_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
+  gates release "v1.2.3" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
 run_case "outputs contain stem" grep -q '^stem=demo_pkg$' "$out_file"
 run_case "outputs contain version" grep -q '^version=1.2.3$' "$out_file"
 expect_fail "Python root release rejects a non-empty tag prefix" \
-  run_release_gates "root-prefix/v1.2.3" "$head_sha" \
+  gates release "root-prefix/v1.2.3" "$head_sha" \
     "ryanduguid/example" "pyproject" "pyproject.toml" "." "root-prefix"
 
 git tag -a v1.2.4 -m "mismatched"   # tag does not match pyproject version
 expect_fail "version/tag mismatch rejected" \
-  run_release_gates "v1.2.4" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
+  gates release "v1.2.4" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
 unset GH STUB_MAIN_SHA STUB_RELEASE_IDS
 
 # --- namespaced Python entrypoint ---
@@ -415,7 +425,7 @@ head_sha="$(git rev-parse HEAD)"
 export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 namespaced_out="$(mktemp)"
 GITHUB_OUTPUT="$namespaced_out" run_case "namespaced entrypoint passes" \
-  run_release_gates "payday-super-checker/v1.2.3" "$head_sha" \
+  gates release "payday-super-checker/v1.2.3" "$head_sha" \
     "ryanduguid/example" "pyproject" "pyproject.toml" \
     "packages/payday-super-checker" "payday-super-checker"
 run_case "namespaced outputs contain full tag" \
@@ -427,31 +437,31 @@ run_case "namespaced outputs contain slash-free artifact tag" \
 run_case "namespaced outputs contain component directory" \
   grep -q '^source-directory=packages/payday-super-checker$' "$namespaced_out"
 expect_fail "nested Python release rejects an empty tag prefix" \
-  run_release_gates "v1.2.3" "$head_sha" \
+  gates release "v1.2.3" "$head_sha" \
     "ryanduguid/example" "pyproject" "pyproject.toml" \
     "packages/payday-super-checker" ""
 expect_fail "Python release rejects a directory leaf and prefix mismatch" \
-  run_release_gates "target-prefix/v1.2.3" "$head_sha" \
+  gates release "target-prefix/v1.2.3" "$head_sha" \
     "ryanduguid/example" "pyproject" "pyproject.toml" \
     "packages/payday-super-checker" "target-prefix"
 expect_fail "Python release rejects a distribution and prefix mismatch" \
-  run_release_gates "target-prefix/v1.2.3" "$head_sha" \
+  gates release "target-prefix/v1.2.3" "$head_sha" \
     "ryanduguid/example" "pyproject" "pyproject.toml" \
     "packages/target-prefix" "target-prefix"
 run_case "Python release accepts dotted distribution normalised to its prefix" \
-  run_release_gates "demo-pkg/v1.2.3" "$head_sha" \
+  gates release "demo-pkg/v1.2.3" "$head_sha" \
     "ryanduguid/example" "pyproject" "pyproject.toml" \
     "packages/demo-pkg" "demo-pkg"
 export STUB_MAIN_SHA="$other_commit" STUB_COMPARE_RANGE="$head_sha...$other_commit"
 COMPARE_BASE="$head_sha" compare_response ahead "$head_sha" "packages/target-prefix/source.py"
 run_case "Python entrypoint passes after an unrelated merge to main" \
-  run_release_gates "payday-super-checker/v1.2.3" "$head_sha" \
+  gates release "payday-super-checker/v1.2.3" "$head_sha" \
     "ryanduguid/example" "pyproject" "pyproject.toml" \
     "packages/payday-super-checker" "payday-super-checker"
 COMPARE_BASE="$head_sha" compare_response ahead "$head_sha" "packages/payday-super-checker/source.py"
 moved_out="$(mktemp)"
 GITHUB_OUTPUT="$moved_out" expect_fail "Python entrypoint fails after a merge that changed the component" \
-  run_release_gates "payday-super-checker/v1.2.3" "$head_sha" \
+  gates release "payday-super-checker/v1.2.3" "$head_sha" \
     "ryanduguid/example" "pyproject" "pyproject.toml" \
     "packages/payday-super-checker" "payday-super-checker"
 run_case "a refused Python entrypoint writes no outputs" test ! -s "$moved_out"
@@ -462,16 +472,16 @@ make_repo
 printf '1.2.3\n' > VERSION
 git add VERSION && git commit --quiet -m "archive version"
 run_case "derive archive metadata" \
-  test "$(derive_archive_metadata "example-toolkit" "VERSION" | tr '\n' ' ')" = "example-toolkit 1.2.3 "
-expect_fail "archive stem rejects uppercase" derive_archive_metadata "Example-Toolkit" "VERSION"
-expect_fail "archive stem rejects path separators" derive_archive_metadata "../example" "VERSION"
-expect_fail "archive version path rejects traversal" derive_archive_metadata "example-toolkit" "../VERSION"
-expect_fail "archive version path rejects a directory" derive_archive_metadata "example-toolkit" "."
+  test "$(gate_lines archive-metadata "example-toolkit" "VERSION" | tr '\n' ' ')" = "example-toolkit 1.2.3 "
+expect_fail "archive stem rejects uppercase" gate_lines archive-metadata "Example-Toolkit" "VERSION"
+expect_fail "archive stem rejects path separators" gate_lines archive-metadata "../example" "VERSION"
+expect_fail "archive version path rejects traversal" gate_lines archive-metadata "example-toolkit" "../VERSION"
+expect_fail "archive version path rejects a directory" gate_lines archive-metadata "example-toolkit" "."
 
 printf '01.2.3\n' > VERSION
-expect_fail "archive version rejects leading zero" derive_archive_metadata "example-toolkit" "VERSION"
+expect_fail "archive version rejects leading zero" gate_lines archive-metadata "example-toolkit" "VERSION"
 printf '1.2.3\nextra\n' > VERSION
-expect_fail "archive version rejects multiple lines" derive_archive_metadata "example-toolkit" "VERSION"
+expect_fail "archive version rejects multiple lines" gate_lines archive-metadata "example-toolkit" "VERSION"
 printf '1.2.3\n' > VERSION
 git tag -a v1.2.3 -m "release v1.2.3"
 git tag -a root-archive/v1.2.3 -m "release root-archive v1.2.3"
@@ -479,15 +489,15 @@ head_sha="$(git rev-parse HEAD)"
 export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 archive_out="$(mktemp)"
 GITHUB_OUTPUT="$archive_out" run_case "archive entrypoint passes and writes outputs" \
-  run_archive_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "example-toolkit" "VERSION"
+  gates archive-release "v1.2.3" "$head_sha" "ryanduguid/example" "example-toolkit" "VERSION"
 run_case "archive outputs contain stem" grep -q '^stem=example-toolkit$' "$archive_out"
 run_case "archive outputs contain version" grep -q '^version=1.2.3$' "$archive_out"
 run_case "archive outputs contain prefix" grep -q '^prefix=example-toolkit-1.2.3/$' "$archive_out"
 expect_fail "archive root release rejects a non-empty tag prefix" \
-  run_archive_release_gates "root-archive/v1.2.3" "$head_sha" \
+  gates archive-release "root-archive/v1.2.3" "$head_sha" \
     "ryanduguid/example" "example-toolkit" "VERSION" "." "root-archive"
 expect_fail "archive tag/version mismatch rejected" \
-  run_archive_release_gates "v1.2.4" "$head_sha" "ryanduguid/example" "example-toolkit" "VERSION"
+  gates archive-release "v1.2.4" "$head_sha" "ryanduguid/example" "example-toolkit" "VERSION"
 unset GH STUB_MAIN_SHA STUB_RELEASE_IDS
 
 # --- namespaced source-archive entrypoint ---
@@ -500,7 +510,7 @@ printf '1.2.3\n' > packages/target-prefix/VERSION
 printf '# v1.2.3\n\nComponent notes.\n' > packages/target-prefix/RELEASE_NOTES.md
 git add -A && git commit --quiet -m "nested archive"
 run_case "derive nested archive metadata" \
-  test "$(derive_archive_metadata "example-toolkit" "VERSION" "packages/example-toolkit" | tr '\n' ' ')" = "example-toolkit 1.2.3 "
+  test "$(gate_lines archive-metadata "example-toolkit" "VERSION" "packages/example-toolkit" | tr '\n' ' ')" = "example-toolkit 1.2.3 "
 git tag -a example-toolkit/v1.2.3 -m "release example-toolkit v1.2.3"
 git tag -a v1.2.3 -m "release unprefixed v1.2.3"
 git tag -a target-prefix/v1.2.3 -m "release target-prefix v1.2.3"
@@ -508,7 +518,7 @@ head_sha="$(git rev-parse HEAD)"
 export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 namespaced_archive_out="$(mktemp)"
 GITHUB_OUTPUT="$namespaced_archive_out" run_case "namespaced archive entrypoint passes" \
-  run_archive_release_gates "example-toolkit/v1.2.3" "$head_sha" \
+  gates archive-release "example-toolkit/v1.2.3" "$head_sha" \
     "ryanduguid/example" "example-toolkit" "VERSION" \
     "packages/example-toolkit" "example-toolkit"
 run_case "namespaced archive outputs contain full tag" \
@@ -518,27 +528,27 @@ run_case "namespaced archive outputs contain plain version tag" \
 run_case "namespaced archive outputs contain slash-free artifact tag" \
   grep -q '^artifact-tag=example-toolkit-v1.2.3$' "$namespaced_archive_out"
 expect_fail "nested archive release rejects an empty tag prefix" \
-  run_archive_release_gates "v1.2.3" "$head_sha" \
+  gates archive-release "v1.2.3" "$head_sha" \
     "ryanduguid/example" "example-toolkit" "VERSION" \
     "packages/example-toolkit" ""
 expect_fail "archive release rejects a directory leaf and prefix mismatch" \
-  run_archive_release_gates "target-prefix/v1.2.3" "$head_sha" \
+  gates archive-release "target-prefix/v1.2.3" "$head_sha" \
     "ryanduguid/example" "target-prefix" "VERSION" \
     "packages/example-toolkit" "target-prefix"
 expect_fail "archive release rejects an artifact stem and prefix mismatch" \
-  run_archive_release_gates "target-prefix/v1.2.3" "$head_sha" \
+  gates archive-release "target-prefix/v1.2.3" "$head_sha" \
     "ryanduguid/example" "sibling-archive" "VERSION" \
     "packages/target-prefix" "target-prefix"
 export STUB_MAIN_SHA="$other_commit" STUB_COMPARE_RANGE="$head_sha...$other_commit"
 COMPARE_BASE="$head_sha" compare_response ahead "$head_sha" "packages/target-prefix/VERSION"
 run_case "archive entrypoint passes after an unrelated merge to main" \
-  run_archive_release_gates "example-toolkit/v1.2.3" "$head_sha" \
+  gates archive-release "example-toolkit/v1.2.3" "$head_sha" \
     "ryanduguid/example" "example-toolkit" "VERSION" \
     "packages/example-toolkit" "example-toolkit"
 COMPARE_BASE="$head_sha" compare_response ahead "$head_sha" ".github/workflows/release.yml"
 moved_archive_out="$(mktemp)"
 GITHUB_OUTPUT="$moved_archive_out" expect_fail "archive entrypoint fails after a merge that changed the caller" \
-  run_archive_release_gates "example-toolkit/v1.2.3" "$head_sha" \
+  gates archive-release "example-toolkit/v1.2.3" "$head_sha" \
     "ryanduguid/example" "example-toolkit" "VERSION" \
     "packages/example-toolkit" "example-toolkit"
 run_case "a refused archive entrypoint writes no outputs" test ! -s "$moved_archive_out"
@@ -558,10 +568,10 @@ git tag -a v1.2.3 -m "release v1.2.3"
 head_sha="$(git rev-parse HEAD)"
 export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 python_gates() {
-  run_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
+  gates release "v1.2.3" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
 }
 archive_gates() {
-  run_archive_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "demo-pkg" "VERSION"
+  gates archive-release "v1.2.3" "$head_sha" "ryanduguid/example" "demo-pkg" "VERSION"
 }
 run_case "Python entrypoint passes the gate fixture" python_gates
 run_case "archive entrypoint passes the gate fixture" archive_gates
@@ -631,13 +641,13 @@ skill_commit="$(git rev-parse HEAD)"
 mkdir -p skills/loose-skill && printf 'skill\n' > skills/loose-skill/SKILL.md
 skills_print() {
   local printed
-  printed="$(validate_skill_archives "$skill_commit" "$1" "$2")" && [[ "$printed" == "$3" ]]
+  printed="$(gate_lines validate-skill-archives "$skill_commit" "$1" "$2")" && [[ "$printed" == "$3" ]]
 }
 # Passes only when the list is refused for the given reason, so each guard is
 # shown to be the one that fires.
 skills_refuse() {
   local errors
-  if errors="$(validate_skill_archives "$skill_commit" "${3:-.}" "$2" 2>&1 >/dev/null)"; then
+  if errors="$(gate_lines validate-skill-archives "$skill_commit" "${3:-.}" "$2" 2>&1 >/dev/null)"; then
     return 1
   fi
   [[ "$errors" == *"$1"* ]]
@@ -699,11 +709,11 @@ pack_commit="$(git rev-parse HEAD)"
 mkdir -p pack/loose-skill && printf 'skill\n' > pack/loose-skill/SKILL.md
 expand_print() {
   local printed
-  printed="$(expand_skill_archives "$pack_commit" "$1" "$2")" && [[ "$printed" == "$3" ]]
+  printed="$(gate_lines skill-archives "$pack_commit" "$1" "$2")" && [[ "$printed" == "$3" ]]
 }
 expand_refuse() {
   local errors
-  if errors="$(expand_skill_archives "$pack_commit" "${3:-.}" "$2" 2>&1 >/dev/null)"; then
+  if errors="$(gate_lines skill-archives "$pack_commit" "${3:-.}" "$2" 2>&1 >/dev/null)"; then
     return 1
   fi
   [[ "$errors" == *"$1"* ]]

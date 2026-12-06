@@ -61,8 +61,8 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 [`v0.9.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.9.0)
 is the latest release (6 December 2026), with the same 6 executables, SBOMs,
 provenance attestations and `SHA256SUMS`. It adds the `gates` and `check-llms`
-subcommands. The workflows still source `scripts/gates.sh` until a later
-release switches them to `gates`.
+subcommands. Its workflows still call the gates through `scripts/gates.sh`;
+main's workflows call `gates` directly.
 
 [`v0.8.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.8.0)
 was the release of 4 December 2026. It added the `verify-crate` and

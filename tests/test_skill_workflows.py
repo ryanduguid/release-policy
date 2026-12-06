@@ -361,7 +361,7 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         self.assertRegex(guard, r"(?m)^    timeout-minutes: 15$")
         # The publish job calls publish-archives.yml, whose later gates accept an
         # ancestor of main, so the strict head check must run here, before the wait.
-        head_check = 'gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
+        head_check = '"$rp" gates main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
         self.assertIn(head_check, guard)
         native_check = 'gate_required_checks "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$REQUIRED_CHECKS"'
         self.assertLess(guard.index(head_check), guard.index(native_check))

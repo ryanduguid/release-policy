@@ -1,9 +1,10 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! `release-policy gates` against the functions of `scripts/gates.sh` it
-//! ports. Each case states the answer; where bash runs, the shell function
-//! must give the same exit status, stdout and stderr byte for byte.
+//! `release-policy gates`, the gates the workflows call. Each case states the
+//! answer; where bash runs, the call a workflow step makes,
+//! `"$rp" gates GATE ARG...`, must give the same exit status, stdout and
+//! stderr byte for byte.
 
 mod support;
 
@@ -30,7 +31,7 @@ fn binary(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str,
     out
 }
 
-/// The sourced shell function for `gate`, given `values` exactly.
+/// `gate` called from bash as a workflow step calls it, given `values` exactly.
 #[cfg(unix)]
 fn shell(
     cwd: &Path,
@@ -38,8 +39,8 @@ fn shell(
     values: &[OsString],
     env: &[(&str, &str)],
 ) -> std::process::Output {
-    // The release gates call this one as `... || return 1`, which turns
-    // errexit off inside it; every other gate runs as a workflow step calls it.
+    // The release gates of the earlier shell called this one as
+    // `... || return 1`; every other gate runs as a workflow step calls it.
     let call = if gate == "tag-commit-matches" {
         OR_EXIT
     } else {
@@ -53,7 +54,7 @@ const BARE: &str = r#""$@""#;
 #[cfg(unix)]
 const OR_EXIT: &str = r#""$@" || exit 1"#;
 
-/// [`shell`] with the function called as `call`: [`BARE`] or [`OR_EXIT`].
+/// [`shell`] with the gate called as `call`: [`BARE`] or [`OR_EXIT`].
 #[cfg(unix)]
 fn shell_as(
     cwd: &Path,
@@ -62,18 +63,14 @@ fn shell_as(
     env: &[(&str, &str)],
     call: &str,
 ) -> std::process::Output {
-    let function = match gate {
-        "archive-metadata" => "derive_archive_metadata".to_string(),
-        "skill-archives" => "expand_skill_archives".to_string(),
-        "validate-skill-archives" => "validate_skill_archives".to_string(),
-        name => format!("gate_{}", name.replace('-', "_")),
-    };
     Command::new("bash")
         .env_remove("GH")
         .arg("-c")
-        .arg(format!(r#". "$0"; {call}"#))
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
-        .arg(function)
+        .arg(format!(
+            r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; {call}"#
+        ))
+        .arg("bash")
+        .arg(gate)
         .args(values)
         .current_dir(cwd)
         .envs(env.iter().copied())
@@ -82,7 +79,7 @@ fn shell_as(
         .unwrap()
 }
 
-/// [`binary`], then on Unix the same call to the sourced shell function.
+/// [`binary`], then on Unix the same call from bash.
 fn check(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str, &str)) {
     let _out = binary(cwd, gate, env, expected);
     #[cfg(unix)]
@@ -1311,14 +1308,9 @@ fn a_failed_stdout_write_fails_a_gate_that_prints() {
         let shell = Command::new("bash")
             .env_remove("GH")
             .arg("-c")
-            .arg(r#". "$0"; "$@""#)
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
-            .arg(match gate[0] {
-                "validate-skill-archives" => "validate_skill_archives",
-                "skill-archives" => "expand_skill_archives",
-                _ => "derive_archive_metadata",
-            })
-            .args(&gate[1..])
+            .arg(r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; "$@""#)
+            .arg("bash")
+            .args(gate)
             .current_dir(root)
             .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"))
             .stdout(closed())

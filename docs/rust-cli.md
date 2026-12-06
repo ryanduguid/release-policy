@@ -3,8 +3,8 @@
 `release-policy` is a single Rust binary that reimplements the policy scripts
 under `scripts/`. The published `v0.9.0` binary handles `python-release` in
 `release-python.yml` and `build-release-archives` in `publish-archives.yml` and
-`release-binary.yml`. `scripts/gates.sh` uses the same pinned binary for release
-checks: each of its gates runs `gates`.
+`release-binary.yml`. The release workflows run each release gate as `gates`
+from the same pinned binary, which `scripts/gates.sh` downloads and checks.
 
 A `v*` tag releases it through this repository's own binary family:
 `.github/workflows/release.yml` calls `release-binary.yml` at a merged commit,
@@ -50,7 +50,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_canaries.py` (retired) | `release-policy check-canaries` |
 | `scripts/check_egress.py` (retired) | `release-policy check-egress` |
 | `scripts/check_reviews.py` (retired) | `release-policy check-reviews` |
-| `scripts/gates.sh` (gates, see below) | `release-policy gates` |
+| `scripts/gates.sh` gate functions (removed, see below) | `release-policy gates` |
 | `scripts/pin_families.py` (retired) | `release-policy pin-families` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` (retired) | `release-policy repin-issue` |
@@ -256,7 +256,7 @@ unchanged except where a difference below says otherwise.
   `toJSON(needs)` never produces such bytes. A command-line argument that is
   not valid UTF-8 exits 2 with clap's usage text, where the script accepted it:
   stricter, and still non-zero.
-- `gates` ports these functions of `scripts/gates.sh`: `tag-format`,
+- `gates` ports these former functions of `scripts/gates.sh`: `tag-format`,
   `component-identity`, `annotated-tag`, `tag-commit-matches`,
   `notes-header`, `clean-tree`, `archive-metadata`
   (`derive_archive_metadata`), `skill-archives` (`expand_skill_archives`),
@@ -268,30 +268,39 @@ unchanged except where a difference below says otherwise.
   the function reads its arguments: every value literally, so `--help`, `-h`,
   `--` and hyphen-led values are data; a missing optional value as empty;
   values beyond those the function reads ignored. A missing gate or required
-  argument exits 2, where bash stopped on an unbound variable. Since `v0.9.0`
-  each of these functions in `scripts/gates.sh` runs its gate from the pinned
-  binary, with the function's arguments. It strips carriage returns from
-  `derive_archive_metadata`'s output, as before, and on Windows, where the
-  binary writes them, from the skill-archive gates' output, so the differences below are also those of
-  `scripts/gates.sh` against its earlier shell, which needed Python for
-  `derive_archive_metadata`. The binary download (`release_policy_bin`),
-  `is_safe_skill_path` and the `python-release` wrappers stay in the shell,
-  and every gate now needs the binary: `RELEASE_POLICY_BIN` or the download.
-  The function passes `GH`, `GITHUB_OUTPUT`, `GITHUB_WORKSPACE` and
-  `GITHUB_WORKFLOW_REF` to the binary whenever they are set, exported or
-  not, as the shell read them. The binary runs `$GH` as a program, so a
-  shell function named `gh` or `$GH`, which the earlier shell called, no
-  longer answers the GitHub gates. On Windows `$GH` must name a program
+  argument exits 2, where bash stopped on an unbound variable. The workflows
+  call each gate directly, as `"$rp" gates GATE ARG...` after
+  `unset RELEASE_POLICY_BIN` and `rp="$(release_policy_bin)"`, and strip
+  carriage returns from `archive-metadata`'s output, which Windows runners
+  read. `scripts/gates.sh` no longer defines the gate functions
+  (`gate_tag_format`, `gate_component_identity`, `gate_annotated_tag`,
+  `gate_tag_commit_matches`, `gate_notes_header`, `gate_clean_tree`,
+  `gate_main_matches`, `gate_main_contains`, `gate_no_existing_release`,
+  `derive_archive_metadata`, `expand_skill_archives`,
+  `validate_skill_archives`, `run_release_gates`, `run_archive_release_gates`
+  and `write_release_input_outputs`), nor `is_safe_skill_path`,
+  `derive_release_tag` or `derive_name_version`. A caller that sources it
+  calls `"$(release_policy_bin)" gates GATE ARG...` with the gate names above
+  in place of the functions, and `python-release tag` or
+  `python-release metadata` in place of the last 2; a caller pinned to an
+  earlier full commit keeps the functions until it moves its pin.
+  `scripts/gates.sh` keeps `release_policy_bin`, `gate_required_checks` and
+  `validate_release_inputs`. The binary reads `GH`, `GITHUB_OUTPUT`,
+  `GITHUB_WORKSPACE` and `GITHUB_WORKFLOW_REF` only when exported, as a
+  workflow step's environment is. It runs `$GH` as a program, so a shell
+  function named `gh` or `$GH`, which the earlier shell called, does not
+  answer the GitHub gates. On Windows `$GH` must name a program
   Windows can start, such as an `.exe` or `.cmd` file, not a shell script,
   and Git Bash hands a POSIX-form `GITHUB_WORKSPACE` to the binary in
   Windows form, which `source-path` then carries; a runner's own workspace
   is already in Windows form. The binary also keeps a carriage return that
   `$GH` writes, which Git Bash's command substitution dropped, so `$GH`
-  must end its lines with a bare line feed, as `gh` does. On Unix, `tests/rust/gates.rs`,
-  `tests/rust/gates_github.rs` and `tests/rust/gates_release.rs` run each
-  case through the sourced function too, which now checks that wiring; each
-  case states its answer, and `tests/test_gates.sh` holds the function to the
-  earlier shell's cases. The GitHub gates call `gh api` (or
+  must end its lines with a bare line feed, as `gh` does. On Unix,
+  `tests/rust/gates.rs`, `tests/rust/gates_github.rs` and
+  `tests/rust/gates_release.rs` run each case through that call from bash
+  too, which checks the wiring and not the answer; each case states its exit
+  status, most also its output, and `tests/test_gates.sh` holds the binary
+  to the earlier shell's cases. The GitHub gates call `gh api` (or
   `$GH`) with the shell's arguments, `--jq` filters included, so gh reads the
   token and handles authentication, pagination, redirects and rate limits as
   it does for the shell; a failed gh call fails the gate. The tests answer
@@ -381,8 +390,7 @@ unchanged except where a difference below says otherwise.
     UTF-8 is compared after replacing those bytes, so it never equals a
     commit and still counts as a release, as in the shell. A
     `GITHUB_WORKFLOW_REF` that is not UTF-8 reads as empty and is refused;
-    bash compared its bytes. Run directly, the binary reads `GH` only when
-    exported; `scripts/gates.sh` passes its shell variable on.
+    bash compared its bytes. The binary reads `GH` only when exported.
   - `notes-header` on a notes file it cannot read exits 1 with
     `first line ''`, where the shell printed sed's error.
   - `archive-metadata` with a source directory it refuses exits 1 even where
