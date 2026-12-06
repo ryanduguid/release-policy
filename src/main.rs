@@ -27,7 +27,7 @@ enum Command {
     Checks(cli_policy::CheckCommand),
     #[command(flatten)]
     Archives(cli_archives::ArchiveCommand),
-    /// Closed metadata parsing and exact candidate inventory for Python releases (scripts/python_release.py)
+    /// Closed metadata parsing and exact candidate inventory for Python releases
     #[command(name = "python-release", alias = "python_release")]
     PythonRelease {
         #[command(subcommand)]
