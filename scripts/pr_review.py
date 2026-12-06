@@ -25,15 +25,9 @@ from decimal import Context, Decimal, localcontext
 from http.client import HTTPSConnection
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit
-from urllib.request import (
-    HTTPError,
-    HTTPRedirectHandler,
-    HTTPSHandler,
-    Request,
-    URLError,
-    build_opener,
-)
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 _FULL_SHA = re.compile(r"[0-9a-f]{40}\Z")
 _REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
