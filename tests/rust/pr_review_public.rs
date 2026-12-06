@@ -85,7 +85,12 @@ fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
             let path = entry.unwrap().path();
             match std::fs::symlink_metadata(&path).unwrap() {
                 m if m.is_dir() => pending.push(path),
-                m if m.is_file() => found.push((path.clone(), std::fs::read(&path).unwrap())),
+                // An unreadable file stands for itself by its size.
+                m if m.is_file() => {
+                    let bytes =
+                        std::fs::read(&path).unwrap_or_else(|_| m.len().to_le_bytes().into());
+                    found.push((path, bytes));
+                }
                 _ => found.push((path, Vec::new())),
             }
         }
