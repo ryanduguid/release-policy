@@ -47,8 +47,8 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/build_release_archives.py` | `release-policy build-release-archives` |
 | `scripts/build_skill_bundle.py` | `release-policy build-skill-bundle` |
 | `.github/ci/check_gates.py` | `release-policy check-gates` |
-| `scripts/check_canaries.py` | `release-policy check-canaries` |
-| `scripts/check_egress.py` | `release-policy check-egress` |
+| `scripts/check_canaries.py` (retired) | `release-policy check-canaries` |
+| `scripts/check_egress.py` (retired) | `release-policy check-egress` |
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
 | `scripts/gates.sh` (gates, see below) | `release-policy gates` |
 | `scripts/pin_families.py` | `release-policy pin-families` |

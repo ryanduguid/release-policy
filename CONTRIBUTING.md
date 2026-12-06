@@ -21,7 +21,7 @@ tools, then run what `.github/workflows/ci.yml` runs:
 python -m pip install --require-hashes --only-binary :all: --requirement requirements-ci.txt
 python -m ruff check .
 python -m mypy
-python scripts/check_canaries.py
+cargo run --locked --bin release-policy -- check-canaries
 bash tests/test_repository_baseline.sh
 bash tests/test_gates.sh
 python -m coverage run --branch --source=scripts -m unittest discover -s tests -p "test_*.py" -v

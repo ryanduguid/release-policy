@@ -328,38 +328,9 @@ jobs:
       - name: Type-check the policy scripts
         run: python -m mypy
 
-      - name: Validate the release-family canary manifest
-        if: matrix.python == '3.14'
-        run: python scripts/check_canaries.py
-
-      - name: Audit live canary pins and successful-run evidence
-        if: >-
-          (github.event_name == 'schedule' ||
-          (github.event_name == 'workflow_dispatch' && inputs.live-canary-audit)) &&
-          matrix.python == '3.14'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/check_canaries.py --live --require-current-evidence
-
       - name: Check repository baseline
         if: matrix.python == '3.14'
         run: bash tests/test_repository_baseline.sh
-
-      - name: Check the published prose for egress findings
-        if: matrix.python == '3.14'
-        # Layers B and C only: the layer A terms file is private and never
-        # reaches CI, which is the point of keeping it out of the repository.
-        # --allow-structural because SECURITY.md names a dotenv file in prose,
-        # which is a shape layer B looks for and a person has already read.
-        # docs/egress-check.md is excluded because it documents the reserved
-        # namespace by naming it. The exclusion names the whole path, not the
-        # file name, so another egress-check.md elsewhere under docs would
-        # still be scanned. It is printed, and it fails if it ever stops
-        # matching, so it cannot quietly become a hole.
-        run: >-
-          python scripts/check_egress.py
-          README.md RELEASE_NOTES.md CONTRIBUTING.md SECURITY.md AGENTS.md docs
-          --no-terms --allow-structural --exclude docs/egress-check.md
 
       - name: Run gate tests
         run: bash tests/test_gates.sh
@@ -619,6 +590,37 @@ jobs:
       - name: Build the release binary
         if: github.event_name != 'pull_request'
         run: cargo build --locked --release --bin release-policy
+
+      # The canary and egress checks run the debug binary the parity step
+      # built. They come last, so a failing live audit skips nothing.
+      - name: Validate the release-family canary manifest
+        if: runner.os == 'Linux'
+        run: target/debug/release-policy check-canaries
+
+      - name: Check the published prose for egress findings
+        if: runner.os == 'Linux'
+        # Layers B and C only: the layer A terms file is private and never
+        # reaches CI, which is the point of keeping it out of the repository.
+        # --allow-structural because SECURITY.md names a dotenv file in prose,
+        # which is a shape layer B looks for and a person has already read.
+        # docs/egress-check.md is excluded because it documents the reserved
+        # namespace by naming it. The exclusion names the whole path, not the
+        # file name, so another egress-check.md elsewhere under docs would
+        # still be scanned. It is printed, and it fails if it ever stops
+        # matching, so it cannot quietly become a hole.
+        run: >-
+          target/debug/release-policy check-egress
+          README.md RELEASE_NOTES.md CONTRIBUTING.md SECURITY.md AGENTS.md docs
+          --no-terms --allow-structural --exclude docs/egress-check.md
+
+      - name: Audit live canary pins and successful-run evidence
+        if: >-
+          runner.os == 'Linux' &&
+          (github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' && inputs.live-canary-audit))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: target/debug/release-policy check-canaries --live --require-current-evidence
 
   # The binary release family's build path, run on this repository's own CLI
   # for each target. It publishes nothing; binary-sbom-check then takes the

@@ -3,8 +3,6 @@
 
 //! Release-family canary pins and live successful-run evidence.
 //! Ported from tests/test_canaries.py and tests/test_canaries_refusals.py.
-//! `test_ci_validates_manifest_and_runs_live_audit_only_on_schedule` reads
-//! ci.yml rather than the checker, and stays with the Python tests.
 mod support;
 
 use jiff::Timestamp;
@@ -388,7 +386,97 @@ fn standard(status: &'static str, evidence: Value, runs: Vec<Value>) -> impl FnM
     }
 }
 
+#[test]
+fn the_live_audit_reads_rulesets_only_for_release_families_with_evidence() {
+    let audit = |family: &str, verifier: Option<Verifier>| {
+        let reference = if family == "verify" { "main" } else { "v1.2.3" };
+        let evidence = run_payload(SHA, 123, family, json!(reference));
+        let release_evidence = verifier.is_some();
+        let mut fake = Fake {
+            json: move |endpoint: &str| {
+                if endpoint.contains("/rulesets") {
+                    body(json!([]))
+                } else if endpoint.contains("/compare/") {
+                    body(json!({"status": "behind"}))
+                } else if endpoint.contains("/releases?") {
+                    body(json!([release(reference, "2026-08-27T00:05:00Z", false)]))
+                } else if endpoint.contains("/workflows/") {
+                    listing(vec![evidence.clone()])
+                } else {
+                    body(evidence.clone())
+                }
+            },
+            pin: pin(family),
+            verifier,
+            requests: Vec::new(),
+        };
+        let document = manifest(family, reference, json!({}));
+        let result = cc::check_live(
+            &parse(&document).unwrap(),
+            &mut fake,
+            release_evidence,
+            before_expiry(),
+        )
+        .unwrap();
+        assert_eq!(
+            fake.requests
+                .iter()
+                .any(|endpoint| endpoint.contains("/rulesets")),
+            family != "verify" && release_evidence,
+            "{family}: {:?}",
+            fake.requests
+        );
+        result
+            .errors
+            .iter()
+            .filter(|error| error.contains("tag ruleset"))
+            .count()
+    };
+    assert_eq!(audit("python", accept()), 1);
+    assert_eq!(audit("python", None), 0);
+    assert_eq!(audit("verify", accept()), 0);
+}
+
 // CanaryManifestTests
+
+#[test]
+fn ci_live_audit_runs_on_schedule_or_explicit_manual_selection() {
+    let workflow = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/ci.yml"),
+    )
+    .unwrap();
+    for expected in [
+        "schedule:",
+        "workflow_dispatch:",
+        "live-canary-audit:\n        description: Audit current consumer pins and live release evidence\n        type: boolean\n        default: false",
+        "run: target/debug/release-policy check-canaries\n",
+        "runner.os == 'Linux' &&\n          (github.event_name == 'schedule' ||\n          (github.event_name == 'workflow_dispatch' && inputs.live-canary-audit))\n",
+        "run: target/debug/release-policy check-canaries --live --require-current-evidence\n",
+    ] {
+        assert!(workflow.contains(expected), "ci.yml lacks {expected:?}");
+    }
+    let group = workflow
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("group: "))
+        .unwrap();
+    let groups: std::collections::BTreeSet<String> = ["schedule", "push", "workflow_dispatch"]
+        .iter()
+        .map(|event| {
+            group
+                .replace("${{ github.workflow }}", "CI")
+                .replace(
+                    "${{ github.event_name == 'pull_request' && github.ref || github.sha }}",
+                    &"0".repeat(40),
+                )
+                .replace("${{ github.event_name }}", event)
+        })
+        .collect();
+    assert_eq!(
+        groups.len(),
+        3,
+        "live audit must not share a cancellation group"
+    );
+}
 
 #[test]
 fn root_tags_remain_valid_with_an_omitted_or_empty_prefix() {

@@ -1,8 +1,8 @@
 # The egress check
 
-`scripts/check_egress.py` reads a publication candidate and refuses it if it
+`release-policy check-egress` reads a publication candidate and refuses it if it
 carries content that should not leave private hands. It is a standalone
-script: no reusable workflow calls it, and no consumer pin changes because it
+command: no reusable workflow calls it, and no consumer pin changes because it
 exists. Adopt it by adding a step, not by moving a pin.
 
 ## Why it runs on egress and not on commit
@@ -83,24 +83,24 @@ decided the listed files are fit to publish; they are printed either way.
 ## Use
 
 ```bash
-python scripts/check_egress.py dist/ --terms ../private/egress-terms.txt
+release-policy check-egress dist/ --terms ../private/egress-terms.txt
 ```
 
 ```bash
-python scripts/check_egress.py README.md docs --no-terms --allow-structural
+release-policy check-egress README.md docs --no-terms --allow-structural
 ```
 
 ```bash
-python scripts/check_egress.py dist/ --terms ../private/egress-terms.txt --allow-unscanned
+release-policy check-egress dist/ --terms ../private/egress-terms.txt --allow-unscanned
 ```
 
 ## What holds it in place
 
-- the verifier, `scripts/check_egress.py`, with the three-state status above
+- the verifier, `release-policy check-egress` (`src/egress.rs`), with the three-state status above
 - a CI step in `.github/workflows/ci.yml` over this repository's own published
   prose, layers B and C only, because the terms file is private, with this
   page excluded and a test that fails if that exclusion stops being needed
-- `tests/test_egress.py`: a fixture for each layer, a near-miss negative for
+- `tests/rust/check_egress.rs`: a fixture for each layer, a near-miss negative for
   each one so the check does not train its reader to ignore it, and a fixture
   for each exit band including the ones that must report 2 rather than 1
 - no pre-commit hook, for the reason at the top of this page
