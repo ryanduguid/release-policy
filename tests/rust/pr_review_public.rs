@@ -6,6 +6,7 @@
 //! arguments, environment and files and must give the same exit status,
 //! stdout and stderr byte for byte. Neither may write a file.
 
+use sha2::Digest;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -76,8 +77,9 @@ fn gate_args(extra: &[&str]) -> Vec<OsString> {
     args
 }
 
-/// Every file under `root` with its contents, to show nothing was written.
-fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+/// Every file under `root` with a digest of its contents, to show nothing
+/// was written.
+fn tree(root: &Path) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -89,9 +91,9 @@ fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
                 m if m.is_file() => {
                     let bytes =
                         std::fs::read(&path).unwrap_or_else(|_| m.len().to_le_bytes().into());
-                    found.push((path, bytes));
+                    found.push((path, format!("{:x}", sha2::Sha256::digest(bytes))));
                 }
-                _ => found.push((path, Vec::new())),
+                _ => found.push((path, String::new())),
             }
         }
     }
@@ -99,11 +101,12 @@ fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-/// Status, stdout and stderr of `program args` in `cwd` with only `env` and PATH.
+/// Status, stdout and stderr of `program args` in `cwd` with only `env`,
+/// PATH and the coverage profile path.
 fn run(program: &[OsString], cwd: &Path, env: &[(String, String)]) -> (i32, String, String) {
     let mut command = Command::new(&program[0]);
     command.args(&program[1..]).current_dir(cwd).env_clear();
-    for key in ["PATH", "SYSTEMROOT"] {
+    for key in ["PATH", "SYSTEMROOT", "LLVM_PROFILE_FILE"] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
         }
