@@ -443,6 +443,18 @@ fn a_glob_excludes_a_family_of_files() {
 }
 
 #[test]
+fn a_backslash_in_a_bracket_class_is_a_regex_escape() {
+    // Pins a documented difference (docs/rust-cli.md): fnmatch read `\w` in a
+    // class as the characters `\` and `w`, so it excluded only docs/w.md and
+    // the finding in docs/a.md failed the run. The binary excludes both.
+    let c = Candidate::new(&[("docs/a.md", "x-internal-one\n"), ("docs/w.md", "clean\n")]);
+    let out = c.run(&["docs", "--no-terms", "--exclude", r"docs/[\w]*.md"]);
+    assert_eq!(out.code, 0, "{}", out.stdout);
+    assert_eq!(out.stdout.matches("excluded by --exclude").count(), 2);
+    assert!(!out.stdout.contains("[C]"));
+}
+
+#[test]
 fn this_repository_can_check_its_own_published_prose() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let out = cli(

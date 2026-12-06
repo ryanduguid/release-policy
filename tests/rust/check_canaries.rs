@@ -3,8 +3,6 @@
 
 //! Release-family canary pins and live successful-run evidence.
 //! Ported from tests/test_canaries.py and tests/test_canaries_refusals.py.
-//! `test_ci_validates_manifest_and_runs_live_audit_only_on_schedule` reads
-//! ci.yml rather than the checker, and stays with the Python tests.
 mod support;
 
 use jiff::Timestamp;
@@ -251,6 +249,13 @@ fn a_ruleset_blocking_update_and_deletion_of_version_tags_passes() {
             Vec::<String>::new()
         );
     }
+    // Rule types beside update and deletion do not matter.
+    let mut extra = ruleset(json!({"include": ["refs/tags/v*"], "exclude": []}));
+    extra["rules"] = json!([{"type": "update"}, {"type": "deletion"}, {"type": "creation"}]);
+    assert_eq!(
+        ruleset_errors(&python(), one_ruleset(extra)),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -281,6 +286,7 @@ fn a_ruleset_that_does_not_protect_the_tags_fails() {
     let ref_name = |value: Value| json!({"ref_name": value});
     for detail in [
         with("enforcement", json!("disabled")),
+        with("enforcement", json!("evaluate")),
         with("target", json!("branch")),
         with("rules", json!([{"type": "deletion"}])),
         with("rules", json!([{"type": "update"}])),
@@ -317,6 +323,43 @@ fn a_ruleset_that_does_not_protect_the_tags_fails() {
             }
         });
         assert_eq!(errors, [NO_RULESET]);
+    }
+    // The listing decides what counts as active: a ruleset it calls
+    // `evaluate` is refused even when its detail would protect the tags.
+    assert_eq!(
+        ruleset_errors(
+            &python(),
+            rulesets(json!([{"id": 7, "enforcement": "evaluate"}]), [good()])
+        ),
+        [NO_RULESET]
+    );
+    // A later active ruleset can satisfy the check after an earlier one does not.
+    assert_eq!(
+        ruleset_errors(
+            &python(),
+            rulesets(
+                json!([{"id": 7, "enforcement": "active"}, {"id": 8, "enforcement": "active"}]),
+                [with("rules", json!([])), good()]
+            )
+        ),
+        Vec::<String>::new()
+    );
+}
+
+/// Answer the listing with `listed`, and the read of ruleset 7, 8 and so on
+/// with each of `details` in turn.
+fn rulesets<const N: usize>(listed: Value, details: [Value; N]) -> impl FnMut(&str) -> Reply {
+    let mut other = standard("identical", run("v1.2.3"), vec![run("v1.2.3")]);
+    move |endpoint| {
+        if endpoint.contains("/rulesets?") {
+            return body(listed.clone());
+        }
+        for (id, detail) in (7..).zip(&details) {
+            if endpoint.ends_with(&format!("/rulesets/{id}")) {
+                return body(detail.clone());
+            }
+        }
+        other(endpoint)
     }
 }
 
@@ -355,6 +398,11 @@ fn unreadable_rulesets_fail_and_never_pass() {
         not_a_list,
         ["python (ryanduguid/example): tag ruleset listing is not a list"]
     );
+    // An active ruleset whose detail reads as null protects nothing.
+    assert_eq!(
+        ruleset_errors(&python(), one_ruleset(Value::Null)),
+        [NO_RULESET]
+    );
 }
 
 /// `check_live` with no verifier, at the default clock of the earlier tests.
@@ -388,7 +436,97 @@ fn standard(status: &'static str, evidence: Value, runs: Vec<Value>) -> impl FnM
     }
 }
 
+#[test]
+fn the_live_audit_reads_rulesets_only_for_release_families_with_evidence() {
+    let audit = |family: &str, verifier: Option<Verifier>| {
+        let reference = if family == "verify" { "main" } else { "v1.2.3" };
+        let evidence = run_payload(SHA, 123, family, json!(reference));
+        let release_evidence = verifier.is_some();
+        let mut fake = Fake {
+            json: move |endpoint: &str| {
+                if endpoint.contains("/rulesets") {
+                    body(json!([]))
+                } else if endpoint.contains("/compare/") {
+                    body(json!({"status": "behind"}))
+                } else if endpoint.contains("/releases?") {
+                    body(json!([release(reference, "2026-08-27T00:05:00Z", false)]))
+                } else if endpoint.contains("/workflows/") {
+                    listing(vec![evidence.clone()])
+                } else {
+                    body(evidence.clone())
+                }
+            },
+            pin: pin(family),
+            verifier,
+            requests: Vec::new(),
+        };
+        let document = manifest(family, reference, json!({}));
+        let result = cc::check_live(
+            &parse(&document).unwrap(),
+            &mut fake,
+            release_evidence,
+            before_expiry(),
+        )
+        .unwrap();
+        assert_eq!(
+            fake.requests
+                .iter()
+                .any(|endpoint| endpoint.contains("/rulesets")),
+            family != "verify" && release_evidence,
+            "{family}: {:?}",
+            fake.requests
+        );
+        result
+            .errors
+            .iter()
+            .filter(|error| error.contains("tag ruleset"))
+            .count()
+    };
+    assert_eq!(audit("python", accept()), 1);
+    assert_eq!(audit("python", None), 0);
+    assert_eq!(audit("verify", accept()), 0);
+}
+
 // CanaryManifestTests
+
+#[test]
+fn ci_live_audit_runs_on_schedule_or_explicit_manual_selection() {
+    let workflow = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/ci.yml"),
+    )
+    .unwrap();
+    for expected in [
+        "schedule:",
+        "workflow_dispatch:",
+        "live-canary-audit:\n        description: Audit current consumer pins and live release evidence\n        type: boolean\n        default: false",
+        "run: target/debug/release-policy check-canaries\n",
+        "runner.os == 'Linux' &&\n          (github.event_name == 'schedule' ||\n          (github.event_name == 'workflow_dispatch' && inputs.live-canary-audit))\n",
+        "run: target/debug/release-policy check-canaries --live --require-current-evidence\n",
+    ] {
+        assert!(workflow.contains(expected), "ci.yml lacks {expected:?}");
+    }
+    let group = workflow
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("group: "))
+        .unwrap();
+    let groups: std::collections::BTreeSet<String> = ["schedule", "push", "workflow_dispatch"]
+        .iter()
+        .map(|event| {
+            group
+                .replace("${{ github.workflow }}", "CI")
+                .replace(
+                    "${{ github.event_name == 'pull_request' && github.ref || github.sha }}",
+                    &"0".repeat(40),
+                )
+                .replace("${{ github.event_name }}", event)
+        })
+        .collect();
+    assert_eq!(
+        groups.len(),
+        3,
+        "live audit must not share a cancellation group"
+    );
+}
 
 #[test]
 fn root_tags_remain_valid_with_an_omitted_or_empty_prefix() {
@@ -2464,6 +2602,144 @@ fn main_live_audit_without_gh_is_an_unexpected_error() {
         "check_canaries: unexpected error: [Errno 2] No such file or directory: 'gh'\n"
     };
     assert_eq!(out.stderr, expected);
+}
+
+/// A fake `gh` under which the live audit of the 5 families in their own
+/// repositories finds nothing wrong, except that python's recorded run used
+/// `OLDER_SHA`: one warning and nothing else.
+fn one_warning_audit() -> (Value, Value) {
+    let include = |endpoint: String, value: Value| {
+        rule(
+            &["api", "--include", &endpoint],
+            &format!("HTTP/2.0 200 OK\n\n{value}"),
+            "",
+            0,
+        )
+    };
+    let compare = format!("repos/ryanduguid/release-policy/compare/main...{SHA}");
+    let mut rules = vec![include(compare, json!({"status": "identical"}))];
+    let mut families = Vec::new();
+    for family in ["archive", "binary", "python", "skills", "verify"] {
+        let repository = format!("ryanduguid/{family}-example");
+        let api = |path: &str| format!("repos/{repository}/{path}");
+        let reference = if family == "verify" { "main" } else { "v1.2.3" };
+        let evidence = if family == "python" { OLDER_SHA } else { SHA };
+        let mut entry =
+            manifest_with(SHA, evidence, family, reference, json!({}))["families"][0].clone();
+        entry["repository"] = json!(repository);
+        families.push(entry);
+        let recorded = run_payload(evidence, 123, family, json!(reference));
+        rules.push(rule(
+            &[
+                "api",
+                "-H",
+                "Accept: application/vnd.github.raw+json",
+                &api("contents/.github/workflows/release.yml?ref=main"),
+            ],
+            &pin(family),
+            "",
+            0,
+        ));
+        rules.push(include(api("actions/runs/123"), recorded.clone()));
+        rules.push(include(
+            api("actions/workflows/release.yml/runs?status=success&per_page=100&page=1"),
+            json!({"workflow_runs": [recorded]}),
+        ));
+        if family == "verify" {
+            continue;
+        }
+        let asset = if family == "binary" {
+            "SHA256SUMS"
+        } else {
+            "pkg-1.2.3.tar.gz"
+        };
+        let digest = format!("sha256:{}", release_policy::common::sha256(ASSET));
+        let signer = match family {
+            "binary" => "release-binary.yml",
+            "python" => "release-python.yml",
+            _ => "publish-archives.yml",
+        };
+        let verified = json!([{"verificationResult": {"signature": {"certificate": {
+            "runInvocationURI": format!("https://github.com/{repository}/actions/runs/123/attempts/1")
+        }}}}]);
+        rules.extend([
+            include(
+                api("releases/tags/v1.2.3"),
+                json!({"draft": false, "immutable": true, "assets": [{"name": asset, "digest": digest}]}),
+            ),
+            include(
+                api("git/ref/tags/v1.2.3"),
+                json!({"object": {"type": "commit", "sha": HEAD}}),
+            ),
+            json!({"args": ["release", "download", "v1.2.3", "--repo", repository, "--pattern", asset, "--dir", "<dir>"],
+                   "stdout": "", "stderr": "", "code": 0,
+                   "files": {asset: String::from_utf8(ASSET.to_vec()).unwrap()}}),
+            rule(
+                &["attestation", "verify", asset, "--repo", &repository, "--signer-workflow",
+                  &format!("ryanduguid/release-policy/.github/workflows/{signer}"), "--signer-digest", evidence,
+                  "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--predicate-type",
+                  cc::SLSA_PROVENANCE, "--format", "json"],
+                &verified.to_string(),
+                "",
+                0,
+            ),
+            include(
+                api("releases?per_page=100&page=1"),
+                json!([{"tag_name": "v1.2.3", "draft": false, "published_at": RECORDED}]),
+            ),
+            include(
+                api("rulesets?targets=tag&per_page=100"),
+                json!([{"id": 7, "enforcement": "active"}]),
+            ),
+            include(
+                api("rulesets/7"),
+                ruleset(json!({"include": ["refs/tags/v*"], "exclude": []})),
+            ),
+        ]);
+    }
+    (json!({"schema": 1, "families": families}), json!(rules))
+}
+
+#[test]
+fn require_current_evidence_on_the_command_line_fails_a_warning() {
+    let (document, rules) = one_warning_audit();
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("canaries.json");
+    let options = pyjson::Dump {
+        indent: Some(2),
+        sort_keys: true,
+        ensure_ascii: true,
+    };
+    std::fs::write(
+        &manifest,
+        format!("{}\n", pyjson::dumps(&to_json(&document), options)),
+    )
+    .unwrap();
+    let fake = FakeGh::new(rules);
+    let warning = format!(
+        "WARN python (ryanduguid/python-example): current pin lacks release evidence; latest success used {OLDER_SHA}\n"
+    );
+    let lenient = fake.run(dir.path(), &["check-canaries", "--live"], "");
+    assert_eq!(
+        (lenient.code, lenient.stdout.as_str()),
+        (
+            0,
+            format!("{warning}canary audit passed: 5 families\n").as_str()
+        ),
+        "{}",
+        lenient.stderr
+    );
+    let strict = fake.run(
+        dir.path(),
+        &["check-canaries", "--live", "--require-current-evidence"],
+        "",
+    );
+    assert_eq!(
+        (strict.code, strict.stdout.as_str()),
+        (1, warning.as_str()),
+        "{}",
+        strict.stderr
+    );
 }
 
 // LockedTagAdmissionTests

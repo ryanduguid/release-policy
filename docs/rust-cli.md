@@ -47,8 +47,8 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/build_release_archives.py` | `release-policy build-release-archives` |
 | `scripts/build_skill_bundle.py` | `release-policy build-skill-bundle` |
 | `.github/ci/check_gates.py` | `release-policy check-gates` |
-| `scripts/check_canaries.py` | `release-policy check-canaries` |
-| `scripts/check_egress.py` | `release-policy check-egress` |
+| `scripts/check_canaries.py` (retired) | `release-policy check-canaries` |
+| `scripts/check_egress.py` (retired) | `release-policy check-egress` |
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
 | `scripts/gates.sh` (gates, see below) | `release-policy gates` |
 | `scripts/pin_families.py` | `release-policy pin-families` |
@@ -210,8 +210,9 @@ before installing that version from the registry. See
 
 ## Differences from the scripts
 
-These are the only known behaviour differences. None makes a failing run pass;
-the exit code is unchanged except where a difference below says otherwise.
+These are the only known behaviour differences. None makes a failing run pass
+except the `check-egress --exclude` bracket class below; the exit code is
+unchanged except where a difference below says otherwise.
 
 - Usage errors and `--help` text come from clap, not argparse; usage errors
   still exit 2. Abbreviated long options, such as `--ver` for `--version`, are
@@ -223,6 +224,13 @@ the exit code is unchanged except where a difference below says otherwise.
 - `check-canaries` reads `canaries.json` in the working directory by default,
   and `pin-families` and `repin-issue` read the Git repository in the working
   directory. The scripts used their own checkout.
+- In a `check-egress --exclude` pattern, a backslash inside a bracket class is
+  read as a regular expression escape, where `fnmatch` took it literally. So
+  `docs/[\w]*.md` excludes every `docs/*.md` whose name starts with a word
+  character, where the script excluded only names starting `w` or `\`. The
+  extra files are not scanned, so a finding in one no longer fails the run;
+  each excluded path is still printed. A class without a backslash, such as
+  `[ab]` or `[!a]`, matches as before.
 - `verify-skills` runs the first `python` on `PATH`, where the script ran its
   own interpreter.
 - `build-skill-bundle` reports out-of-range timestamps, non-UTF-8 basenames

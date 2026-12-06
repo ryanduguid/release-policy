@@ -123,7 +123,7 @@ workflow in this repository, so it does not establish that.
 [`canaries.json`](../canaries.json) names one active Python, archive, skill and
 verification consumer. Each entry binds the consumer's current literal policy
 pin to the latest successful production-shaped run and the reusable workflow
-SHA GitHub recorded for that run. `python scripts/check_canaries.py` validates
+SHA GitHub recorded for that run. `release-policy check-canaries` validates
 the manifest offline; the scheduled CI run adds `--live --require-current-evidence` to detect pin drift,
 release evidence that has been overtaken, and a pin that no branch or tag of
 this repository reaches any more. GitHub refuses a reusable-workflow call at
