@@ -772,7 +772,9 @@ fn the_help_describes_the_gates_the_workflows_call() {
         .find(|line| line.trim_start().starts_with("gates "))
         .unwrap_or_default();
     assert!(
-        line.ends_with(" The release gates the release workflows call: GATE ARG..., each value read literally"),
+        line.ends_with(
+            " The release gates the release workflows call: GATE ARG..., each value read literally"
+        ),
         "{line:?}"
     );
 }
