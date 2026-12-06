@@ -18,7 +18,7 @@ pub(super) enum CheckCommand {
         /// The message file Git passes to the hook
         message: PathBuf,
     },
-    /// Check a consumer's review index, verdict files and known-unknowns register (scripts/check_reviews.py)
+    /// Check a consumer's review index, verdict files and known-unknowns register
     #[command(name = "check-reviews", alias = "check_reviews")]
     CheckReviews(ReviewsArgs),
     /// Validate release-family canary pins and live successful-run evidence

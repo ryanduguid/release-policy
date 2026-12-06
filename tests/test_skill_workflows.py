@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
-import sys
 import unittest
 from pathlib import Path
 
@@ -399,24 +397,6 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn("ref: ${{ job.workflow_sha }}", guard)
         self.assertIn('[[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]]', guard)
         self.assertIn('test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"', guard)
-
-        frozen = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "scripts" / "verify_skills.py"),
-                "guard-release",
-                "--mode",
-                "subcontractor-accounting-v1",
-                "--tag",
-                "v0.1.0",
-            ],
-            cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(frozen.returncode, 0)
-        self.assertIn("v0.1.0 is frozen", frozen.stderr)
 
     def test_release_dag_cannot_skip_a_failing_guard(self) -> None:
         workflow = self.read_workflow("release-skills.yml")

@@ -49,15 +49,15 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `.github/ci/check_gates.py` | `release-policy check-gates` |
 | `scripts/check_canaries.py` (retired) | `release-policy check-canaries` |
 | `scripts/check_egress.py` (retired) | `release-policy check-egress` |
-| `scripts/check_reviews.py` | `release-policy check-reviews` |
+| `scripts/check_reviews.py` (retired) | `release-policy check-reviews` |
 | `scripts/gates.sh` (gates, see below) | `release-policy gates` |
-| `scripts/pin_families.py` | `release-policy pin-families` |
+| `scripts/pin_families.py` (retired) | `release-policy pin-families` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` | `release-policy repin-issue` |
 | `scripts/required_checks.py` | `release-policy required-checks` |
 | `scripts/verify_pypi.py` | `release-policy verify-pypi` |
 | `.githooks/commit-msg` (its Python check) | `release-policy commit-msg` |
-| `scripts/verify_skills.py` | `release-policy verify-skills` |
+| `scripts/verify_skills.py` (retired) | `release-policy verify-skills` |
 
 For example, the retired `python scripts/python_release.py tag --tag v1.2.3 --tag-prefix v`
 is now `release-policy python-release tag --tag v1.2.3 --tag-prefix v`.

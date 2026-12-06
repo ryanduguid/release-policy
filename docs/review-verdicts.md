@@ -1,6 +1,6 @@
 ## Review verdicts and known unknowns
 
-Status: draft. `scripts/check_reviews.py` enforces the shapes below, but no
+Status: draft. `release-policy check-reviews` enforces the shapes below, but no
 reusable workflow calls it yet, so no consumer pin changes because this
 document exists. Binding an accepted verdict to a release is a later reviewed
 change.
@@ -166,12 +166,11 @@ not the disclosure.
 
 ## What the checker enforces
 
-`scripts/check_reviews.py` runs against a consumer checkout with
-`contents: read`, the same way `verify_skills.py` does. It imports that
-verifier's tracked-file helpers, so run it from a checkout of this repository
-and point it at the consumer:
+`release-policy check-reviews` runs against a consumer checkout with
+`contents: read`, the same way `release-policy verify-skills` does, and uses
+the same tracked-file checks. Point it at the consumer:
 
-    python scripts/check_reviews.py --root /path/to/consumer --base origin/main
+    release-policy check-reviews --root /path/to/consumer --base origin/main
 
 It reads no network and writes nothing, and it stops at the first failure.
 The consumer checkout needs its full history and tags (`fetch-depth: 0` in
