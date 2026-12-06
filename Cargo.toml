@@ -45,6 +45,10 @@ name = "goldens"
 path = "tests/rust/goldens.rs"
 
 [[test]]
+name = "pr_review_public"
+path = "tests/rust/pr_review_public.rs"
+
+[[test]]
 name = "pin_families"
 path = "tests/rust/pin_families.rs"
 

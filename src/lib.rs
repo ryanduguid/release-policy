@@ -19,6 +19,7 @@ pub mod git_revision;
 pub mod init;
 pub mod llms;
 pub mod pin_families;
+pub mod pr_review_public;
 pub mod py;
 pub mod pyjson;
 mod pyunicode;

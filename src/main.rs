@@ -6,6 +6,7 @@ use release_policy::{
     Result, check_gates, common::*, pin_families, release::*, repin_issue, verify_pypi,
     verify_skills,
 };
+use std::ffi::OsString;
 use std::path::PathBuf;
 mod cli_archives;
 mod cli_binary;
@@ -85,6 +86,13 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<std::ffi::OsString>,
     },
+    /// Check a central public PR review's dispatch, policy and URL (scripts/pr_review_public.py gate)
+    #[command(
+        name = "pr-review-public",
+        alias = "pr_review_public",
+        args_override_self = true
+    )]
+    PrReviewPublic(PrReviewPublicArgs),
     /// Check an aggregate gate job's needs, their results and removed jobs (.github/ci/check_gates.py)
     #[command(name = "check-gates", alias = "check_gates", disable_help_flag = true)]
     CheckGates {
@@ -92,6 +100,30 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+}
+
+/// The script's arguments. Only `gate` is ported; the snapshot, report and
+/// scanner options are accepted, as the script accepted them, and not read.
+#[derive(Args)]
+struct PrReviewPublicArgs {
+    #[arg(value_parser = ["gate"])]
+    command: String,
+    #[arg(long, default_value = release_policy::pr_review_public::MODE)]
+    mode: OsString,
+    #[arg(long, default_value = "")]
+    url: OsString,
+    #[arg(long)]
+    policy: OsString,
+    #[arg(long)]
+    policy_sha: OsString,
+    #[arg(long = "snapshot")]
+    _snapshot: Option<OsString>,
+    #[arg(long = "report")]
+    _report: Option<OsString>,
+    #[arg(long = "betterleaks")]
+    _betterleaks: Option<OsString>,
+    #[arg(long = "gitleaks-rules")]
+    _gitleaks_rules: Option<OsString>,
 }
 
 #[derive(Args)]
@@ -264,6 +296,16 @@ fn execute(cli: Cli) -> Result<i32> {
         Command::BinaryRelease(args) => return Ok(args.execute()),
         Command::VerifyPypi(args) => return Ok(run_verify_pypi(args)),
         Command::CheckGates { args } => return Ok(run_check_gates(&args)),
+        Command::PrReviewPublic(args) => {
+            return Ok(release_policy::pr_review_public::run(
+                &release_policy::pr_review_public::Gate {
+                    mode: &args.mode,
+                    url: &args.url,
+                    policy: std::path::Path::new(&args.policy),
+                    policy_sha: &args.policy_sha,
+                },
+            ));
+        }
         // clap would drop a leading `--`, which the shell gate reads as a value:
         // read the words after `gates` as given. Element 0 is never read.
         // nosemgrep: rust.lang.security.args-os.args-os

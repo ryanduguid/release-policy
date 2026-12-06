@@ -52,6 +52,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_reviews.py` | `release-policy check-reviews` |
 | `scripts/gates.sh` (gates, see below) | `release-policy gates` |
 | `scripts/pin_families.py` | `release-policy pin-families` |
+| `scripts/pr_review_public.py` (`gate`, see below) | `release-policy pr-review-public` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` | `release-policy repin-issue` |
 | `scripts/required_checks.py` | `release-policy required-checks` |
@@ -200,6 +201,21 @@ grow linearly with the file: brackets are paired in one pass per line, and
 file text in a failure line has control characters escaped and is cut to 80
 characters.
 
+## The public PR review gate
+
+`release-policy pr-review-public gate --url <PR URL> --policy <policy JSON>
+--policy-sha <commit> [--mode central_public_report_v1]` runs the checks
+`scripts/pr_review_public.py gate` runs before the central public review makes
+any request: the review mode, the workflow dispatch identity in the
+`GITHUB_*` variables, the review policy and its commit, then the pull request
+URL. It reads the policy file and nothing else, writes no file, makes no
+network call and reads no token. A pass prints nothing and exits 0; a refusal
+prints `Public PR review failed: <code>` with the script's code and exits 1.
+`--snapshot`, `--report`, `--betterleaks` and `--gitleaks-rules` are accepted,
+as the script accepted them, and not read. `capture` and `summary` are not
+ported yet: they stay in the script, and `pr-review.yml` still runs the script
+for all three.
+
 ## crates.io read-back
 
 `release-policy verify-crate --name <name> --version <X.Y.Z> --sha256 <digest>`
@@ -237,7 +253,11 @@ the exit code is unchanged except where a difference below says otherwise.
   limit depended on the C stack.
 - A JSON `\u` escape for a lone UTF-16 surrogate is refused when read. In a
   double-quoted job name `check-gates` reads it as an unknown name, which can
-  only make the check stricter.
+  only make the check stricter. `pr-review-public` refuses such a policy with
+  `invalid_input_or_runtime`, where the script accepted a lone surrogate in
+  the review instructions or named another refusal code.
+- `pr-review-public` exits 2 with clap's usage text for `capture` and
+  `summary`, which only the script runs.
 - `check-gates` words a failed Git call as Python 3.14 did, quotes and all, and
   takes `--help` as an argument, as the script did. A leading `--` is also an
   argument, as in the script, so `check-gates -- WORKFLOW GATE` exits 1 with the
