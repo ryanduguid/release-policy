@@ -1,10 +1,9 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! `release-policy gates release`, `archive-release` and `release-inputs`
-//! against `run_release_gates`, `run_archive_release_gates` and
-//! `write_release_input_outputs` of `scripts/gates.sh`. A fake `gh` answers
-//! both; on Unix the sourced shell function must give the same exit status,
+//! `release-policy gates release`, `archive-release` and `release-inputs`.
+//! A fake `gh` answers both the binary and, on Unix, the call a workflow step
+//! makes from bash, which must give the same exit status,
 //! stdout, gh calls and `GITHUB_OUTPUT` contents, and the same stderr unless a
 //! case says otherwise.
 
@@ -39,17 +38,8 @@ struct Run {
     calls: Vec<Vec<String>>,
 }
 
-/// The shell function a composite ports.
-fn function(gate: &str) -> &'static str {
-    match gate {
-        "release" => "run_release_gates",
-        "archive-release" => "run_archive_release_gates",
-        _ => "write_release_input_outputs",
-    }
-}
-
-/// `gates <gate...>` in `root`, by the binary or (`shell`) the sourced shell
-/// function, against `rules`. `GITHUB_OUTPUT` names a fresh file, read back
+/// `gates <gate...>` in `root`, by the binary or (`shell`) the call a workflow
+/// step makes from bash, against `rules`. `GITHUB_OUTPUT` names a fresh file, read back
 /// afterwards; `env` then sets a variable, or with `None` removes it.
 fn run(
     root: &Path,
@@ -65,10 +55,9 @@ fn run(
         let mut command = Command::new("bash");
         command
             .arg("-c")
-            .arg(r#". "$0"; "$@""#)
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gates.sh"))
-            .arg(function(gate[0]))
-            .args(&gate[1..])
+            .arg(r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; "$@""#)
+            .arg("bash")
+            .args(gate)
             .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"));
         command
     } else {

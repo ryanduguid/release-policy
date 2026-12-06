@@ -2,13 +2,11 @@
 # Copyright 2026 Ryan Duguid
 # SPDX-License-Identifier: Apache-2.0
 
-# Release-readiness gates. Source this file; each gate returns 0 on pass,
-# non-zero with a stderr message on fail. Fail closed (ADR-0001). Each gate
-# runs `release-policy gates` from the pinned binary; docs/rust-cli.md lists
-# where it is stricter than the shell it replaced.
+# Source this file for release_policy_bin, which prints the path of the pinned,
+# digest-checked release-policy binary. Call each release gate as
+# `"$(release_policy_bin)" gates GATE ARG...`; each returns 0 on pass, non-zero
+# with a stderr message on fail. Fail closed (ADR-0001).
 set -euo pipefail
-
-GH="${GH:-gh}"
 
 RELEASE_POLICY_VERSION="0.9.0"
 RELEASE_POLICY_ARCHIVE_BASE_URL="https://github.com/ryanduguid/release-policy/releases/download/v${RELEASE_POLICY_VERSION}"
@@ -106,34 +104,6 @@ release_policy_bin() {
   printf '%s\n' "$dest_bin"
 }
 
-# Runs `release-policy gates GATE ARG...`. The binary reads GH and the
-# workflow variables from its environment, so each that is set here, exported
-# or not, is passed on; one that is unset stays unset.
-_release_policy_gates() {
-  local rp
-  rp="$(release_policy_bin)" || return 1
-  (
-    export GH
-    for name in GITHUB_OUTPUT GITHUB_WORKSPACE GITHUB_WORKFLOW_REF; do
-      [[ -z "${!name+set}" ]] || export "${name?}"
-    done
-    exec "$rp" gates "$@"
-  )
-}
-
-# The same for a skill-archive gate, which prints; on Windows, without the
-# carriage returns the binary writes there.
-_release_policy_gates_lines() {
-  case "${OSTYPE:-}" in
-    msys*|cygwin*) (set -o pipefail; _release_policy_gates "$@" | tr -d '\r') ;;
-    *) _release_policy_gates "$@" ;;
-  esac
-}
-
-gate_tag_format() {
-  _release_policy_gates tag-format "$@"
-}
-
 gate_required_checks() {
   local commit="$1" repository="$2" required="$3" rp
   rp="$(release_policy_bin)" || return 1
@@ -150,98 +120,4 @@ validate_release_inputs() {
     --tag-prefix "$tag_prefix" \
     --format lines \
     | tr -d '\r')
-}
-
-write_release_input_outputs() {
-  _release_policy_gates release-inputs "$@"
-}
-
-derive_release_tag() {
-  local tag="$1" tag_prefix="$2" rp
-  rp="$(release_policy_bin)" || return 1
-  (set -o pipefail; "$rp" python-release tag \
-    --tag "$tag" \
-    --tag-prefix "$tag_prefix" \
-    --format lines \
-    | tr -d '\r')
-}
-
-gate_component_identity() {
-  _release_policy_gates component-identity "$@"
-}
-
-gate_annotated_tag() {
-  _release_policy_gates annotated-tag "$@"
-}
-
-gate_tag_commit_matches() {
-  _release_policy_gates tag-commit-matches "$@"
-}
-
-gate_notes_header() {
-  _release_policy_gates notes-header "$@"
-}
-
-gate_clean_tree() {
-  _release_policy_gates clean-tree "$@"
-}
-
-# The first job of a release run requires main's head, so the run starts from
-# main's current caller workflow, policy pin and required-checks list.
-gate_main_matches() {
-  _release_policy_gates main-matches "$@"
-}
-
-# Every later gate accepts main's head, or an ancestor of it when main's copy of
-# the component directory and of the run's caller workflow, the file
-# GITHUB_WORKFLOW_REF names, still match the commit's. A root release ('.')
-# owns every path.
-gate_main_contains() {
-  _release_policy_gates main-contains "$@"
-}
-
-gate_no_existing_release() {
-  _release_policy_gates no-existing-release "$@"
-}
-
-derive_name_version() {
-  local version_parser="$1" version_file="$2" source_directory="${3:-.}" rp
-  rp="$(release_policy_bin)" || return 1
-  (set -o pipefail; "$rp" python-release metadata \
-    --root "$source_directory" \
-    --version-parser "$version_parser" \
-    --version-file "$version_file" \
-    --format lines \
-    | tr -d '\r')
-}
-
-derive_archive_metadata() {
-  (set -o pipefail; _release_policy_gates archive-metadata "$@" | tr -d '\r')
-}
-
-run_release_gates() {
-  _release_policy_gates release "$@"
-}
-
-run_archive_release_gates() {
-  _release_policy_gates archive-release "$@"
-}
-
-# Each line of a skill-archives list names a tracked skill directory that
-# ships as its own upload ZIP. Prints each directory once checked, and refuses
-# the whole list on any bad entry.
-validate_skill_archives() {
-  _release_policy_gates_lines validate-skill-archives "$@"
-}
-
-# A relative path of plain segments, none of them . or ..
-is_safe_skill_path() {
-  [[ "$1" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && "/$1/" != */./* && "/$1/" != */../* ]]
-}
-
-# A skill-archives list may instead be one line, <parent>/*, standing for every
-# directory directly inside that tracked parent at the commit. Any other list
-# goes to validate_skill_archives.
-expand_skill_archives() {
-  _release_policy_gates_lines skill-archives "$@"
 }

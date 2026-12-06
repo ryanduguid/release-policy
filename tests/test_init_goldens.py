@@ -39,10 +39,14 @@ USES = re.compile(
 # checkout, in the consumer's root: the component selectors first, then the
 # family's metadata. Each prints the stem and version the release would use.
 GATES = {
-    "release-python.yml": 'derive_name_version "$VERSION_PARSER" "$VERSION_FILE" .',
-    "release-archive.yml": 'derive_archive_metadata "$ARTIFACT_STEM" VERSION .',
+    "release-python.yml": (
+        '"$RP" python-release metadata --root . --version-parser "$VERSION_PARSER"'
+        ' --version-file "$VERSION_FILE" --format lines'
+    ),
+    "release-archive.yml": '"$RP" gates archive-metadata "$ARTIFACT_STEM" VERSION .',
     "release-binary.yml": (
-        '{ read -r stem; read -r version; } < <(derive_archive_metadata "$ARTIFACT_STEM" VERSION .)\n'
+        '{ read -r stem; read -r version; } < <("$RP" gates archive-metadata "$ARTIFACT_STEM" VERSION .'
+        " | tr -d '\\r')\n"
         'test -n "$version"\n'
         '"$PYTHON" "$POLICY/binary_release.py" cargo-package --manifest Cargo.toml'
         ' --version "$version" --binary "${BINARY:-$stem}" >/dev/null\n'
@@ -141,6 +145,7 @@ class InitGoldenTests(unittest.TestCase):
                 }
                 script = (
                     '. "$POLICY/gates.sh"\n'
+                    'RP="$(release_policy_bin)"\n'
                     'validate_release_inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" >/dev/null\n'
                     + GATES[workflow]
                 )

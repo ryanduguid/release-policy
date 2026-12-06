@@ -131,8 +131,10 @@ jobs:
         working-directory: consumer
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
 
       - name: Require a release-ready tag, repository and archive contract
         id: release
@@ -146,8 +148,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          run_archive_release_gates \
+          rp="$(release_policy_bin)"
+          "$rp" gates archive-release \
             "$GITHUB_REF_NAME" \
             "$GITHUB_SHA" \
             "$GITHUB_REPOSITORY" \
@@ -178,9 +182,9 @@ jobs:
             --output-base "${{ steps.inputs.outputs.source-path }}/dist/$stem-$version"
           # Each skill upload ZIP is built from the tagged tree like the
           # source archives; only its ZIP ships.
-          skills="$(expand_skill_archives "$commit" \
+          skills="$("$rp" gates skill-archives "$commit" \
             "${{ steps.inputs.outputs.source-directory }}" "$SKILL_ARCHIVES")"
-          # A <parent>/* line, which expand_skill_archives has checked is the only
+          # A <parent>/* line, which the skill-archives gate has checked is the only
           # line, ships the same ZIPs inside one bundle: one asset to scan.
           skill_zips="$dist"
           if [[ "$SKILL_ARCHIVES" == *"/*"* ]]; then
@@ -351,10 +355,12 @@ jobs:
           test -n "$remote_tag_commit"
           test "$remote_tag_commit" = "$expected_commit"
           test "$GITHUB_SHA" = "$expected_commit"
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          gate_main_contains "$expected_commit" "$GITHUB_REPOSITORY" \
+          rp="$(release_policy_bin)"
+          "$rp" gates main-contains "$expected_commit" "$GITHUB_REPOSITORY" \
             "${{ steps.release.outputs.source-directory }}"
-          gate_no_existing_release "$tag" "$GITHUB_REPOSITORY"
+          "$rp" gates no-existing-release "$tag" "$GITHUB_REPOSITORY"
 
       - name: Create, inspect and publish the immutable release
         working-directory: consumer

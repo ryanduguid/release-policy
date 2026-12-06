@@ -202,12 +202,12 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertNotIn("path: consumer", checks_job)
         # The strict head check runs first, before the wait; the publish job's
         # later gates accept an ancestor that leaves the component untouched.
-        head_check = 'gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
+        head_check = '"$rp" gates main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
         self.assertIn(head_check, checks_job)
         self.assertLess(
             checks_job.index(head_check), checks_job.index(native_check)
         )
-        self.assertNotIn("gate_main_matches", consumer_job)
+        self.assertNotIn("gates main-matches", consumer_job)
         self.assertEqual(self.mapping_value(consumer_job, "needs", indent=4), "checks")
         self.assertNotIn("gate_required_checks", consumer_job)
         self.assertNotIn("actions: read", consumer_job)
@@ -442,7 +442,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn("SOURCE_DIRECTORY: ${{ steps.release.outputs.source-directory }}", publish)
         recheck = self.named_step(core, "Re-check the remote tag, main and release absence")
         self.assertIn(
-            'gate_main_contains "$expected_commit" "$GITHUB_REPOSITORY" \\\n'
+            '"$rp" gates main-contains "$expected_commit" "$GITHUB_REPOSITORY" \\\n'
             '            "${{ steps.release.outputs.source-directory }}"',
             recheck,
         )
@@ -753,8 +753,8 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
             "actions/upload-artifact@",
             "gh attestation verify",
             "gh release verify-asset",
-            "gate_main_contains",
-            "gate_no_existing_release",
+            '"$rp" gates main-contains',
+            '"$rp" gates no-existing-release',
         ):
             with self.subTest(required=required):
                 self.assertIn(required, policy_code)
@@ -765,7 +765,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         publish = "gh api --method PATCH"
         self.assertIn(final_recheck, publication_script)
         self.assertIn(
-            'gate_main_contains "$expected_commit" "$GITHUB_REPOSITORY" "$source_directory"',
+            '"$rp" gates main-contains "$expected_commit" "$GITHUB_REPOSITORY" "$source_directory"',
             publication_script,
         )
         self.assertGreater(

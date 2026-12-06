@@ -13,8 +13,8 @@ between source review, recorded canary evidence and a verified release. Read
 The Rust CLI (`src/`, [docs/rust-cli.md](docs/rust-cli.md)) must keep the
 ported scripts' exact behaviour; change both together. `release-python.yml`
 and `scripts/gates.sh` call the published `v0.9.0` binary for
-`python-release`, and each gate of `scripts/gates.sh` runs its `gates`
-subcommand. `attribution-repin.yml` uses the same binary for both
+`python-release`, and the workflows call its `gates` subcommand for each
+release gate. `attribution-repin.yml` uses the same binary for both
 `repin-issue` commands. The shared skill workflows, pin-lag and aggregate gates
 also use the published binary. Retain the remaining Python scripts for parity
 checks and consumers on older pins.

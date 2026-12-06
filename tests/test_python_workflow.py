@@ -284,11 +284,11 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             self.assertNotIn(forbidden, checks)
 
         # The strict head check runs before the wait; later jobs accept an ancestor.
-        head_check = 'gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
+        head_check = '"$rp" gates main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"'
         self.assertIn(head_check, checks)
         self.assertLess(checks.index(head_check), checks.index(native_check))
         for job in (test, build, candidate, publish):
-            self.assertNotIn("gate_main_matches", job)
+            self.assertNotIn("gates main-matches", job)
 
         self.assertIn("needs: checks", test)
         self.assertNotIn("actions: read", test)
@@ -577,8 +577,8 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             "--source-ref",
             "--signer-workflow",
             "--signer-digest",
-            "gate_main_contains",
-            "gate_no_existing_release",
+            '"$rp" gates main-contains',
+            '"$rp" gates no-existing-release',
             ".immutable == true",
             "gh release verify-asset",
         ):
@@ -652,7 +652,7 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn('source_directory="$6"', script_text)
         self.assertIn("SOURCE_DIRECTORY: ${{ needs.candidate.outputs.source-directory }}", publish)
         self.assertIn(
-            'gate_main_contains "$expected_commit" "$GITHUB_REPOSITORY" \\\n'
+            '"$rp" gates main-contains "$expected_commit" "$GITHUB_REPOSITORY" \\\n'
             '            "${{ needs.candidate.outputs.source-directory }}"',
             publish,
         )

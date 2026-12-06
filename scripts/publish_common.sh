@@ -165,9 +165,11 @@ finalise_release() {
   [[ -n "$final_tag_commit" ]]
   [[ "$final_tag_commit" = "$expected_commit" ]]
   [[ "$GITHUB_SHA" = "$expected_commit" ]]
+  unset RELEASE_POLICY_BIN
   # shellcheck source=scripts/gates.sh
   . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-  gate_main_contains "$expected_commit" "$GITHUB_REPOSITORY" "$source_directory"
+  rp="$(release_policy_bin)"
+  "$rp" gates main-contains "$expected_commit" "$GITHUB_REPOSITORY" "$source_directory"
   # The draft this run created must be the only release carrying the tag.
   release_ids="$(gh api --paginate \
     -H "X-GitHub-Api-Version: 2026-03-10" \

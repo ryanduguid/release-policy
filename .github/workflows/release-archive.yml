@@ -68,8 +68,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . policy/scripts/gates.sh
-          gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+          rp="$(release_policy_bin)"
+          "$rp" gates main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
 
       - name: Require the mandatory consumer checks for this exact commit
         env:
@@ -134,8 +136,10 @@ jobs:
         working-directory: consumer
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
 
       # Consumers declare their own pinned test dependencies. Install exactly
       # what is listed and nothing else: --no-deps drops transitive runtime

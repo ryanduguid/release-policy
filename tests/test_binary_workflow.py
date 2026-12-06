@@ -233,7 +233,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 set(re.findall(r"uses: ([^@\s]+)@", body)))
             self.assertIn("group: release-${{ github.repository }}-${{ github.ref }}", body)
             self.assertIn("cancel-in-progress: false", body)
-        for mutation in ("publish_binaries.sh", "gate_no_existing_release", "git ls-remote",
+        for mutation in ("publish_binaries.sh", '"$rp" gates no-existing-release', "git ls-remote",
                          "contents: write"):
             with self.subTest(mutation=mutation):
                 self.assertNotIn(mutation, dry_run)
@@ -423,7 +423,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             "Re-check the remote tag, main and release absence",
             "Create, inspect and publish the immutable release",
         )
-        self.assertIn("run_archive_release_gates", publish)
+        self.assertIn('"$rp" gates archive-release', publish)
         self.assertIn('signer="ryanduguid/release-policy/.github/workflows/release-binary.yml"', publish)
         self.assertIn('--signer-digest "$MODULE_SHA"', publish)
         self.assertIn('--bundle "$base.intoto.jsonl"', publish)

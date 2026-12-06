@@ -67,8 +67,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . policy/scripts/gates.sh
-          gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+          rp="$(release_policy_bin)"
+          "$rp" gates main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
       - name: Guard the selected mode and frozen tag
         env:
           RELEASE_TAG: ${{ github.ref_name }}

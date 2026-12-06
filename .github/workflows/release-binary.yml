@@ -104,8 +104,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . policy/scripts/gates.sh
-          gate_main_matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+          rp="$(release_policy_bin)"
+          "$rp" gates main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
 
       - name: Require the mandatory consumer checks for this exact commit
         env:
@@ -146,7 +148,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    # gates.sh and build_binary.sh default to python3, which the Windows
+    # build_binary.sh defaults to python3, which the Windows
     # image may not provide.
     env:
       PYTHON: python
@@ -196,8 +198,10 @@ jobs:
         working-directory: consumer
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
 
       - name: Read the release version and binary
         id: release
@@ -209,9 +213,11 @@ jobs:
         working-directory: consumer
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           { read -r stem; read -r version; } < <(
-            derive_archive_metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY"
+            "$rp" gates archive-metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY" | tr -d '\r'
           )
           binary="${BINARY:-$stem}"
           python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
@@ -339,8 +345,10 @@ jobs:
         working-directory: consumer
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
 
       # Derived as the build jobs derive it, so this job needs no token. The
       # publisher runs the release gates itself.
@@ -355,9 +363,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           { read -r stem; read -r version; } < <(
-            derive_archive_metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY"
+            "$rp" gates archive-metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY" | tr -d '\r'
           )
           binary="${BINARY:-$stem}"
           package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
@@ -668,8 +678,10 @@ jobs:
         working-directory: consumer
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
 
       - name: Require a release-ready tag, repository and archive contract
         id: release
@@ -682,8 +694,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          run_archive_release_gates \
+          rp="$(release_policy_bin)"
+          "$rp" gates archive-release \
             "$GITHUB_REF_NAME" \
             "$GITHUB_SHA" \
             "$GITHUB_REPOSITORY" \
@@ -1022,9 +1036,11 @@ jobs:
           test -n "$remote_tag_commit"
           test "$remote_tag_commit" = "$EXPECTED_COMMIT"
           test "$GITHUB_SHA" = "$EXPECTED_COMMIT"
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          gate_main_contains "$EXPECTED_COMMIT" "$GITHUB_REPOSITORY" "$SOURCE_DIRECTORY"
-          gate_no_existing_release "$TAG" "$GITHUB_REPOSITORY"
+          rp="$(release_policy_bin)"
+          "$rp" gates main-contains "$EXPECTED_COMMIT" "$GITHUB_REPOSITORY" "$SOURCE_DIRECTORY"
+          "$rp" gates no-existing-release "$TAG" "$GITHUB_REPOSITORY"
 
       - name: Create, inspect and publish the immutable release
         working-directory: consumer
@@ -1102,8 +1118,10 @@ jobs:
         working-directory: consumer
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
-          write_release_input_outputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
 
       - name: Require a release-ready tag, repository and archive contract
         id: release
@@ -1116,17 +1134,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           { read -r source_directory; read -r tag_prefix; } < <(
             validate_release_inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX"
           )
-          gate_main_contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory"
-          gate_clean_tree
+          "$rp" gates main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory"
+          "$rp" gates clean-tree
           { read -r stem; read -r version; } < <(
-            derive_archive_metadata "$ARTIFACT_STEM" VERSION "$source_directory"
+            "$rp" gates archive-metadata "$ARTIFACT_STEM" VERSION "$source_directory" | tr -d '\r'
           )
-          gate_notes_header "v$version" "$source_directory"
-          gate_component_identity "$source_directory" "$tag_prefix" "$stem" "artifact-stem"
+          "$rp" gates notes-header "v$version" "$source_directory"
+          "$rp" gates component-identity "$source_directory" "$tag_prefix" "$stem" "artifact-stem"
           {
             echo "source-directory=$source_directory"
             echo "tag-prefix=$tag_prefix"
