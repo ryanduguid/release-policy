@@ -53,9 +53,9 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/gates.sh` (gates, see below) | `release-policy gates` |
 | `scripts/pin_families.py` (retired) | `release-policy pin-families` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
-| `scripts/repin_issue.py` | `release-policy repin-issue` |
+| `scripts/repin_issue.py` (retired) | `release-policy repin-issue` |
 | `scripts/required_checks.py` | `release-policy required-checks` |
-| `scripts/verify_pypi.py` | `release-policy verify-pypi` |
+| `scripts/verify_pypi.py` (retired) | `release-policy verify-pypi` |
 | `.githooks/commit-msg` (its Python check) | `release-policy commit-msg` |
 | `scripts/verify_skills.py` (retired) | `release-policy verify-skills` |
 

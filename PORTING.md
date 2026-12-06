@@ -28,10 +28,10 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 
 | Python tests | Rust tests | Differential parity |
 | --- | --- | --- |
-| `tests/test_repin_issue.py` | `tests/rust/repin_issue.rs` | `tests/parity/repin_issue.py` (`24` inputs compared, `0` unexplained differences) |
+| `tests/test_repin_issue.py` (retired; its cases ported under their names) | `tests/rust/repin_issue.rs` | `tests/parity/repin_issue.py` (retired; its `24` answers frozen in `tests/rust/data/repin_issue_parity.json`) |
 | `tests/test_binary_release.py` | `tests/rust/binary_release.rs` | `tests/parity/binary_release.py` (`47` inputs compared, `0` unexplained differences) |
 | (none) | `tests/rust/archive_corpus.rs` | `tests/parity/archive_corpus.py` (`440` crafted archives; every one the port accepts extracted alike by `7` readers, `0` mismatches) |
-| `tests/test_verify_pypi.py` | `tests/rust/verify_pypi.rs` | `tests/parity/verify_pypi.py` (`24` inputs compared, `0` unexplained differences) |
+| `tests/test_verify_pypi.py` (retired; its cases ported under their names) | `tests/rust/verify_pypi.rs` | `tests/parity/verify_pypi.py` (retired; its `24` answers frozen in `tests/rust/data/verify_pypi_parity.json`) |
 | `tests/test_check_gates.py` and the consumers' gate tests | `tests/rust/check_gates.rs` | `tests/parity/check_gates.py` (`202` inputs compared, `0` unexplained differences) |
 | `tests/test_commit_msg_hook.sh` and `tests/test_commit_msg_hook_cases.sh` | `tests/rust/commit_msg.rs` | `tests/test_commit_msg_parity.sh` runs both hooks on every hook test case; `tests/parity/commit_msg_goldens.py` records the goldens and a `7,630`-case corpus (`0` differences) |
 
@@ -177,9 +177,9 @@ Run on Linux with the toolchain `rust-toolchain.toml` pins:
 - `cargo auditable build --locked --release --target x86_64-unknown-linux-musl --bin release-policy`
 - `cargo llvm-cov --locked --lcov --output-path rust.lcov`; Codecov holds the
   patch and the project at 100% of lines
-- `python3.14 tests/parity/repin_issue.py --binary <release-policy>` (`24` inputs compared, `0` unexplained differences)
+- `cargo test --locked --test repin_issue` compares the command with the `24` frozen answers of the retired `tests/parity/repin_issue.py`
 - `python3.14 tests/parity/binary_release.py --binary <release-policy>` (`47` inputs compared, `0` unexplained differences)
-- `python3.14 tests/parity/verify_pypi.py --binary <release-policy>` (`24` inputs compared, `0` unexplained differences)
+- `cargo test --locked --test verify_pypi` compares the command with the `24` frozen answers of the retired `tests/parity/verify_pypi.py` (Unix)
 - `ARCHIVE_CORPUS_DIR=<dir> cargo test --locked --test archive_corpus`, then
   `python3.14 tests/parity/archive_corpus.py <dir>`. The corpus holds the
   archives earlier reviews crafted and one case per header field of a small

@@ -122,7 +122,9 @@ Set the input, then add a second job:
               set -euo pipefail
               python -m pip install --require-hashes --only-binary :all: \
                 --requirement policy/requirements-pypi-verify.txt
-              python policy/scripts/verify_pypi.py --project "$STEM" --version "$VERSION" \
+              . policy/scripts/gates.sh
+              RELEASE_POLICY="$(release_policy_bin)"
+              "$RELEASE_POLICY" verify-pypi --project "$STEM" --version "$VERSION" \
                 --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --workflow release.yml \
                 --file "candidate/$STEM-$VERSION-py3-none-any.whl" \
                 --file "candidate/$STEM-$VERSION.tar.gz"

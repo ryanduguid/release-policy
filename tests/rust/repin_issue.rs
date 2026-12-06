@@ -5,15 +5,17 @@ mod support;
 
 use release_policy::common::{dumps, read_bytes, sha256};
 use release_policy::pyjson::{self, Json};
+use release_policy::repin_issue::ACTION_DIRECTORY;
 use release_policy::repin_issue::{
     ACTION, BASELINE, BOT, MAX_ISSUE_PAGES, TITLE, WORKFLOW, canonical_digest, issue_body,
     open_issues, pin_is_current, pin_is_current_with, prepare, prepare_with, publish, system_gh,
     unchanged_since,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use support::{FakeGh, Repo, cli, rule, tempdir};
 
 const PIN_MARKER: &str = "uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@";
@@ -624,5 +626,669 @@ fn git_and_gh_that_cannot_start_are_os_errors() {
                 "[Errno 2] No such file or directory: 'gh'"
             ]
         );
+    }
+}
+
+// The cases below were tests/test_repin_issue.py's, ported under their names.
+
+const ZERO: &str = "0000000000000000000000000000000000000000";
+
+fn py_workflow(pin: &str) -> String {
+    format!(
+        "jobs:\n  policy:\n    steps:\n      - uses: actions/checkout@{} # v7.0.1\n      - {PIN_MARKER}{pin}\n      # - {PIN_MARKER}{}\n",
+        "a".repeat(40),
+        "1".repeat(40)
+    )
+}
+
+fn py_baseline(digest: &str) -> String {
+    format!(
+        "CANONICAL_SHA256 = {{\n    \"{WORKFLOW}\": \"{digest}\",\n    \".github/workflows/ci.yml\": \"{}\",\n}}\n",
+        "c".repeat(64)
+    )
+}
+
+/// A checkout whose first commit pins a placeholder no checkout can read and
+/// whose second pins the first; the patch goes outside the checkout.
+struct Prep {
+    repo: Repo,
+    dir: tempfile::TempDir,
+    patch: PathBuf,
+    first: String,
+    current: String,
+}
+
+impl Prep {
+    fn new() -> Self {
+        let repo = Repo::new();
+        let dir = tempdir();
+        let patch = dir.path().join("repin.patch");
+        let first = commit_pin(&repo, "runs: scan v1\n", ZERO);
+        let current = commit_pin(&repo, "runs: scan v1\n", &first);
+        Prep {
+            repo,
+            dir,
+            patch,
+            first,
+            current,
+        }
+    }
+
+    fn read(&self, relative: &str) -> String {
+        std::fs::read_to_string(self.repo.path(relative)).unwrap()
+    }
+}
+
+fn commit_pin(repo: &Repo, action: &str, pin: &str) -> String {
+    let workflow = py_workflow(pin);
+    repo.write(ACTION, action);
+    repo.write(WORKFLOW, &workflow);
+    repo.write(
+        BASELINE,
+        py_baseline(&canonical_digest(workflow.as_bytes())),
+    );
+    repo.commit("fixture")
+}
+
+#[test]
+fn the_digest_matches_the_baseline_entry_for_the_live_workflow() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let document = std::fs::read(root.join(WORKFLOW)).unwrap();
+    let text = std::fs::read_to_string(root.join(BASELINE)).unwrap();
+    let line = regex::Regex::new(&format!(
+        r#""{}": "([0-9a-f]{{64}})""#,
+        regex::escape(WORKFLOW)
+    ))
+    .unwrap();
+    let found: Vec<_> = line.captures_iter(&text).collect();
+    assert_eq!(found.len(), 1);
+    assert_eq!(canonical_digest(&document), &found[0][1]);
+}
+
+#[test]
+fn third_party_pins_hash_as_their_major_and_own_pins_stay_exact() {
+    let third = format!("  - uses: actions/checkout@{} # v7.0.1\r\n", "a".repeat(40));
+    let major = format!("  - uses: actions/checkout@{ZERO} # v7\n");
+    assert_eq!(canonical_digest(third.as_bytes()), sha256(major.as_bytes()));
+    let own = format!(
+        "  - uses: ryanduguid/release-policy/x@{} # v7.0.1\n",
+        "a".repeat(40)
+    );
+    assert_eq!(canonical_digest(own.as_bytes()), sha256(own.as_bytes()));
+}
+
+#[test]
+fn a_current_pin_writes_nothing() {
+    let f = Prep::new();
+    assert_eq!(prepare(f.repo.root(), &f.current, &f.patch).unwrap(), None);
+    assert!(!f.patch.exists());
+    assert_eq!(f.repo.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_changed_action_is_repinned_with_its_digest_and_the_patch_applies() {
+    let f = Prep::new();
+    let target = commit_pin(&f.repo, "runs: scan v2\n", &f.first);
+    assert_eq!(
+        prepare(f.repo.root(), &target, &f.patch).unwrap(),
+        Some(f.first.clone())
+    );
+    let repinned = f.read(WORKFLOW);
+    assert_eq!(repinned, py_workflow(&target));
+    assert_eq!(
+        f.read(BASELINE),
+        py_baseline(&canonical_digest(py_workflow(&target).as_bytes()))
+    );
+    // The commented pin is untouched, and the patch reproduces the edit on a
+    // clean checkout of the target.
+    assert!(repinned.contains(&format!("@{}", "1".repeat(40))));
+    let again = PathBuf::from(format!("{}.2", f.patch.display()));
+    assert_eq!(prepare(f.repo.root(), &target, &again).unwrap(), None);
+    f.repo.git(&["checkout", "-q", "--", "."]);
+    f.repo.git(&["apply", f.patch.to_str().unwrap()]);
+    assert_eq!(f.read(WORKFLOW), repinned);
+}
+
+#[test]
+fn a_pin_git_cannot_read_is_stale() {
+    let f = Prep::new();
+    f.repo.git(&["checkout", "-q", &f.first]);
+    assert_eq!(
+        prepare(f.repo.root(), &f.first, &f.patch).unwrap(),
+        Some(ZERO.to_owned())
+    );
+    assert!(
+        std::fs::read_to_string(&f.patch)
+            .unwrap()
+            .contains(&format!("+      - {PIN_MARKER}{}", f.first))
+    );
+}
+
+#[test]
+fn a_target_that_is_not_a_full_sha_is_refused() {
+    let f = Prep::new();
+    for target in ["HEAD", &f.current[..12], &f.current.to_uppercase()] {
+        let err = prepare(f.repo.root(), target, &f.patch).unwrap_err();
+        assert!(err.contains("full commit SHA"), "{target}: {err}");
+    }
+}
+
+#[test]
+fn a_pin_off_the_target_history_is_stale_even_with_the_same_action() {
+    // A side-branch commit carrying identical action bytes, as the pin test rejects.
+    let f = Prep::new();
+    f.repo.git(&["checkout", "-q", "-b", "side", &f.first]);
+    f.repo.write("side.txt", "side\n");
+    let side = commit_pin(&f.repo, "runs: scan v1\n", ZERO);
+    f.repo.git(&["checkout", "-q", "-"]);
+    let target = commit_pin(&f.repo, "runs: scan v1\n", &side);
+    assert_eq!(
+        prepare(f.repo.root(), &target, &f.patch).unwrap(),
+        Some(side)
+    );
+}
+
+#[test]
+fn a_changed_helper_beside_the_action_is_stale() {
+    let f = Prep::new();
+    f.repo
+        .write(&format!("{ACTION_DIRECTORY}/scan.py"), "print('scan')\n");
+    let target = commit_pin(&f.repo, "runs: scan v1\n", &f.first);
+    assert_eq!(
+        prepare(f.repo.root(), &target, &f.patch).unwrap(),
+        Some(f.first.clone())
+    );
+}
+
+#[test]
+fn publication_requires_main_unchanged_since_the_target() {
+    let f = Prep::new();
+    let root = f.repo.root();
+    f.repo.write("docs.md", "prose\n");
+    let later = commit_pin(&f.repo, "runs: scan v1\n", &f.first);
+    assert!(unchanged_since(root, &f.current, &later).unwrap());
+    assert!(unchanged_since(root, &f.current, &f.current).unwrap());
+    assert!(!unchanged_since(root, &later, &f.current).unwrap());
+    let changed_action = commit_pin(&f.repo, "runs: scan v2\n", &f.first);
+    assert!(!unchanged_since(root, &later, &changed_action).unwrap());
+    let changed_pin = commit_pin(&f.repo, "runs: scan v2\n", &changed_action);
+    assert!(!unchanged_since(root, &changed_action, &changed_pin).unwrap());
+    // A neighbouring digest line in the baseline is patch context too.
+    let neighbour = f.read(BASELINE).replace(&"c".repeat(64), &"d".repeat(64));
+    f.repo.write(BASELINE, neighbour);
+    let moved = f.repo.commit("neighbouring digest");
+    assert!(!unchanged_since(root, &changed_pin, &moved).unwrap());
+
+    let patch = f.dir.path().join("x.patch");
+    std::fs::write(&patch, "diff\n").unwrap();
+    let gh = FakeGh::new(json!([]));
+    let out = gh.run(
+        root,
+        &[
+            "repin-issue",
+            "publish",
+            "--repository",
+            "owner/repo",
+            "--target",
+            &later,
+            "--current",
+            &changed_action,
+            "--patch",
+            patch.to_str().unwrap(),
+        ],
+        "",
+    );
+    assert_eq!(out.code, 1);
+    assert!(
+        out.stderr
+            .contains(&format!("main no longer descends from {later}")),
+        "{}",
+        out.stderr
+    );
+    assert!(gh.calls().is_empty());
+}
+
+const PUB_TARGET: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const PUB_PATCH: &str = "diff --git a/x b/x\n";
+
+type Calls = Vec<(Vec<String>, Option<String>)>;
+
+fn issue(number: u64, title: &str, login: &str, body: &str) -> Value {
+    json!({"number": number, "title": title, "user": {"login": login}, "body": body})
+}
+
+fn ours(number: u64, title: &str) -> Value {
+    issue(number, title, BOT, "old")
+}
+
+/// `publish` against canned issue pages; a write answers `{"number": 7}`.
+fn publish_pages(repository: &str, pages: &[Value]) -> (release_policy::Result<String>, Calls) {
+    let mut calls = Calls::new();
+    let result = publish(repository, PUB_TARGET, PUB_PATCH, &mut |args, stdin| {
+        calls.push((
+            args.iter().map(|a| (*a).to_owned()).collect(),
+            stdin.map(str::to_owned),
+        ));
+        if !args.contains(&"--method") {
+            let page: usize = args
+                .last()
+                .unwrap()
+                .rsplit("page=")
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            return Ok(pages[page - 1].to_string());
+        }
+        Ok(json!({"number": 7}).to_string())
+    });
+    (result, calls)
+}
+
+fn sent(stdin: Option<&str>) -> Value {
+    serde_json::from_str(stdin.unwrap()).unwrap()
+}
+
+fn pub_body() -> String {
+    issue_body(PUB_TARGET, PUB_PATCH).unwrap()
+}
+
+#[test]
+fn the_body_carries_the_patch_and_the_target() {
+    let body = pub_body();
+    assert!(body.contains(&format!("repinned to `{PUB_TARGET}`")));
+    assert!(body.ends_with(&format!("````diff\n{PUB_PATCH}````\n")));
+    assert!(
+        issue_body(PUB_TARGET, "````\n")
+            .unwrap_err()
+            .contains("four-backtick")
+    );
+}
+
+#[test]
+fn no_open_issue_opens_one_and_a_pull_request_is_not_an_issue() {
+    let mut pull = ours(3, TITLE);
+    pull["pull_request"] = json!({});
+    let pages = [json!([ours(2, "No, Mr Bond, I expect you to repin"), pull])];
+    let (result, calls) = publish_pages("owner/repo", &pages);
+    assert_eq!(result.unwrap(), "opened #7");
+    let (args, stdin) = calls.last().unwrap();
+    assert_eq!(
+        args,
+        &[
+            "api",
+            "--method",
+            "POST",
+            "repos/owner/repo/issues",
+            "--input",
+            "-"
+        ]
+    );
+    assert_eq!(
+        sent(stdin.as_deref()),
+        json!({"title": TITLE, "body": pub_body()})
+    );
+}
+
+#[test]
+fn the_workflow_issue_on_a_later_page_is_refreshed_in_place() {
+    let first: Vec<_> = (0..100).map(|n| ours(n, &format!("other {n}"))).collect();
+    let pages = [json!(first), json!([ours(140, TITLE)])];
+    let (result, calls) = publish_pages("owner/repo", &pages);
+    assert_eq!(result.unwrap(), "updated #140");
+    assert_eq!(
+        calls[1].0.last().unwrap(),
+        "repos/owner/repo/issues?state=open&per_page=100&page=2"
+    );
+    let (args, stdin) = calls.last().unwrap();
+    assert_eq!(
+        args,
+        &[
+            "api",
+            "--method",
+            "PATCH",
+            "repos/owner/repo/issues/140",
+            "--input",
+            "-"
+        ]
+    );
+    assert_eq!(sent(stdin.as_deref()), json!({"body": pub_body()}));
+}
+
+#[test]
+fn an_issue_already_carrying_the_patch_is_left() {
+    let pages = [json!([issue(9, TITLE, BOT, &pub_body())])];
+    let (result, calls) = publish_pages("owner/repo", &pages);
+    assert_eq!(result.unwrap(), "#9 already carries this patch");
+    assert_eq!(calls.len(), 1);
+}
+
+#[test]
+fn the_workflow_issue_is_refreshed_whatever_a_person_opened_beside_it() {
+    let human = issue(5, TITLE, "ryanduguid", "old");
+    let mine = ours(6, TITLE);
+    let mut crowded = vec![human.clone()];
+    crowded.extend((0..99).map(|n| ours(n, "other")));
+    for pages in [
+        vec![json!([human, mine])],
+        vec![json!([mine, human])],
+        vec![json!(crowded), json!([mine])],
+    ] {
+        let (result, calls) = publish_pages("owner/repo", &pages);
+        assert_eq!(result.unwrap(), "updated #6");
+        assert_eq!(calls.last().unwrap().0[3], "repos/owner/repo/issues/6");
+    }
+}
+
+#[test]
+fn an_issue_a_person_opened_is_never_overwritten() {
+    for item in [
+        issue(4, TITLE, "ryanduguid", "old"),
+        json!({"number": 4, "title": TITLE, "user": null}),
+    ] {
+        let (result, calls) = publish_pages("owner/repo", &[json!([item])]);
+        assert_eq!(result.unwrap(), "left #4: a person opened it");
+        assert_eq!(calls.len(), 1);
+    }
+}
+
+#[test]
+fn malformed_or_endless_listings_and_bad_repositories_are_refused() {
+    let (result, _) = publish_pages("owner/repo", &[json!({"message": "x"})]);
+    assert!(result.unwrap_err().contains("non-list"));
+    let full: Vec<_> = (0..100).map(|n| ours(n, "other")).collect();
+    let pages = vec![json!(full); MAX_ISSUE_PAGES];
+    let (result, _) = publish_pages("owner/repo", &pages);
+    assert!(result.unwrap_err().contains("no decision after 10 pages"));
+    let (result, calls) = publish_pages("owner/repo/extra", &[json!([])]);
+    assert!(result.unwrap_err().contains("owner/name"));
+    assert!(calls.is_empty());
+}
+
+#[test]
+fn the_command_reads_the_patch_file() {
+    let f = Prep::new();
+    let (repo, head) = (&f.repo, f.current.clone());
+    let patch = f.dir.path().join("repin.patch");
+    std::fs::write(&patch, PUB_PATCH).unwrap();
+    let gh = FakeGh::new(json!([]));
+    gh.set_rules_logging_stdin(json!([
+        rule(
+            &[
+                "api",
+                "repos/owner/repo/issues?state=open&per_page=100&page=1"
+            ],
+            "[]",
+            "",
+            0
+        ),
+        rule(
+            &[
+                "api",
+                "--method",
+                "POST",
+                "repos/owner/repo/issues",
+                "--input",
+                "-"
+            ],
+            "{\"number\": 7}",
+            "",
+            0
+        ),
+    ]));
+    let out = gh.run(
+        repo.root(),
+        &[
+            "repin-issue",
+            "publish",
+            "--repository",
+            "owner/repo",
+            "--target",
+            &head,
+            "--current",
+            &head,
+            "--patch",
+            patch.to_str().unwrap(),
+        ],
+        "",
+    );
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "opened #7\n"),
+        "{}",
+        out.stderr
+    );
+    let calls = gh.calls_with_stdin();
+    let body: Value =
+        serde_json::from_str(calls.last().unwrap()["stdin"].as_str().unwrap()).unwrap();
+    assert_eq!(body["body"], issue_body(&head, PUB_PATCH).unwrap());
+}
+
+#[test]
+fn the_script_runs_as_a_command() {
+    let dir = tempdir();
+    let out = cli(dir.path(), &["repin-issue", "--help"], "");
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.stdout.contains("prepare"));
+}
+
+// `scripts/repin_issue.py`'s answers on the 24 inputs of the retired parity
+// harness, frozen in `data/repin_issue_parity.json`. Commits carry a fixed
+// date, so the fixture checkouts have the SHAs the answers name.
+
+const PARITY: &str = include_str!("data/repin_issue_parity.json");
+const FIXED_DATE: &str = "2026-01-01T00:00:00+0000";
+
+fn dated_git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_DATE", FIXED_DATE)
+        .env("GIT_COMMITTER_DATE", FIXED_DATE)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn put(root: &Path, relative: &str, data: &str) {
+    let path = root.join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, data).unwrap();
+}
+
+fn dated_commit(root: &Path, message: &str) -> String {
+    dated_git(root, &["add", "-A"]);
+    dated_git(root, &["commit", "-q", "-m", message]);
+    dated_git(root, &["rev-parse", "HEAD"])
+}
+
+/// The harness's checkout: action v1, action v2, then a workflow pinned to v1
+/// (v2 when `current`) with its baseline digest. Returns (first, second, head).
+fn parity_repo(root: &Path, mode: &str) -> (String, String, String) {
+    std::fs::create_dir_all(root).unwrap();
+    dated_git(root, &["init", "-q", "-b", "main"]);
+    for (key, value) in [
+        ("user.name", "Fixture"),
+        ("user.email", "fixture@example.invalid"),
+        ("core.autocrlf", "false"),
+        ("commit.gpgsign", "false"),
+        ("tag.gpgSign", "false"),
+    ] {
+        dated_git(root, &["config", key, value]);
+    }
+    put(root, ACTION, "name: action v1\n");
+    let first = dated_commit(root, "initial");
+    put(root, ACTION, "name: action v2\n");
+    let second = dated_commit(root, "action v2");
+    let pin = if mode == "current" { &second } else { &first };
+    let owner = if mode == "mixed_case" {
+        "RyanDuguid"
+    } else {
+        "actions"
+    };
+    let ones = "1".repeat(40);
+    let mut workflow = format!(
+        "name: Attribution\non:\n  pull_request_target:\njobs:\n  check:\n    steps:\n      - uses: {owner}/checkout@{ones} # v4.2.1\n      - {PIN_MARKER}{pin}\n"
+    );
+    let mut normal = workflow.clone();
+    if mode != "mixed_case" {
+        normal = normal.replace(&format!("{ones} # v4.2.1"), &format!("{ZERO} # v4"));
+    }
+    let mut baseline = format!(
+        "CANONICAL_SHA256 = {{\n    \"{WORKFLOW}\": \"{}\",\n}}\n",
+        sha256(normal.as_bytes())
+    );
+    if mode == "crlf" {
+        workflow = workflow.replace('\n', "\r\n");
+        baseline = baseline.replace('\n', "\r\n");
+    }
+    put(root, WORKFLOW, &workflow);
+    put(root, BASELINE, &baseline);
+    let head = dated_commit(root, "pin workflow");
+    (first, second, head)
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap()
+}
+
+#[test]
+fn prepare_matches_the_frozen_python_answers() {
+    let frozen: Value = serde_json::from_str(PARITY).unwrap();
+    let cases = frozen["prepare"].as_array().unwrap();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let mode = text(&case["mode"]);
+        let dir = tempdir();
+        let root = dir.path().join("repo");
+        let (_, _, head) = parity_repo(&root, mode);
+        assert_eq!(head, text(&case["head"]), "{mode}: fixture SHA");
+        let (arg, patch) = if mode == "dot_patch" {
+            ("./out.patch".to_owned(), root.join("out.patch"))
+        } else {
+            let patch = dir.path().join("out.patch");
+            (patch.to_str().unwrap().to_owned(), patch)
+        };
+        let out = cli(
+            &root,
+            &["repin-issue", "prepare", "--target", &head, "--patch", &arg],
+            "",
+        );
+        assert_eq!(out.code, case["code"].as_i64().unwrap() as i32, "{mode}");
+        assert_eq!(
+            out.stdout,
+            text(&case["stdout"]).replace("{patch}", &arg),
+            "{mode}"
+        );
+        assert_eq!(out.stderr, text(&case["stderr"]), "{mode}");
+        let written = std::fs::read(&patch)
+            .ok()
+            .map(|raw| String::from_utf8(raw).unwrap());
+        assert_eq!(written.as_deref(), case["patch"].as_str(), "{mode}: patch");
+        for (relative, key) in [(WORKFLOW, "workflow"), (BASELINE, "baseline")] {
+            let now = String::from_utf8(std::fs::read(root.join(relative)).unwrap()).unwrap();
+            assert_eq!(now, text(&case[key]), "{mode}: {key}");
+        }
+    }
+}
+
+#[test]
+fn publish_matches_the_frozen_python_answers() {
+    let frozen: Value = serde_json::from_str(PARITY).unwrap();
+    let cases = frozen["publish"].as_array().unwrap();
+    assert_eq!(cases.len(), 9);
+    for case in cases {
+        let name = text(&case["name"]);
+        let dir = tempdir();
+        let root = dir.path().join("repo");
+        let (first, second, head) = parity_repo(&root, "current");
+        let (mut target, mut current) = (head.clone(), head);
+        match case["stale_reason"].as_str() {
+            Some("non_ancestor") => (target, current) = (second, first),
+            Some(reason) => {
+                let (relative, data) = match reason {
+                    "action" => (ACTION, "name: moved\n"),
+                    "workflow" => (WORKFLOW, "name: moved\n"),
+                    _ => (BASELINE, "changed\n"),
+                };
+                put(&root, relative, data);
+                current = dated_commit(&root, &format!("move {reason}"));
+            }
+            None => {}
+        }
+        assert_eq!(
+            (target.as_str(), current.as_str()),
+            (text(&case["target"]), text(&case["current"])),
+            "{name}: fixture SHAs"
+        );
+        let patch = dir.path().join("repin.patch");
+        std::fs::write(&patch, text(&case["patch"])).unwrap();
+        let gh = FakeGh::new(json!([]));
+        gh.set_rules_logging_stdin(case["rules"].clone());
+        let out = gh.run(
+            &root,
+            &[
+                "repin-issue",
+                "publish",
+                "--repository",
+                "o/r",
+                "--target",
+                &target,
+                "--patch",
+                patch.to_str().unwrap(),
+                "--current",
+                &current,
+            ],
+            "",
+        );
+        assert_eq!(out.code, case["code"].as_i64().unwrap() as i32, "{name}");
+        assert_eq!(out.stdout, text(&case["stdout"]), "{name}");
+        assert_eq!(out.stderr, text(&case["stderr"]), "{name}");
+        assert_eq!(
+            &Value::from(gh.calls_with_stdin()),
+            &case["calls"],
+            "{name}: gh calls"
+        );
+    }
+}
+
+#[test]
+fn refusals_match_the_frozen_python_exit_codes() {
+    let frozen: Value = serde_json::from_str(PARITY).unwrap();
+    let cases = frozen["errors"].as_array().unwrap();
+    assert_eq!(cases.len(), 10);
+    let dir = tempdir();
+    let tmp = dir.path().to_str().unwrap();
+    let root = dir.path().join("body_ref");
+    let (_, _, head) = parity_repo(&root, "current");
+    std::fs::write(
+        dir.path().join("err.patch"),
+        "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("fence.patch"), "bad ````\n").unwrap();
+    std::fs::write(dir.path().join("bin.patch"), b"\xff\xfe").unwrap();
+    for case in cases {
+        let args: Vec<String> = case["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| text(a).replace("{tmp}", tmp))
+            .collect();
+        if args[0] == "publish" {
+            assert_eq!(args[4], head, "fixture SHA");
+        }
+        let gh = FakeGh::new(case["rules"].clone());
+        let mut full = vec!["repin-issue"];
+        full.extend(args.iter().map(String::as_str));
+        let out = gh.run(&root, &full, "");
+        assert_eq!(out.code, case["code"].as_i64().unwrap() as i32, "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert!(!out.stderr.trim().is_empty(), "{args:?}");
     }
 }

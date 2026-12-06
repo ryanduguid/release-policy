@@ -9,6 +9,7 @@
 //! appended to the log as one JSON line and answered by the first rule whose
 //! `args` equal them: `stdout`, `stderr` and `code`, and for a download the
 //! `files` it writes into the target directory. An unmatched call exits 99.
+//! A `stdin_log` path also gets `{"args": [...], "stdin": "..."}` per call.
 use serde_json::Value;
 use std::io::Write;
 use std::path::Path;
@@ -41,6 +42,18 @@ fn main() {
             .open(log)
             .expect("the fake gh log");
         writeln!(file, "{}", serde_json::to_string(&args).unwrap()).unwrap();
+    }
+    // `stdin_log`, when set, also records each call's arguments with its stdin.
+    if let Some(log) = scenario["stdin_log"].as_str() {
+        let mut stdin = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut stdin).unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .expect("the fake gh stdin log");
+        let call = serde_json::json!({"args": args, "stdin": stdin});
+        writeln!(file, "{call}").unwrap();
     }
     let rules = scenario["rules"].as_array().cloned().unwrap_or_default();
     let found = rules.iter().position(|r| {

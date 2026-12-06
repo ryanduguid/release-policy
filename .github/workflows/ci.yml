@@ -568,8 +568,8 @@ jobs:
       - name: Compare the Rust ports with their Python originals
         if: runner.os == 'Linux'
         run: |
-          cargo build --locked --bin release-policy --bin fake-gh
-          for harness in repin_issue binary_release verify_pypi check_gates; do
+          cargo build --locked --bin release-policy
+          for harness in binary_release check_gates; do
             python "tests/parity/$harness.py" --binary target/debug/release-policy
           done
 

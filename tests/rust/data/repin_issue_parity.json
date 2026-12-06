@@ -1,0 +1,469 @@
+{
+ "prepare": [
+  {
+   "mode": "stale",
+   "head": "091fe57dfefd7f48df4f6801df24ba6cff8b3d8d",
+   "code": 0,
+   "stdout": "attribution pin a8108ff4fed6dd976d5becbed84d38f6df9f40a8 is stale; wrote {patch}\n",
+   "stderr": "",
+   "patch": "diff --git a/.github/workflows/attribution-policy.yml b/.github/workflows/attribution-policy.yml\nindex 343155f..07d141e 100644\n--- a/.github/workflows/attribution-policy.yml\n+++ b/.github/workflows/attribution-policy.yml\n@@ -5,4 +5,4 @@ jobs:\n   check:\n     steps:\n       - uses: actions/checkout@1111111111111111111111111111111111111111 # v4.2.1\n-      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@a8108ff4fed6dd976d5becbed84d38f6df9f40a8\n+      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@091fe57dfefd7f48df4f6801df24ba6cff8b3d8d\ndiff --git a/tests/test_repository_baseline.sh b/tests/test_repository_baseline.sh\nindex 4865fab..8b091a2 100644\n--- a/tests/test_repository_baseline.sh\n+++ b/tests/test_repository_baseline.sh\n@@ -1,3 +1,3 @@\n CANONICAL_SHA256 = {\n-    \".github/workflows/attribution-policy.yml\": \"4e49925cb016935c70908570dbfe062a8ac709ca0f7c1c70567edbcd0263a792\",\n+    \".github/workflows/attribution-policy.yml\": \"ce051cf8625b7dae3f19020fa19e7775a13a4656564667a95c2d7bd5479d0f8c\",\n }\n",
+   "workflow": "name: Attribution\non:\n  pull_request_target:\njobs:\n  check:\n    steps:\n      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4.2.1\n      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@091fe57dfefd7f48df4f6801df24ba6cff8b3d8d\n",
+   "baseline": "CANONICAL_SHA256 = {\n    \".github/workflows/attribution-policy.yml\": \"ce051cf8625b7dae3f19020fa19e7775a13a4656564667a95c2d7bd5479d0f8c\",\n}\n"
+  },
+  {
+   "mode": "current",
+   "head": "999ab959704577e479a12f613968be6414c8c5f5",
+   "code": 0,
+   "stdout": "attribution pin is current\n",
+   "stderr": "",
+   "patch": null,
+   "workflow": "name: Attribution\non:\n  pull_request_target:\njobs:\n  check:\n    steps:\n      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4.2.1\n      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@4379b1ff6d209799ef24f0a4244571e87ff3d4ce\n",
+   "baseline": "CANONICAL_SHA256 = {\n    \".github/workflows/attribution-policy.yml\": \"ca03c39fb68e46188f470a2f392bf083dff985e5e1f08872a7aa091b5d1295f7\",\n}\n"
+  },
+  {
+   "mode": "crlf",
+   "head": "edcdeb9f0ed59b4b99b3a268bd61402584bd0075",
+   "code": 0,
+   "stdout": "attribution pin a8108ff4fed6dd976d5becbed84d38f6df9f40a8 is stale; wrote {patch}\n",
+   "stderr": "",
+   "patch": "diff --git a/.github/workflows/attribution-policy.yml b/.github/workflows/attribution-policy.yml\nindex f8a8f72..3651f5f 100644\n--- a/.github/workflows/attribution-policy.yml\n+++ b/.github/workflows/attribution-policy.yml\n@@ -1,8 +1,8 @@\n-name: Attribution\n-on:\n-  pull_request_target:\n-jobs:\n-  check:\n-    steps:\n-      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4.2.1\n-      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@a8108ff4fed6dd976d5becbed84d38f6df9f40a8\n+name: Attribution\n+on:\n+  pull_request_target:\n+jobs:\n+  check:\n+    steps:\n+      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4.2.1\n+      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@edcdeb9f0ed59b4b99b3a268bd61402584bd0075\ndiff --git a/tests/test_repository_baseline.sh b/tests/test_repository_baseline.sh\nindex bb0424a..0004aea 100644\n--- a/tests/test_repository_baseline.sh\n+++ b/tests/test_repository_baseline.sh\n@@ -1,3 +1,3 @@\n-CANONICAL_SHA256 = {\n-    \".github/workflows/attribution-policy.yml\": \"4e49925cb016935c70908570dbfe062a8ac709ca0f7c1c70567edbcd0263a792\",\n-}\n+CANONICAL_SHA256 = {\n+    \".github/workflows/attribution-policy.yml\": \"30886bc8d84fa2d51f2a5e73249cdd7f65d97b5f9bfad0c524a8f2a9038b88b6\",\n+}\n",
+   "workflow": "name: Attribution\non:\n  pull_request_target:\njobs:\n  check:\n    steps:\n      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4.2.1\n      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@edcdeb9f0ed59b4b99b3a268bd61402584bd0075\n",
+   "baseline": "CANONICAL_SHA256 = {\n    \".github/workflows/attribution-policy.yml\": \"30886bc8d84fa2d51f2a5e73249cdd7f65d97b5f9bfad0c524a8f2a9038b88b6\",\n}\n"
+  },
+  {
+   "mode": "mixed_case",
+   "head": "34fa17ed4a42d732715fe2d58003b9a4fe560bf8",
+   "code": 0,
+   "stdout": "attribution pin a8108ff4fed6dd976d5becbed84d38f6df9f40a8 is stale; wrote {patch}\n",
+   "stderr": "",
+   "patch": "diff --git a/.github/workflows/attribution-policy.yml b/.github/workflows/attribution-policy.yml\nindex d2cae59..f76a879 100644\n--- a/.github/workflows/attribution-policy.yml\n+++ b/.github/workflows/attribution-policy.yml\n@@ -5,4 +5,4 @@ jobs:\n   check:\n     steps:\n       - uses: RyanDuguid/checkout@1111111111111111111111111111111111111111 # v4.2.1\n-      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@a8108ff4fed6dd976d5becbed84d38f6df9f40a8\n+      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@34fa17ed4a42d732715fe2d58003b9a4fe560bf8\ndiff --git a/tests/test_repository_baseline.sh b/tests/test_repository_baseline.sh\nindex 5603a64..9582a5d 100644\n--- a/tests/test_repository_baseline.sh\n+++ b/tests/test_repository_baseline.sh\n@@ -1,3 +1,3 @@\n CANONICAL_SHA256 = {\n-    \".github/workflows/attribution-policy.yml\": \"202e697bec6294f1e00690164155ce13ebea5ef8db32010781b58227433458eb\",\n+    \".github/workflows/attribution-policy.yml\": \"9919bcc59b40bb4493192cfa2625a724eb149ec87629e3351b6e8dd30515c8b8\",\n }\n",
+   "workflow": "name: Attribution\non:\n  pull_request_target:\njobs:\n  check:\n    steps:\n      - uses: RyanDuguid/checkout@1111111111111111111111111111111111111111 # v4.2.1\n      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@34fa17ed4a42d732715fe2d58003b9a4fe560bf8\n",
+   "baseline": "CANONICAL_SHA256 = {\n    \".github/workflows/attribution-policy.yml\": \"9919bcc59b40bb4493192cfa2625a724eb149ec87629e3351b6e8dd30515c8b8\",\n}\n"
+  },
+  {
+   "mode": "dot_patch",
+   "head": "091fe57dfefd7f48df4f6801df24ba6cff8b3d8d",
+   "code": 0,
+   "stdout": "attribution pin a8108ff4fed6dd976d5becbed84d38f6df9f40a8 is stale; wrote out.patch\n",
+   "stderr": "",
+   "patch": "diff --git a/.github/workflows/attribution-policy.yml b/.github/workflows/attribution-policy.yml\nindex 343155f..07d141e 100644\n--- a/.github/workflows/attribution-policy.yml\n+++ b/.github/workflows/attribution-policy.yml\n@@ -5,4 +5,4 @@ jobs:\n   check:\n     steps:\n       - uses: actions/checkout@1111111111111111111111111111111111111111 # v4.2.1\n-      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@a8108ff4fed6dd976d5becbed84d38f6df9f40a8\n+      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@091fe57dfefd7f48df4f6801df24ba6cff8b3d8d\ndiff --git a/tests/test_repository_baseline.sh b/tests/test_repository_baseline.sh\nindex 4865fab..8b091a2 100644\n--- a/tests/test_repository_baseline.sh\n+++ b/tests/test_repository_baseline.sh\n@@ -1,3 +1,3 @@\n CANONICAL_SHA256 = {\n-    \".github/workflows/attribution-policy.yml\": \"4e49925cb016935c70908570dbfe062a8ac709ca0f7c1c70567edbcd0263a792\",\n+    \".github/workflows/attribution-policy.yml\": \"ce051cf8625b7dae3f19020fa19e7775a13a4656564667a95c2d7bd5479d0f8c\",\n }\n",
+   "workflow": "name: Attribution\non:\n  pull_request_target:\njobs:\n  check:\n    steps:\n      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4.2.1\n      - uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@091fe57dfefd7f48df4f6801df24ba6cff8b3d8d\n",
+   "baseline": "CANONICAL_SHA256 = {\n    \".github/workflows/attribution-policy.yml\": \"ce051cf8625b7dae3f19020fa19e7775a13a4656564667a95c2d7bd5479d0f8c\",\n}\n"
+  }
+ ],
+ "publish": [
+  {
+   "name": "stale_action",
+   "stale_reason": "action",
+   "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+   "target": "999ab959704577e479a12f613968be6414c8c5f5",
+   "current": "30dea3b6c51d05f15d1521b89960c7ea254e692f",
+   "rules": [],
+   "code": 1,
+   "stdout": "",
+   "stderr": "main no longer descends from 999ab959704577e479a12f613968be6414c8c5f5 with the same action and workflow; rerun this workflow to repin to main\n",
+   "calls": []
+  },
+  {
+   "name": "stale_workflow",
+   "stale_reason": "workflow",
+   "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+   "target": "999ab959704577e479a12f613968be6414c8c5f5",
+   "current": "0625c21587846454cc53365224b2d16d11d75d54",
+   "rules": [],
+   "code": 1,
+   "stdout": "",
+   "stderr": "main no longer descends from 999ab959704577e479a12f613968be6414c8c5f5 with the same action and workflow; rerun this workflow to repin to main\n",
+   "calls": []
+  },
+  {
+   "name": "stale_baseline",
+   "stale_reason": "baseline",
+   "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+   "target": "999ab959704577e479a12f613968be6414c8c5f5",
+   "current": "06980ac5108e2ade854ef078c396506777949db7",
+   "rules": [],
+   "code": 1,
+   "stdout": "",
+   "stderr": "main no longer descends from 999ab959704577e479a12f613968be6414c8c5f5 with the same action and workflow; rerun this workflow to repin to main\n",
+   "calls": []
+  },
+  {
+   "name": "stale_non_ancestor",
+   "stale_reason": "non_ancestor",
+   "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+   "target": "4379b1ff6d209799ef24f0a4244571e87ff3d4ce",
+   "current": "a8108ff4fed6dd976d5becbed84d38f6df9f40a8",
+   "rules": [],
+   "code": 1,
+   "stdout": "",
+   "stderr": "main no longer descends from 4379b1ff6d209799ef24f0a4244571e87ff3d4ce with the same action and workflow; rerun this workflow to repin to main\n",
+   "calls": []
+  },
+  {
+   "name": "pub_open",
+   "stale_reason": null,
+   "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+   "target": "999ab959704577e479a12f613968be6414c8c5f5",
+   "current": "999ab959704577e479a12f613968be6414c8c5f5",
+   "rules": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdout": "[]"
+    },
+    {
+     "args": [
+      "api",
+      "--method",
+      "POST",
+      "repos/o/r/issues",
+      "--input",
+      "-"
+     ],
+     "stdout": "{\"number\": 12}"
+    }
+   ],
+   "code": 0,
+   "stdout": "opened #12\n",
+   "stderr": "",
+   "calls": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdin": ""
+    },
+    {
+     "args": [
+      "api",
+      "--method",
+      "POST",
+      "repos/o/r/issues",
+      "--input",
+      "-"
+     ],
+     "stdin": "{\"title\": \"Repin the attribution action\", \"body\": \"`.github/actions/no-ai-attribution` changed, and `.github/workflows/attribution-policy.yml` no longer pins a commit carrying it. Consumers run the pinned action, and push CI on main fails `tests/test_attribution_pin.py` until the workflow is repinned to `999ab959704577e479a12f613968be6414c8c5f5`.\\n\\nThe job token cannot push a workflow change, so the repin workflow files the patch here. From a checkout of main that contains that commit:\\n\\n1. Save the patch below as `repin.patch` and run `git apply repin.patch`.\\n2. Run `bash tests/test_repository_baseline.sh` and `python -m unittest discover -s tests -p test_attribution_pin.py`; the workflow ran both on the patched tree before filing this issue.\\n3. Open a pull request that closes this issue, then re-pin consumers as `docs/re-pinning.md` describes.\\n\\n````diff\\n--- a/x\\n+++ b/x\\n@@ -1 +1 @@\\n-a\\n+b\\n````\\n\"}"
+    }
+   ]
+  },
+  {
+   "name": "pub_human",
+   "stale_reason": null,
+   "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+   "target": "999ab959704577e479a12f613968be6414c8c5f5",
+   "current": "999ab959704577e479a12f613968be6414c8c5f5",
+   "rules": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdout": "[{\"number\": 9, \"title\": \"Repin the attribution action\", \"user\": {\"login\": \"octocat\"}}]"
+    }
+   ],
+   "code": 0,
+   "stdout": "left #9: a person opened it\n",
+   "stderr": "",
+   "calls": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdin": ""
+    }
+   ]
+  },
+  {
+   "name": "pub_noop",
+   "stale_reason": null,
+   "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+   "target": "999ab959704577e479a12f613968be6414c8c5f5",
+   "current": "999ab959704577e479a12f613968be6414c8c5f5",
+   "rules": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdout": "[{\"number\": 12, \"title\": \"Repin the attribution action\", \"body\": \"`.github/actions/no-ai-attribution` changed, and `.github/workflows/attribution-policy.yml` no longer pins a commit carrying it. Consumers run the pinned action, and push CI on main fails `tests/test_attribution_pin.py` until the workflow is repinned to `999ab959704577e479a12f613968be6414c8c5f5`.\\n\\nThe job token cannot push a workflow change, so the repin workflow files the patch here. From a checkout of main that contains that commit:\\n\\n1. Save the patch below as `repin.patch` and run `git apply repin.patch`.\\n2. Run `bash tests/test_repository_baseline.sh` and `python -m unittest discover -s tests -p test_attribution_pin.py`; the workflow ran both on the patched tree before filing this issue.\\n3. Open a pull request that closes this issue, then re-pin consumers as `docs/re-pinning.md` describes.\\n\\n````diff\\n--- a/x\\n+++ b/x\\n@@ -1 +1 @@\\n-a\\n+b\\n````\\n\", \"user\": {\"login\": \"github-actions[bot]\"}}]"
+    }
+   ],
+   "code": 0,
+   "stdout": "#12 already carries this patch\n",
+   "stderr": "",
+   "calls": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdin": ""
+    }
+   ]
+  },
+  {
+   "name": "pub_update_crlf",
+   "stale_reason": null,
+   "patch": "--- a/x\r\n+++ b/x\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n",
+   "target": "999ab959704577e479a12f613968be6414c8c5f5",
+   "current": "999ab959704577e479a12f613968be6414c8c5f5",
+   "rules": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdout": "[{\"number\": 12, \"title\": \"Repin the attribution action\", \"body\": \"old\", \"user\": {\"login\": \"github-actions[bot]\"}}]"
+    },
+    {
+     "args": [
+      "api",
+      "--method",
+      "PATCH",
+      "repos/o/r/issues/12",
+      "--input",
+      "-"
+     ],
+     "stdout": "{}"
+    }
+   ],
+   "code": 0,
+   "stdout": "updated #12\n",
+   "stderr": "",
+   "calls": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdin": ""
+    },
+    {
+     "args": [
+      "api",
+      "--method",
+      "PATCH",
+      "repos/o/r/issues/12",
+      "--input",
+      "-"
+     ],
+     "stdin": "{\"body\": \"`.github/actions/no-ai-attribution` changed, and `.github/workflows/attribution-policy.yml` no longer pins a commit carrying it. Consumers run the pinned action, and push CI on main fails `tests/test_attribution_pin.py` until the workflow is repinned to `999ab959704577e479a12f613968be6414c8c5f5`.\\n\\nThe job token cannot push a workflow change, so the repin workflow files the patch here. From a checkout of main that contains that commit:\\n\\n1. Save the patch below as `repin.patch` and run `git apply repin.patch`.\\n2. Run `bash tests/test_repository_baseline.sh` and `python -m unittest discover -s tests -p test_attribution_pin.py`; the workflow ran both on the patched tree before filing this issue.\\n3. Open a pull request that closes this issue, then re-pin consumers as `docs/re-pinning.md` describes.\\n\\n````diff\\n--- a/x\\r\\n+++ b/x\\r\\n@@ -1 +1 @@\\r\\n-a\\r\\n+b\\r\\n````\\n\"}"
+    }
+   ]
+  },
+  {
+   "name": "pub_paginate",
+   "stale_reason": null,
+   "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+   "target": "999ab959704577e479a12f613968be6414c8c5f5",
+   "current": "999ab959704577e479a12f613968be6414c8c5f5",
+   "rules": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdout": "[{\"number\": 1, \"title\": \"Other\"}, {\"number\": 2, \"title\": \"Other\"}, {\"number\": 3, \"title\": \"Other\"}, {\"number\": 4, \"title\": \"Other\"}, {\"number\": 5, \"title\": \"Other\"}, {\"number\": 6, \"title\": \"Other\"}, {\"number\": 7, \"title\": \"Other\"}, {\"number\": 8, \"title\": \"Other\"}, {\"number\": 9, \"title\": \"Other\"}, {\"number\": 10, \"title\": \"Other\"}, {\"number\": 11, \"title\": \"Other\"}, {\"number\": 12, \"title\": \"Other\"}, {\"number\": 13, \"title\": \"Other\"}, {\"number\": 14, \"title\": \"Other\"}, {\"number\": 15, \"title\": \"Other\"}, {\"number\": 16, \"title\": \"Other\"}, {\"number\": 17, \"title\": \"Other\"}, {\"number\": 18, \"title\": \"Other\"}, {\"number\": 19, \"title\": \"Other\"}, {\"number\": 20, \"title\": \"Other\"}, {\"number\": 21, \"title\": \"Other\"}, {\"number\": 22, \"title\": \"Other\"}, {\"number\": 23, \"title\": \"Other\"}, {\"number\": 24, \"title\": \"Other\"}, {\"number\": 25, \"title\": \"Other\"}, {\"number\": 26, \"title\": \"Other\"}, {\"number\": 27, \"title\": \"Other\"}, {\"number\": 28, \"title\": \"Other\"}, {\"number\": 29, \"title\": \"Other\"}, {\"number\": 30, \"title\": \"Other\"}, {\"number\": 31, \"title\": \"Other\"}, {\"number\": 32, \"title\": \"Other\"}, {\"number\": 33, \"title\": \"Other\"}, {\"number\": 34, \"title\": \"Other\"}, {\"number\": 35, \"title\": \"Other\"}, {\"number\": 36, \"title\": \"Other\"}, {\"number\": 37, \"title\": \"Other\"}, {\"number\": 38, \"title\": \"Other\"}, {\"number\": 39, \"title\": \"Other\"}, {\"number\": 40, \"title\": \"Other\"}, {\"number\": 41, \"title\": \"Other\"}, {\"number\": 42, \"title\": \"Other\"}, {\"number\": 43, \"title\": \"Other\"}, {\"number\": 44, \"title\": \"Other\"}, {\"number\": 45, \"title\": \"Other\"}, {\"number\": 46, \"title\": \"Other\"}, {\"number\": 47, \"title\": \"Other\"}, {\"number\": 48, \"title\": \"Other\"}, {\"number\": 49, \"title\": \"Other\"}, {\"number\": 50, \"title\": \"Other\"}, {\"number\": 51, \"title\": \"Other\"}, {\"number\": 52, \"title\": \"Other\"}, {\"number\": 53, \"title\": \"Other\"}, {\"number\": 54, \"title\": \"Other\"}, {\"number\": 55, \"title\": \"Other\"}, {\"number\": 56, \"title\": \"Other\"}, {\"number\": 57, \"title\": \"Other\"}, {\"number\": 58, \"title\": \"Other\"}, {\"number\": 59, \"title\": \"Other\"}, {\"number\": 60, \"title\": \"Other\"}, {\"number\": 61, \"title\": \"Other\"}, {\"number\": 62, \"title\": \"Other\"}, {\"number\": 63, \"title\": \"Other\"}, {\"number\": 64, \"title\": \"Other\"}, {\"number\": 65, \"title\": \"Other\"}, {\"number\": 66, \"title\": \"Other\"}, {\"number\": 67, \"title\": \"Other\"}, {\"number\": 68, \"title\": \"Other\"}, {\"number\": 69, \"title\": \"Other\"}, {\"number\": 70, \"title\": \"Other\"}, {\"number\": 71, \"title\": \"Other\"}, {\"number\": 72, \"title\": \"Other\"}, {\"number\": 73, \"title\": \"Other\"}, {\"number\": 74, \"title\": \"Other\"}, {\"number\": 75, \"title\": \"Other\"}, {\"number\": 76, \"title\": \"Other\"}, {\"number\": 77, \"title\": \"Other\"}, {\"number\": 78, \"title\": \"Other\"}, {\"number\": 79, \"title\": \"Other\"}, {\"number\": 80, \"title\": \"Other\"}, {\"number\": 81, \"title\": \"Other\"}, {\"number\": 82, \"title\": \"Other\"}, {\"number\": 83, \"title\": \"Other\"}, {\"number\": 84, \"title\": \"Other\"}, {\"number\": 85, \"title\": \"Other\"}, {\"number\": 86, \"title\": \"Other\"}, {\"number\": 87, \"title\": \"Other\"}, {\"number\": 88, \"title\": \"Other\"}, {\"number\": 89, \"title\": \"Other\"}, {\"number\": 90, \"title\": \"Other\"}, {\"number\": 91, \"title\": \"Other\"}, {\"number\": 92, \"title\": \"Other\"}, {\"number\": 93, \"title\": \"Other\"}, {\"number\": 94, \"title\": \"Other\"}, {\"number\": 95, \"title\": \"Other\"}, {\"number\": 96, \"title\": \"Other\"}, {\"number\": 97, \"title\": \"Other\"}, {\"number\": 98, \"title\": \"Other\"}, {\"number\": 99, \"title\": \"Other\"}, {\"number\": 100, \"title\": \"Other\"}]"
+    },
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=2"
+     ],
+     "stdout": "[{\"number\": 200, \"title\": \"Repin the attribution action\", \"pull_request\": {}, \"user\": {\"login\": \"github-actions[bot]\"}}, {\"number\": 201, \"title\": \"Repin the attribution action\", \"body\": \"old\", \"user\": {\"login\": \"github-actions[bot]\"}}]"
+    },
+    {
+     "args": [
+      "api",
+      "--method",
+      "PATCH",
+      "repos/o/r/issues/201",
+      "--input",
+      "-"
+     ],
+     "stdout": "{}"
+    }
+   ],
+   "code": 0,
+   "stdout": "updated #201\n",
+   "stderr": "",
+   "calls": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdin": ""
+    },
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=2"
+     ],
+     "stdin": ""
+    },
+    {
+     "args": [
+      "api",
+      "--method",
+      "PATCH",
+      "repos/o/r/issues/201",
+      "--input",
+      "-"
+     ],
+     "stdin": "{\"body\": \"`.github/actions/no-ai-attribution` changed, and `.github/workflows/attribution-policy.yml` no longer pins a commit carrying it. Consumers run the pinned action, and push CI on main fails `tests/test_attribution_pin.py` until the workflow is repinned to `999ab959704577e479a12f613968be6414c8c5f5`.\\n\\nThe job token cannot push a workflow change, so the repin workflow files the patch here. From a checkout of main that contains that commit:\\n\\n1. Save the patch below as `repin.patch` and run `git apply repin.patch`.\\n2. Run `bash tests/test_repository_baseline.sh` and `python -m unittest discover -s tests -p test_attribution_pin.py`; the workflow ran both on the patched tree before filing this issue.\\n3. Open a pull request that closes this issue, then re-pin consumers as `docs/re-pinning.md` describes.\\n\\n````diff\\n--- a/x\\n+++ b/x\\n@@ -1 +1 @@\\n-a\\n+b\\n````\\n\"}"
+    }
+   ]
+  }
+ ],
+ "errors": [
+  {
+   "args": [
+    "prepare",
+    "--target",
+    "bad",
+    "--patch",
+    "{tmp}/err.patch"
+   ],
+   "rules": [],
+   "code": 1
+  },
+  {
+   "args": [
+    "prepare",
+    "--target",
+    "0000000000000000000000000000000000000000",
+    "--patch",
+    "{tmp}/err.patch"
+   ],
+   "rules": [],
+   "code": 1
+  },
+  {
+   "args": [
+    "publish",
+    "--repository",
+    "bad",
+    "--target",
+    "999ab959704577e479a12f613968be6414c8c5f5",
+    "--patch",
+    "{tmp}/err.patch",
+    "--current",
+    "999ab959704577e479a12f613968be6414c8c5f5"
+   ],
+   "rules": [],
+   "code": 1
+  },
+  {
+   "args": [
+    "publish",
+    "--repository",
+    "o/r",
+    "--target",
+    "999ab959704577e479a12f613968be6414c8c5f5",
+    "--patch",
+    "{tmp}/fence.patch",
+    "--current",
+    "999ab959704577e479a12f613968be6414c8c5f5"
+   ],
+   "rules": [],
+   "code": 1
+  },
+  {
+   "args": [
+    "publish",
+    "--repository",
+    "o/r",
+    "--target",
+    "999ab959704577e479a12f613968be6414c8c5f5",
+    "--patch",
+    "{tmp}/missing.patch",
+    "--current",
+    "999ab959704577e479a12f613968be6414c8c5f5"
+   ],
+   "rules": [],
+   "code": 1
+  },
+  {
+   "args": [
+    "publish",
+    "--repository",
+    "o/r",
+    "--target",
+    "999ab959704577e479a12f613968be6414c8c5f5",
+    "--patch",
+    "{tmp}/bin.patch",
+    "--current",
+    "999ab959704577e479a12f613968be6414c8c5f5"
+   ],
+   "rules": [],
+   "code": 1
+  },
+  {
+   "args": [
+    "publish",
+    "--repository",
+    "o/r",
+    "--target",
+    "999ab959704577e479a12f613968be6414c8c5f5",
+    "--patch",
+    "{tmp}/err.patch",
+    "--current",
+    "999ab959704577e479a12f613968be6414c8c5f5"
+   ],
+   "rules": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "code": 1,
+     "stderr": "api down"
+    }
+   ],
+   "code": 1
+  },
+  {
+   "args": [
+    "publish",
+    "--repository",
+    "o/r",
+    "--target",
+    "999ab959704577e479a12f613968be6414c8c5f5",
+    "--patch",
+    "{tmp}/err.patch",
+    "--current",
+    "999ab959704577e479a12f613968be6414c8c5f5"
+   ],
+   "rules": [
+    {
+     "args": [
+      "api",
+      "repos/o/r/issues?state=open&per_page=100&page=1"
+     ],
+     "stdout": "{}"
+    }
+   ],
+   "code": 1
+  },
+  {
+   "args": [
+    "unknown-cmd"
+   ],
+   "rules": [],
+   "code": 2
+  },
+  {
+   "args": [
+    "prepare"
+   ],
+   "rules": [],
+   "code": 2
+  }
+ ]
+}

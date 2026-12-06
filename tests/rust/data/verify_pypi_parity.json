@@ -1,0 +1,1443 @@
+{
+ "cases": [
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 0,
+   "stdout": "verify_pypi: PyPI serves demo-pkg 1.2.3 as built, with provenance from example-owner/demo-pkg at 1111111111111111111111111111111111111111: demo_pkg-1.2.3-py3-none-any.whl, demo_pkg-1.2.3.tar.gz\n",
+   "stderr": "",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3.tar.gz.provenance",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ]
+  },
+  {
+   "scheme": "https",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 0,
+   "stdout": "verify_pypi: PyPI serves demo-pkg 1.2.3 as built, with provenance from example-owner/demo-pkg at 1111111111111111111111111111111111111111: demo_pkg-1.2.3-py3-none-any.whl, demo_pkg-1.2.3.tar.gz\n",
+   "stderr": "",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3.tar.gz.provenance",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      404,
+      {},
+      ""
+     ],
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}]}"
+     ],
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 0,
+   "stdout": "verify_pypi: PyPI serves demo-pkg 1.2.3 as built, with provenance from example-owner/demo-pkg at 1111111111111111111111111111111111111111: demo_pkg-1.2.3-py3-none-any.whl, demo_pkg-1.2.3.tar.gz\n",
+   "stderr": "",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3.tar.gz.provenance",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: PyPI does not serve these files for demo-pkg 1.2.3: ['demo_pkg-1.2.3.tar.gz']\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ]
+   ],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}, {\"filename\": \"demo_pkg-1.2.3-py2-none-any.whl\", \"digests\": {\"sha256\": \"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\"}}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: PyPI serves files for demo-pkg 1.2.3 that were not built: ['demo_pkg-1.2.3-py2-none-any.whl']\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ]
+   ],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"2f05d4b689d270cafb02285f35f44866f7dc8a2d368a3f9d1124373eeab31fb1\"}}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: PyPI serves demo_pkg-1.2.3.tar.gz with SHA-256 2f05d4b689d270cafb02285f35f44866f7dc8a2d368a3f9d1124373eeab31fb1, built d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ]
+   ],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      404,
+      {},
+      ""
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: PyPI does not serve demo-pkg 1.2.3\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ]
+   ],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      503,
+      {},
+      ""
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: {base}/pypi/demo-pkg/1.2.3/json answered HTTP 503\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ]
+   ],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      302,
+      {
+       "Location": "{base}/other"
+      },
+      ""
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: {base}/pypi/demo-pkg/1.2.3/json redirected to {base}/other, outside https://pypi.org\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ]
+   ],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      {
+       "repeat": "x",
+       "count": 16777217
+      }
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: {base}/pypi/demo-pkg/1.2.3/json answered more than 16 MiB\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ]
+   ],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{bad"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: PyPI's JSON for demo-pkg 1.2.3 is not JSON\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ]
+   ],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      404,
+      {},
+      ""
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: PyPI serves no provenance for demo_pkg-1.2.3.tar.gz\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3-py3-none-any.whl.provenance",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"other/repo\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: provenance for demo_pkg-1.2.3.tar.gz names publisher {'kind': 'GitHub', 'repository': 'other/repo', 'workflow': 'release.yml'}, expected {'kind': 'GitHub', 'repository': 'example-owner/demo-pkg', 'workflow': 'release.yml'}\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3-py3-none-any.whl.provenance",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: provenance for demo_pkg-1.2.3.tar.gz was signed at commit 2222222222222222222222222222222222222222, expected 1111111111111111111111111111111111111111\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3-py3-none-any.whl.provenance",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MA4wBwIBAaMCMAAwAAMBAA==\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: provenance for demo_pkg-1.2.3.tar.gz was signed at commit None, expected 1111111111111111111111111111111111111111\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3-py3-none-any.whl.provenance",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqEygxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: signing certificate is not readable: source commit is not a UTF8String\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3-py3-none-any.whl.provenance",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 1,
+    "stderr": "debug\nbad signature\n"
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: provenance for demo_pkg-1.2.3-py3-none-any.whl does not verify: bad signature\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3-py3-none-any.whl.provenance",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 1,
+    "stderr": ""
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: provenance for demo_pkg-1.2.3-py3-none-any.whl does not verify: no message\n",
+   "requests": [
+    [
+     "/pypi/demo-pkg/1.2.3/json",
+     "application/json"
+    ],
+    [
+     "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance",
+     "application/vnd.pypi.integrity.v1+json"
+    ]
+   ],
+   "attest_argv": [
+    "-m",
+    "pypi_attestations",
+    "verify",
+    "pypi",
+    "--repository",
+    "https://github.com/example-owner/demo-pkg",
+    "--provenance-file",
+    "demo_pkg-1.2.3-py3-none-any.whl.provenance",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl"
+   ]
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "../x",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: '../x' is not a valid project name\n",
+   "requests": [],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1/2",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: '1/2' is not a valid version\n",
+   "requests": [],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "bad",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: 'bad' is not an OWNER/REPO repository\n",
+   "requests": [],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "short",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: 'short' is not a full commit SHA\n",
+   "requests": [],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "dir/rel.yml",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3-py3-none-any.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: 'dir/rel.yml' is not a workflow file name\n",
+   "requests": [],
+   "attest_argv": null
+  },
+  {
+   "scheme": "http",
+   "args": [
+    "--project",
+    "demo_pkg",
+    "--version",
+    "1.2.3",
+    "--repository",
+    "example-owner/demo-pkg",
+    "--commit",
+    "1111111111111111111111111111111111111111",
+    "--workflow",
+    "release.yml",
+    "--file",
+    "{tmp}/absent.whl",
+    "--file",
+    "{tmp}/demo_pkg-1.2.3.tar.gz"
+   ],
+   "routes": {
+    "/pypi/demo-pkg/1.2.3/json": [
+     [
+      200,
+      {},
+      "{\"info\": {\"version\": \"1.2.3\"}, \"urls\": [{\"filename\": \"demo_pkg-1.2.3-py3-none-any.whl\", \"digests\": {\"sha256\": \"67c0d8f7de19e30c2d5891030a0b37cbfcdd240852b53055c0b28290ad52290b\"}}, {\"filename\": \"demo_pkg-1.2.3.tar.gz\", \"digests\": {\"sha256\": \"d3d5861e9ea6cbf19696b47dd712a900fbb326192e16813e3e2114bb8117e6ec\"}}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3-py3-none-any.whl/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ],
+    "/integrity/demo-pkg/1.2.3/demo_pkg-1.2.3.tar.gz/provenance": [
+     [
+      200,
+      {},
+      "{\"version\": 1, \"attestation_bundles\": [{\"publisher\": {\"kind\": \"GitHub\", \"repository\": \"example-owner/demo-pkg\", \"workflow\": \"release.yml\"}, \"attestations\": [{\"version\": 1, \"verification_material\": {\"certificate\": \"MEgwQQIBAaM8MDowOAYKKwYBBAGDvzABDQQqDCgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMAADAQA=\"}}]}]}"
+     ]
+    ]
+   },
+   "attest": {
+    "code": 0
+   },
+   "attempts": 3,
+   "delay_ms": 10,
+   "code": 1,
+   "stdout": "",
+   "stderr": "verify_pypi: {tmp}/absent.whl is not a regular distribution file\n",
+   "requests": [],
+   "attest_argv": null
+  }
+ ]
+}
