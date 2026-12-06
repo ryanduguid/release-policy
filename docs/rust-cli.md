@@ -1,10 +1,10 @@
 # The Rust CLI
 
 `release-policy` is a single Rust binary that reimplements the policy scripts
-under `scripts/`. The published `v0.7.0` binary handles `python-release` in
+under `scripts/`. The published `v0.9.0` binary handles `python-release` in
 `release-python.yml` and `build-release-archives` in `publish-archives.yml` and
 `release-binary.yml`. `scripts/gates.sh` uses the same pinned binary for release
-checks.
+checks: each of its gates runs `gates`.
 
 A `v*` tag releases it through this repository's own binary family:
 `.github/workflows/release.yml` calls `release-binary.yml` at a merged commit,
@@ -268,11 +268,21 @@ unchanged except where a difference below says otherwise.
   the function reads its arguments: every value literally, so `--help`, `-h`,
   `--` and hyphen-led values are data; a missing optional value as empty;
   values beyond those the function reads ignored. A missing gate or required
-  argument exits 2, where bash stopped on an unbound variable. The binary
-  download stays in the shell, which the workflows still source. On Unix,
-  `tests/rust/gates.rs`, `tests/rust/gates_github.rs` and
-  `tests/rust/gates_release.rs` run each case through the sourced function
-  too. The GitHub gates call `gh api` (or
+  argument exits 2, where bash stopped on an unbound variable. Since `v0.9.0`
+  each of these functions in `scripts/gates.sh` runs its gate from the pinned
+  binary, with the function's arguments, and strips carriage returns from the
+  gates that print, so the differences below are also those of
+  `scripts/gates.sh` against its earlier shell, which needed Python for
+  `derive_archive_metadata`. The binary download (`release_policy_bin`),
+  `is_safe_skill_path` and the `python-release` wrappers stay in the shell,
+  and every gate now needs the binary: `RELEASE_POLICY_BIN` or the download.
+  The function passes `GH`, `GITHUB_OUTPUT`, `GITHUB_WORKSPACE` and
+  `GITHUB_WORKFLOW_REF` to the binary whenever they are set, exported or
+  not, as the shell read them. On Unix, `tests/rust/gates.rs`,
+  `tests/rust/gates_github.rs` and `tests/rust/gates_release.rs` run each
+  case through the sourced function too, which now checks that wiring; each
+  case states its answer, and `tests/test_gates.sh` holds the function to the
+  earlier shell's cases. The GitHub gates call `gh api` (or
   `$GH`) with the shell's arguments, `--jq` filters included, so gh reads the
   token and handles authentication, pagination, redirects and rate limits as
   it does for the shell; a failed gh call fails the gate. The tests answer
@@ -362,8 +372,8 @@ unchanged except where a difference below says otherwise.
     UTF-8 is compared after replacing those bytes, so it never equals a
     commit and still counts as a release, as in the shell. A
     `GITHUB_WORKFLOW_REF` that is not UTF-8 reads as empty and is refused;
-    bash compared its bytes. `GH` reaches the binary only when exported,
-    where `gates.sh` also reads a shell variable.
+    bash compared its bytes. Run directly, the binary reads `GH` only when
+    exported; `scripts/gates.sh` passes its shell variable on.
   - `notes-header` on a notes file it cannot read exits 1 with
     `first line ''`, where the shell printed sed's error.
   - `archive-metadata` with a source directory it refuses exits 1 even where

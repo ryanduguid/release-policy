@@ -7,7 +7,6 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GATES="$HERE/../scripts/gates.sh"
 FAILURES=0
-command -v python3 >/dev/null 2>&1 || export PYTHON=python
 
 run_case() {
   local name="$1"; shift
@@ -882,7 +881,7 @@ test_rp_bin_shasum_fallback() {
 #!/bin/sh
 printf '%s\n' "\$*" >> "$work/shasum.log"
 read -r digest filename
-if [ "\$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ] && [ "\$filename" = "release-policy" ]; then
+if [ "\$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ] && [ "\$filename" = "release-policy" ]; then
   exit 0
 fi
 exit 1
@@ -995,8 +994,8 @@ EOF
     rm -rf "$work"
     return 1
   fi
-  grep -qx "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
-  grep -qx "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6 release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677 release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3 release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
   [[ ! -e "$dest_bin" ]] || { rm -rf "$work"; return 1; }
   for dl in "$dest_dir"/.dl.*; do
     [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
@@ -1038,10 +1037,10 @@ EOF
 read -r digest filename
 case "$filename" in
   release-policy-*.tar.gz)
-    [ "$digest" = "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca" ]
+    [ "$digest" = "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677" ]
     ;;
   release-policy)
-    [ "$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ] && grep -q 'fresh-bin' "$filename"
+    [ "$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ] && grep -q 'fresh-bin' "$filename"
     ;;
   *) exit 1 ;;
 esac
@@ -1092,16 +1091,16 @@ read -r digest filename
 printf '%s %s\n' "\$digest" "\$filename" >> "$work/sha.log"
 case "\$filename" in
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz)
-    [ "\$digest" = "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca" ]
+    [ "\$digest" = "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677" ]
     ;;
   release-policy)
-    [ "\$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ]
+    [ "\$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ]
     ;;
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc.zip)
-    [ "\$digest" = "659f9aa9129658bcd0b531cc118153b542f127561f2f3cf85893ac1e508f5fe7" ]
+    [ "\$digest" = "c39b31f782879237be60803a59e570fd52356c2c5cf3e16e139edef7be9d12a1" ]
     ;;
   release-policy.exe)
-    [ "\$digest" = "8db19cc3ca4b9e7999357f1bded7fc2ecf2addccb1294c808f7d996959bde558" ]
+    [ "\$digest" = "dc390ef7cda1635607136aceda638f48cec55c69033b6baa62d32fcb8fb8c05d" ]
     ;;
   *) exit 1 ;;
 esac
