@@ -91,8 +91,9 @@ jobs:
     # The publisher's checks, repeated on each binary canary's recorded
     # release, so an advisory published after a release fails this run. The
     # live canary audit fails once a newer release overtakes the recorded one,
-    # so when it passes the recorded release is the latest. A job of its own:
-    # after the live canary audit in checks, a failing pin check skipped it.
+    # so when it passes the recorded release is the latest. A job of its own,
+    # so a failing pin check in the live canary audit (a step in rust) cannot
+    # skip it.
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.live-canary-audit)
@@ -273,7 +274,7 @@ jobs:
           persist-credentials: false
 
       # shellcheck and actionlint do not depend on the Python under test, so
-      # they download and run once, on the 3.14 leg, like the live canary audit.
+      # they download and run once, on the 3.14 leg.
       - name: Download and verify shellcheck
         if: matrix.python == '3.14'
         shell: bash

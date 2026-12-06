@@ -21,10 +21,10 @@ pub(super) enum CheckCommand {
     /// Check a consumer's review index, verdict files and known-unknowns register (scripts/check_reviews.py)
     #[command(name = "check-reviews", alias = "check_reviews")]
     CheckReviews(ReviewsArgs),
-    /// Validate release-family canary pins and live successful-run evidence (scripts/check_canaries.py)
+    /// Validate release-family canary pins and live successful-run evidence
     #[command(name = "check-canaries", alias = "check_canaries")]
     CheckCanaries(CanariesArgs),
-    /// Check a publication candidate for content that must not leave private hands (scripts/check_egress.py)
+    /// Check a publication candidate for content that must not leave private hands
     #[command(name = "check-egress", alias = "check_egress")]
     CheckEgress(EgressArgs),
     /// Check llms.txt in this checkout: its layout, links and named paths, and optionally pinned facts
