@@ -371,6 +371,15 @@ the exit code is unchanged except where a difference below says otherwise.
     version-file must not begin with '-'`, and the composites refuse a
     hyphen-led source directory with `<function>: source-directory must not
     begin with '-'`, where the shell printed `python-release`'s usage error.
+    A lone `-` is the exception: `python-release` reads it as a value, so the
+    shell's `run_release_gates` read a tracked version file named `-` and
+    `write_release_input_outputs` accepted a tracked directory named `-`,
+    where the binary refuses both.
+  - An unknown version parser gives `release-policy: version-parser must be
+    'pyproject' or 'python-literal'` where the shell printed `python-release`'s
+    invalid-value usage text, and a hyphen-led tag prefix gives
+    `release-policy: tag-prefix must be empty or lower-case and hyphenated`
+    where the shell printed its usage error.
   - The composites append their outputs to `GITHUB_OUTPUT` as the shell's
     `echo "<name>=<value>"` lines did, the same names in the same order, in
     one write, and only after every gate passed. `release` and

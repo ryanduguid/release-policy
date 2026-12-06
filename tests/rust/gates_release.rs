@@ -174,9 +174,10 @@ fn clear(head: &str, tags: &[&str]) -> Value {
     json!(rules)
 }
 
-/// A Python project and source archive at the root and in 3 nested
+/// A Python project and source archive at the root and in 4 nested
 /// directories: `example-tool` releases cleanly, `other-tool` is named
-/// `different`, and `bumped` is at 1.2.4. Every release tag below is annotated
+/// `different`, `bumped` is at 1.2.4 and `both` is named `different` at
+/// 1.2.4. Every release tag below is annotated
 /// on the head; `v9.9.9` is lightweight and `v1.2.5` has no notes.
 fn fixture() -> (Repo, String) {
     let repo = Repo::new();
@@ -193,6 +194,7 @@ fn fixture() -> (Repo, String) {
     project("packages/example-tool/", "example_tool", "1.2.3");
     project("packages/other-tool/", "different", "1.2.3");
     project("packages/bumped/", "bumped", "1.2.4");
+    project("packages/both/", "different", "1.2.4");
     let head = repo.commit("init");
     for tag in [
         "v1.2.3",
@@ -200,6 +202,7 @@ fn fixture() -> (Repo, String) {
         "example-tool/v1.2.3",
         "other-tool/v1.2.3",
         "bumped/v1.2.3",
+        "both/v1.2.3",
     ] {
         repo.git(&["tag", "-a", tag, "-m", tag]);
     }
@@ -470,6 +473,59 @@ fn the_release_gates_check_the_release_against_its_tag() {
         let stderr = "gate_clean_tree: working tree has tracked modifications\n";
         let out = check(root, &gate, &rules, &[], (1, stderr, ""), true);
         assert_eq!(out.calls.len(), 1);
+    }
+}
+
+/// A release that fails 2 adjacent gates prints the first one's message, as
+/// the shell does: the order of `release` is pinned pair by pair, which the
+/// single failures above cannot do.
+#[test]
+fn a_release_failing_two_adjacent_gates_reports_the_first() {
+    let (repo, head) = fixture();
+    let root = repo.root();
+    let rules = clear(&head, &["v1.2.3", "v1.2.5", "both/v1.2.3"]);
+    for gate in ["release", "archive-release"] {
+        // A lightweight tag on the wrong commit: not annotated, and moved.
+        let stderr = "gate_annotated_tag: 'v9.9.9' is not an annotated tag object\n";
+        let wrong = args(gate, "v9.9.9", OLD, ".", "");
+        let out = check(root, &wrong, &rules, &[], (1, stderr, ""), true);
+        assert_eq!(out.calls.len(), 0, "{gate:?}");
+        // Identity and version both wrong in a nested project.
+        let kind = if gate == "release" {
+            "pyproject"
+        } else {
+            "wrong"
+        };
+        let file = if gate == "release" {
+            "pyproject.toml"
+        } else {
+            "VERSION"
+        };
+        let both = vec![
+            gate,
+            "both/v1.2.3",
+            &head,
+            REPO,
+            kind,
+            file,
+            "packages/both",
+            "both",
+        ];
+        let stderr = if gate == "release" {
+            "gate_component_identity: distribution identity 'different' != tag-prefix 'both'\n"
+        } else {
+            "gate_component_identity: artifact-stem 'wrong' != tag-prefix 'both'\n"
+        };
+        let out = check(root, &both, &rules, &[], (1, stderr, ""), true);
+        assert_eq!(out.calls.len(), 2, "{gate:?}");
+    }
+    // Notes for another version and a dirty tree: the notes come first.
+    repo.write("VERSION", "9.9.9\n");
+    for gate in ["release", "archive-release"] {
+        let gate = args(gate, "v1.2.5", &head, ".", "");
+        let stderr = "gate_notes_header: first line '# v1.2.3' != '# v1.2.5'\n";
+        let out = check(root, &gate, &rules, &[], (1, stderr, ""), true);
+        assert_eq!(out.calls.len(), 1, "{gate:?}");
     }
 }
 
