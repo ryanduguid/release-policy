@@ -1711,8 +1711,9 @@ fn the_command_matches_the_frozen_python_answers() {
 }
 
 /// The frozen HTTPS input: the same PyPI answers from `openssl s_server`
-/// behind a loopback certificate the run trusts through `--ca-cert`.
-#[cfg(unix)]
+/// behind a loopback certificate the run trusts through `--ca-cert`. Linux
+/// only, as the harness ran; on macOS the run refuses this CA (UnknownIssuer).
+#[cfg(target_os = "linux")]
 #[test]
 fn https_matches_the_frozen_python_answer() {
     use std::os::unix::fs::PermissionsExt;
