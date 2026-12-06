@@ -1,8 +1,9 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! The composites of `scripts/gates.sh`: `run_release_gates`,
-//! `run_archive_release_gates` and `write_release_input_outputs`. Each runs
+//! The composite gates, ported from the shell functions `scripts/gates.sh`
+//! once defined: `run_release_gates`, `run_archive_release_gates` and
+//! `write_release_input_outputs`. Each runs
 //! the ported gates in the shell's order with the shell's arguments, stops at
 //! the first that fails, and writes step outputs only once every gate passed.
 

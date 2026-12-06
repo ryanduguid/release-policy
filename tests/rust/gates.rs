@@ -763,6 +763,23 @@ fn a_failed_git_fails_tag_commit_matches() {
 }
 
 #[test]
+fn the_help_describes_the_gates_the_workflows_call() {
+    let out = support::cli(support::tempdir().path(), &["--help"], "");
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let line = out
+        .stdout
+        .lines()
+        .find(|line| line.trim_start().starts_with("gates "))
+        .unwrap_or_default();
+    assert!(
+        line.ends_with(
+            " The release gates the release workflows call: GATE ARG..., each value read literally"
+        ),
+        "{line:?}"
+    );
+}
+
+#[test]
 fn a_missing_gate_or_argument_is_a_usage_error() {
     let root = support::tempdir();
     let usage = "release-policy: gates needs one of: tag-format, component-identity, annotated-tag, tag-commit-matches, notes-header, clean-tree, archive-metadata, skill-archives, validate-skill-archives, main-matches, main-contains, no-existing-release, release, archive-release, release-inputs\n";

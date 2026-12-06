@@ -1,9 +1,9 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! The release gates of `scripts/gates.sh` that read only the checkout. Each
-//! returns what the shell function prints, or the text it writes to stderr
-//! before returning 1. The gates that ask GitHub are in `gates_github`.
+//! The release gates that read only the checkout, ported from the shell
+//! functions `scripts/gates.sh` once defined. Each returns what the shell
+//! function printed, or the text it wrote to stderr before returning 1. The gates that ask GitHub are in `gates_github`.
 
 use crate::{Result, common::*, py, release::*};
 use std::path::Path;
