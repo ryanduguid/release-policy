@@ -382,7 +382,11 @@ fn archives_match_the_frozen_python_builder_output() {
     fixed_git(repo.root(), &["add", "-A"]);
     fixed_git(
         repo.root(),
-        &["update-index", "--chmod=+x", "fixtures/demo-pkg/scripts/run.sh"],
+        &[
+            "update-index",
+            "--chmod=+x",
+            "fixtures/demo-pkg/scripts/run.sh",
+        ],
     );
     fixed_git(repo.root(), &["commit", "-q", "-m", "fixture"]);
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), PYTHON_FIXTURE_HEAD);
@@ -419,10 +423,7 @@ fn archives_match_the_frozen_python_builder_output() {
                 tar,
                 "{source} {zone}"
             );
-            assert_eq!(
-                zip_files(&archive(".zip")),
-                tar_files(&archive(".tar.gz"))
-            );
+            assert_eq!(zip_files(&archive(".zip")), tar_files(&archive(".tar.gz")));
         }
     }
 }
@@ -433,8 +434,7 @@ fn archives_match_the_frozen_python_builder_output() {
 #[test]
 fn nested_publication_output_template_lands_in_the_component() {
     let workflow =
-        std::fs::read_to_string(checkout().join(".github/workflows/publish-archives.yml"))
-            .unwrap();
+        std::fs::read_to_string(checkout().join(".github/workflows/publish-archives.yml")).unwrap();
     let template = workflow
         .split("--output-base \"")
         .nth(1)

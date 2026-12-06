@@ -3,19 +3,16 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import time
 import unittest
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -38,10 +35,6 @@ CORE_INPUTS = (
 )
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _zip_files(path: Path) -> dict[str, bytes]:
     with zipfile.ZipFile(path) as archive:
         return {
@@ -49,19 +42,6 @@ def _zip_files(path: Path) -> dict[str, bytes]:
             for item in archive.infolist()
             if not item.is_dir()
         }
-
-
-def _tar_files(path: Path) -> dict[str, bytes]:
-    files: dict[str, bytes] = {}
-    with tarfile.open(path, "r:gz") as archive:
-        for item in archive.getmembers():
-            if not item.isfile():
-                continue
-            stream = archive.extractfile(item)
-            if stream is None:
-                raise AssertionError(f"could not read {item.name}")
-            files[item.name] = stream.read()
-    return files
 
 
 def publication_shell_code(entry: str) -> str:
