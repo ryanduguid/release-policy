@@ -235,18 +235,118 @@ fn every_rule_table_alternative_is_refused_and_its_near_miss_accepted() {
     ];
     const SESSION_KEYS: &[&str] = &[
         "session-id",
+        "session_id",
+        "session id",
         "thread-id",
+        "thread_id",
+        "thread id",
         "session",
         "run",
         "thread",
         "trace",
         "id",
     ];
+    const SESSION_SEPS: &[&str] = &["-", "_", " ", ""];
+    const AI_NAMES: &[&str] = &[
+        "anthropic",
+        "codex",
+        "openai",
+        "cursor",
+        "nousresearch",
+        "copilot",
+        "chatgpt",
+        "codeium",
+        "windsurf",
+        "antigravity",
+        "aider",
+        "qodo",
+        "openhands",
+        "claude-agent[bot]",
+        "anthropic_code",
+        "codex bot[bot]",
+        "openai[bot]",
+        "cursor-agent[bot]",
+        "hermes_code",
+        "nousresearch bot[bot]",
+        "copilot[bot]",
+        "chatgpt-agent[bot]",
+        "gemini_code",
+        "devin bot[bot]",
+        "codeium[bot]",
+        "windsurf-agent[bot]",
+        "antigravity_code",
+        "aider bot[bot]",
+        "qodo[bot]",
+        "openhands-agent[bot]",
+        "cascade_code",
+        "qoder bot[bot]",
+        "opencode[bot]",
+        "grok-agent[bot]",
+        "factory-droid_code",
+        "factory.ai bot[bot]",
+        "ampcode.com[bot]",
+        "google-labs-jules-agent[bot]",
+        "junie@jetbrains.com_code",
+        "kiro-agent bot[bot]",
+        "kiro.dev[bot]",
+        "claude-a[bot]",
+        "anthropic_z[bot]",
+        "codex 0[bot]",
+        "openai-9[bot]",
+        "cursor-a[bot]",
+        "hermes_z[bot]",
+        "nousresearch 0[bot]",
+        "copilot-9[bot]",
+        "chatgpt-a[bot]",
+        "gemini_z[bot]",
+        "devin 0[bot]",
+        "codeium-9[bot]",
+        "windsurf-a[bot]",
+        "antigravity_z[bot]",
+        "aider 0[bot]",
+        "qodo-9[bot]",
+        "openhands-a[bot]",
+        "cascade_z[bot]",
+        "qoder 0[bot]",
+        "opencode-9[bot]",
+        "grok-a[bot]",
+        "factory-droid_z[bot]",
+        "factory.ai 0[bot]",
+        "ampcode.com-9[bot]",
+        "google-labs-jules-a[bot]",
+        "junie@jetbrains.com_z[bot]",
+        "kiro-agent 0[bot]",
+        "kiro.dev-9[bot]",
+        "claude opus",
+        "claude opus 0",
+        "claude sonnet 5.5",
+        "claude sonnet 9",
+        "claude haiku",
+        "claude haiku .",
+        "claude fable",
+        "hermes review",
+        "review bot",
+        "review agent",
+        "review fixes",
+        "openai-codex[bot]",
+        "openai_codex",
+        "openai codex[bot]",
+        "github-copilot",
+        "github_copilot[bot]",
+        "github copilot",
+        "qodo-code-review[bot]",
+        "qodo_code_review",
+        "qodo code review[bot]",
+        "gemini-code-assist",
+        "gemini_code_assist[bot]",
+        "gemini code assist",
+    ];
     const BLOCKED_EMAILS: &[&str] = &[
         "noreply@anthropic.com",
         "openhands@all-hands.dev",
         "cascade@windsurf.com",
     ];
+    let mut count = 0usize;
     let msg_refused = |msg: &str| {
         !check(&Input {
             message: msg.as_bytes(),
@@ -285,16 +385,19 @@ fn every_rule_table_alternative_is_refused_and_its_near_miss_accepted() {
         assert!(!author_refused(&format!(
             "{v} agents <a@example.com> 1 +0000"
         )));
+        count += 8;
     }
     for d in DOMAINS {
         assert!(msg_refused(&format!("Fix\n\nhttps://{d}/x\n")));
         assert!(!msg_refused(&format!("Fix\n\nhttps://{d}.example/x\n")));
+        count += 2;
     }
     for verb in VERBS {
         let titled = format!("{}{}", verb[..1].to_uppercase(), &verb[1..]);
         assert!(msg_refused(&format!("Fix\n\n{titled}-by: Devin\n")));
         assert!(msg_refused(&format!("Fix\n\nDocs {verb}, with Devin\n")));
         assert!(!msg_refused(&format!("Fix\n\n{titled}-by: Ryan Duguid\n")));
+        count += 3;
     }
     for (line, refused) in [
         ("Docs generated via Devin", true),
@@ -313,45 +416,38 @@ fn every_rule_table_alternative_is_refused_and_its_near_miss_accepted() {
         ("Docs generated with the bot Devin", true),
     ] {
         assert_eq!(msg_refused(&format!("Fix\n\n{line}\n")), refused, "{line}");
+        count += 1;
     }
-    for key in SESSION_KEYS {
-        assert!(msg_refused(&format!("Fix\n\nCodex-{key}: 019a\n")));
-        assert!(!msg_refused(&format!("Fix\n\nRyan-{key}: 019a\n")));
+    for sep in SESSION_SEPS {
+        for key in SESSION_KEYS {
+            assert!(
+                msg_refused(&format!("Fix\n\nCodex{sep}{key}: 019a\n")),
+                "Codex{sep}{key}"
+            );
+            assert!(
+                !msg_refused(&format!("Fix\n\nRyan{sep}{key}: 019a\n")),
+                "Ryan{sep}{key}"
+            );
+            count += 2;
+        }
     }
-    for name in [
-        "anthropic",
-        "codex",
-        "openai",
-        "cursor",
-        "nousresearch",
-        "copilot",
-        "chatgpt",
-        "codeium",
-        "windsurf",
-        "antigravity",
-        "aider",
-        "qodo",
-        "openhands",
-        "claude opus",
-        "claude sonnet 5.5",
-        "claude haiku",
-        "claude fable",
-        "hermes review",
-        "review bot",
-        "review agent",
-        "review fixes",
-        "openai-codex[bot]",
-        "github-copilot[bot]",
-        "qodo-code-review[bot]",
-        "gemini-code-assist[bot]",
-    ] {
-        assert!(author_refused(&format!("{name} <a@example.com> 1 +0000")));
-        assert!(!author_refused(&format!("{name}x <a@example.com> 1 +0000")));
+    for name in AI_NAMES {
+        assert!(
+            author_refused(&format!("{name} <a@example.com> 1 +0000")),
+            "expected AI name refusal for {name:?}"
+        );
+        assert!(
+            !author_refused(&format!("{name}x <a@example.com> 1 +0000")),
+            "expected near-miss acceptance for {name:?}"
+        );
+        count += 2;
     }
     for email in BLOCKED_EMAILS {
         assert!(author_refused(&format!("Ryan <{email}> 1 +0000")));
         assert!(!author_refused(&format!("Ryan <{email}.example> 1 +0000")));
+        count += 2;
     }
+    assert_eq!(count, 604);
 }
 
 fn assert_matches_python(cases: &[Value]) {

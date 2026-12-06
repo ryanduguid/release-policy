@@ -22,10 +22,17 @@ for test in "$repo"/tests/test_commit_msg_hook*.sh; do
 done
 
 report=$out/kcov/commit-msg
-cp "$report/codecov.json" "$out/codecov.json"
+real_repo=$(cd "$repo" && pwd -P)
+jq --arg prefix "${repo%/}/" --arg real_prefix "${real_repo%/}/" \
+	'.coverage |= with_entries(.key |= (ltrimstr($prefix) | ltrimstr($real_prefix)))' \
+	"$report/codecov.json" > "$out/codecov.json"
 jq -r '"commit-msg: \(.covered_lines) of \(.total_lines) lines ran (\(.percent_covered)%)"' "$report/coverage.json"
+if ! jq -e '.coverage[".githooks/commit-msg"] != null' "$out/codecov.json" >/dev/null; then
+	echo "commit-msg: coverage report missing .githooks/commit-msg" >&2
+	status=1
+fi
 if ! jq -e '.total_lines > 0 and .covered_lines == .total_lines' "$report/coverage.json" >/dev/null; then
-	echo "commit-msg: lines never run: $(jq -r '[.coverage[] | to_entries[] | select(.value == 0) | .key] | join(", ")' "$report/codecov.json")"
+	echo "commit-msg: lines never run: $(jq -r '[.coverage[] | to_entries[] | select(.value == 0) | .key] | join(", ")' "$out/codecov.json")"
 	status=1
 fi
 exit "$status"
