@@ -301,10 +301,20 @@ fn skill_release_guard_command_accepts_a_supported_mode() {
     let repo = Repo::new();
     let out = cli(
         repo.root(),
-        &["verify-skills", "guard-release", "--mode", MODE, "--tag", "v1.2.3"],
+        &[
+            "verify-skills",
+            "guard-release",
+            "--mode",
+            MODE,
+            "--tag",
+            "v1.2.3",
+        ],
         "",
     );
-    assert_eq!((out.code, out.stdout.as_str(), out.stderr.as_str()), (0, "", ""));
+    assert_eq!(
+        (out.code, out.stdout.as_str(), out.stderr.as_str()),
+        (0, "", "")
+    );
 }
 
 /// The command half of tests/test_skill_workflows.py's
@@ -314,7 +324,14 @@ fn release_guard_always_runs_and_fails_the_frozen_tag() {
     let repo = Repo::new();
     let out = cli(
         repo.root(),
-        &["verify-skills", "guard-release", "--mode", MODE, "--tag", "v0.1.0"],
+        &[
+            "verify-skills",
+            "guard-release",
+            "--mode",
+            MODE,
+            "--tag",
+            "v0.1.0",
+        ],
         "",
     );
     assert_eq!(out.code, 1);
