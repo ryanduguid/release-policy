@@ -141,7 +141,7 @@ name = "commit_msg"
 path = "tests/rust/commit_msg.rs"
 
 # Unoptimised, these take about 7 seconds to compile commit-msg's Unicode
-# patterns on each run, and the hook parity run starts the debug binary 100 times.
+# patterns on each run, and the hook test suite starts the binary ~100 times.
 [profile.dev.package.regex-syntax]
 opt-level = 3
 

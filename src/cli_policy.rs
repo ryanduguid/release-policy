@@ -30,7 +30,7 @@ pub(super) enum CheckCommand {
     /// Check llms.txt in this checkout: its layout, links and named paths, and optionally pinned facts
     #[command(name = "check-llms")]
     CheckLlms(super::cli_llms::LlmsArgs),
-    /// Require the consumer's mandatory checks to have succeeded for the exact release commit (scripts/required_checks.py)
+    /// Require the consumer's mandatory checks to have succeeded for the exact release commit
     #[command(name = "required-checks", alias = "required_checks")]
     RequiredChecks(RequiredArgs),
     /// Verify a published crate against its approved SHA-256 checksum

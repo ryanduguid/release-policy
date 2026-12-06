@@ -1,3 +1,4 @@
+# removed-jobs: fuzzing
 name: CI
 
 on:
@@ -24,37 +25,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  fuzzing:
-    name: fuzz policy parsers
-    # A 60-second random exploration is not a repeatable merge gate, so it
-    # runs after merge, weekly and on demand rather than on pull requests.
-    if: github.event_name != 'pull_request'
-    timeout-minutes: 5
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
-      - name: Install the pinned fuzzer
-        run: >-
-          python -m pip install --require-hashes --only-binary :all:
-          --requirement requirements-fuzz.txt
-
-      - name: Fuzz pure policy parsers
-        run: >-
-          python -m fuzz.policy_parsers fuzz/corpus
-          -max_total_time=60 -max_len=4096 -timeout=2 -rss_limit_mb=1024
-
   rust-fuzzing:
     name: fuzz the Rust policy parsers
-    # The same 60-second exploration, over the same corpus, for the Rust CLI.
+    # A 60-second random exploration is not a repeatable merge gate, so it
+    # runs after merge, weekly and on demand rather than on pull requests.
     if: github.event_name != 'pull_request'
     timeout-minutes: 20
     runs-on: ubuntu-latest
@@ -287,7 +261,7 @@ jobs:
       - name: Shellcheck the scripts and tests
         if: matrix.python == '3.14'
         run: |
-          "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x scripts/*.sh tests/*.sh .github/actions/secrets-scan/*.sh scripts/commit-msg
+          "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x scripts/*.sh tests/*.sh .github/actions/secrets-scan/*.sh scripts/commit-msg .githooks/commit-msg tests/coverage/measure.sh tests/coverage/hook
 
       - name: Download and verify actionlint
         if: matrix.python == '3.14'
@@ -337,7 +311,13 @@ jobs:
         run: bash tests/test_gates.sh
 
       - name: Run commit-msg hook tests
-        run: bash tests/test_commit_msg_hook.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          rp="$(release_policy_bin)"
+          PATH="$(dirname "$rp"):$PATH" bash tests/test_commit_msg_hook.sh
 
       - name: Run policy tests with scoped branch coverage
         run: >-
@@ -421,7 +401,14 @@ jobs:
 
       - name: Run commit-msg hook tests
         if: matrix.part == 'gates'
-        run: bash tests/test_commit_msg_hook.sh
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          rp="$(release_policy_bin)"
+          rp_dir="$(dirname "$rp")"
+          case "${OSTYPE:-}" in msys*|cygwin*) rp_dir="$(cygpath -u "$rp_dir")" ;; esac
+          PATH="$rp_dir:$PATH" bash tests/test_commit_msg_hook.sh
 
       - name: Run determinism test
         if: matrix.part == 'gates'
@@ -452,8 +439,6 @@ jobs:
       CARGO_LLVM_COV_TARGET_DIR: target/llvm-cov-target
       # rust-toolchain.toml pins the same release.
       RUST_TOOLCHAIN: "1.99.1"
-      # The commit-msg corpus test fails without its file on this leg.
-      COMMIT_MSG_CORPUS_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -480,11 +465,10 @@ jobs:
       - name: Lint the CLI and its tests
         run: cargo clippy --locked --all-targets -- -D warnings
 
-      # The corpus test in tests/rust/commit_msg.rs compares the Rust
-      # commit-msg check with these answers in one process. CPython 3.15 gives
-      # them, as src/pyunicode.rs and src/pyunicodedata.rs copy its tables; it
-      # stays off PATH so the tests keep the runner's Python.
-      - name: Set up Python for the commit-msg corpus
+      # CPython 3.15 gives the Unicode tables src/pyunicode.rs and
+      # src/pyunicodedata.rs copy; it stays off PATH so the tests keep the
+      # runner's Python.
+      - name: Set up Python for Unicode table verification
         if: runner.os == 'Linux'
         id: corpus-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -492,22 +476,16 @@ jobs:
           python-version: "3.15"
           update-environment: false
 
-      # The committed goldens and Unicode tables must be what this CPython
-      # gives now, so a change to the Python hook or a new Python cannot leave
-      # them stale.
-      - name: Record the Python commit-msg check's answers on the generated corpus
+      # The committed Unicode tables must be what this CPython gives now, so a
+      # new Python cannot leave them stale.
+      - name: Verify src/pyunicodedata.rs matches CPython 3.15
         if: runner.os == 'Linux'
         env:
           PY: ${{ steps.corpus-python.outputs.python-path }}
         run: |
-          LD_LIBRARY_PATH="$(dirname "$(dirname "$PY")")/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          export LD_LIBRARY_PATH
-          "$PY" -I tests/parity/commit_msg_goldens.py --corpus "$RUNNER_TEMP/commit_msg_corpus.json"
-          echo "COMMIT_MSG_CORPUS=$RUNNER_TEMP/commit_msg_corpus.json" >>"$GITHUB_ENV"
-          "$PY" -I tests/parity/commit_msg_goldens.py
           "$PY" -I tests/parity/pyunicodedata_tables.py
           rustfmt --edition 2024 src/pyunicodedata.rs
-          git diff --exit-code -- tests/rust/data/commit_msg_goldens.json src/pyunicodedata.rs
+          git diff --exit-code -- src/pyunicodedata.rs
 
       # The floor is the measured line coverage, rounded down (92.15% on
       # 19 October 2026). Raise it with the tests, never lower it to pass.
@@ -571,17 +549,11 @@ jobs:
             python "tests/parity/$harness.py" --binary target/debug/release-policy
           done
 
-      # The commit-msg hook's Python runs on CPython 3.15, whose Unicode tables
-      # src/pyunicode.rs and src/pyunicodedata.rs copy.
-      - name: Set up Python for the commit-msg parity run
+      - name: Run the commit-msg hook tests against the built binary
         if: runner.os == 'Linux'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-
-      - name: Compare the Rust commit-msg check with the Python hook
-        if: runner.os == 'Linux'
-        run: bash tests/test_commit_msg_parity.sh target/debug
+        run: |
+          PATH="$PWD/target/debug:$PATH" bash tests/test_commit_msg_hook.sh
+          PATH="$PWD/target/debug:$PATH" bash tests/test_commit_msg_hook_cases.sh
 
       # A second, release-profile compile that no CI step uses, so pull requests
       # skip it; the tests already run the debug binary. Main, the weekly run
@@ -983,4 +955,4 @@ jobs:
           . scripts/gates.sh
           rp="$(release_policy_bin)"
           "$rp" check-gates .github/workflows/ci.yml ci-gates \
-            --exempt fuzzing --exempt rust-fuzzing --exempt release-audit --exempt pin-lag --exempt codecov
+            --exempt rust-fuzzing --exempt release-audit --exempt pin-lag --exempt codecov

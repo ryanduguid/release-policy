@@ -29,7 +29,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from required_checks import _FULL_SHA, _REPOSITORY
+_FULL_SHA = re.compile(r"[0-9a-f]{40}\Z")
+_REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 
 MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 PR_AGENT_SHA = "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf"
