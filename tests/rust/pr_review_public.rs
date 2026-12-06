@@ -34,7 +34,10 @@ fn caller() -> Vec<(String, String)> {
             "GITHUB_WORKFLOW_REF",
             "ryanduguid/release-policy/.github/workflows/pr-review-central.yml@refs/heads/main",
         ),
-        ("GITHUB_WORKFLOW_SHA", "0123456789abcdef0123456789abcdef01234567"),
+        (
+            "GITHUB_WORKFLOW_SHA",
+            "0123456789abcdef0123456789abcdef01234567",
+        ),
         ("GITHUB_RUN_ID", "98765"),
         ("GH_TOKEN", SECRET),
         ("GITHUB_TOKEN", SECRET),
@@ -58,9 +61,16 @@ fn policy_with(field: &str, value: &str) -> Vec<u8> {
 }
 
 fn gate_args(extra: &[&str]) -> Vec<OsString> {
-    let mut args: Vec<OsString> = ["gate", "--url", URL, "--policy", "policy.json", "--policy-sha"]
-        .map(OsString::from)
-        .to_vec();
+    let mut args: Vec<OsString> = [
+        "gate",
+        "--url",
+        URL,
+        "--policy",
+        "policy.json",
+        "--policy-sha",
+    ]
+    .map(OsString::from)
+    .to_vec();
     args.push("a".repeat(40).into());
     args.extend(extra.iter().map(OsString::from));
     args
@@ -100,7 +110,11 @@ fn run(program: &[OsString], cwd: &Path, env: &[(String, String)]) -> (i32, Stri
         .output()
         .unwrap();
     let text = |raw: Vec<u8>| String::from_utf8(raw).unwrap().replace("\r\n", "\n");
-    (out.status.code().unwrap_or(-1), text(out.stdout), text(out.stderr))
+    (
+        out.status.code().unwrap_or(-1),
+        text(out.stdout),
+        text(out.stderr),
+    )
 }
 
 fn binary() -> OsString {
@@ -119,7 +133,11 @@ fn case(dir: &Path, args: &[OsString], env: &[(String, String)], code: &str) {
     } else {
         format!("Public PR review failed: {code}\n")
     };
-    assert_eq!(got, (i32::from(!code.is_empty()), String::new(), stderr), "{args:?}");
+    assert_eq!(
+        got,
+        (i32::from(!code.is_empty()), String::new(), stderr),
+        "{args:?}"
+    );
     assert!(!got.2.contains(SECRET));
     assert_eq!(tree(dir), before, "{args:?} wrote a file");
     #[cfg(unix)]
@@ -141,14 +159,16 @@ fn policy_case(policy: &[u8], code: &str) {
 #[test]
 fn a_valid_dispatch_passes_silently() {
     policy_case(format!("{POLICY}}}").as_bytes(), "");
-    let real = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/pr-review-policy.json"));
+    let real =
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/pr-review-policy.json"));
     policy_case(&real.unwrap(), "");
 }
 
 #[test]
 fn policy_values_follow_python_equality_and_types() {
     // Python's int-to-float conversion overflows from 2**1024 - 2**970.
-    let edge = (num_bigint::BigUint::from(1u8) << 1024u32) - (num_bigint::BigUint::from(1u8) << 970u32);
+    let edge =
+        (num_bigint::BigUint::from(1u8) << 1024u32) - (num_bigint::BigUint::from(1u8) << 970u32);
     let below = (&edge - 1u8).to_string();
     let edge = edge.to_string();
     for (field, value, code) in [
@@ -158,22 +178,46 @@ fn policy_values_follow_python_equality_and_types() {
         ("schema", "2", "unsupported_policy"),
         ("schema", r#""1""#, "unsupported_policy"),
         ("mode", r#""Advisory""#, "unsupported_policy"),
-        ("models", r#"["claude-sonnet-5-5","claude-opus-5-5"]"#, "forbidden_model_or_fallback"),
-        ("models", r#"{"claude-opus-5-5":1,"claude-sonnet-5-5":2}"#, ""),
-        ("models", r#""claude-opus-5-5""#, "forbidden_model_or_fallback"),
+        (
+            "models",
+            r#"["claude-sonnet-5-5","claude-opus-5-5"]"#,
+            "forbidden_model_or_fallback",
+        ),
+        (
+            "models",
+            r#"{"claude-opus-5-5":1,"claude-sonnet-5-5":2}"#,
+            "",
+        ),
+        (
+            "models",
+            r#""claude-opus-5-5""#,
+            "forbidden_model_or_fallback",
+        ),
         ("models", "null", "invalid_input_or_runtime"),
         ("models", "[]", "forbidden_model_or_fallback"),
         ("private_repositories", "0", "private_routes_not_qualified"),
         ("max_review_usd", "3.0", ""),
-        ("max_review_usd", "3.0000000001", "invalid_budget_or_size_limit"),
+        (
+            "max_review_usd",
+            "3.0000000001",
+            "invalid_budget_or_size_limit",
+        ),
         ("max_review_usd", "0", "invalid_budget_or_size_limit"),
         ("max_review_usd", "true", "invalid_budget_or_size_limit"),
         ("max_review_usd", r#""3""#, "invalid_budget_or_size_limit"),
         ("max_review_usd", "1e400", "invalid_budget_or_size_limit"),
         ("max_review_usd", "NaN", "invalid_budget_or_size_limit"),
-        ("max_review_usd", "-Infinity", "invalid_budget_or_size_limit"),
+        (
+            "max_review_usd",
+            "-Infinity",
+            "invalid_budget_or_size_limit",
+        ),
         ("max_review_usd", edge.as_str(), "invalid_input_or_runtime"),
-        ("max_review_usd", below.as_str(), "invalid_budget_or_size_limit"),
+        (
+            "max_review_usd",
+            below.as_str(),
+            "invalid_budget_or_size_limit",
+        ),
         ("max_chunks", "12.0", "non_integer_size_limit"),
         ("max_chunks", "13", "invalid_budget_or_size_limit"),
         ("chunk_bytes", "180001", "invalid_budget_or_size_limit"),
@@ -186,7 +230,10 @@ fn policy_values_follow_python_equality_and_types() {
     let long = |c: &str, n: usize| policy_with("instructions", &format!(r#""{}""#, c.repeat(n)));
     policy_case(&long("é", 8000), "");
     policy_case(&long("x", 8001), "invalid_review_instructions");
-    policy_case(&policy_with("max_chunks", &"9".repeat(5000)), "invalid_input_or_runtime");
+    policy_case(
+        &policy_with("max_chunks", &"9".repeat(5000)),
+        "invalid_input_or_runtime",
+    );
 }
 
 #[test]
@@ -196,16 +243,40 @@ fn prices_need_both_models_with_bounded_input_and_output() {
     for (value, code) in [
         (pair(entry, entry), ""),
         (r#""claude-opus-5-5""#.into(), "invalid_price_ceiling"),
-        (r#"["claude-opus-5-5","claude-sonnet-5-5"]"#.into(), "invalid_input_or_runtime"),
-        (r#"["claude-opus-5-5",null]"#.into(), "invalid_price_ceiling"),
-        (r#"[["claude-opus-5-5"]]"#.into(), "invalid_input_or_runtime"),
+        (
+            r#"["claude-opus-5-5","claude-sonnet-5-5"]"#.into(),
+            "invalid_input_or_runtime",
+        ),
+        (
+            r#"["claude-opus-5-5",null]"#.into(),
+            "invalid_price_ceiling",
+        ),
+        (
+            r#"[["claude-opus-5-5"]]"#.into(),
+            "invalid_input_or_runtime",
+        ),
         ("1".into(), "invalid_input_or_runtime"),
         (pair(r#"{"input":4}"#, entry), "invalid_price_ceiling"),
-        (pair(r#"{"input":4,"output":25.5}"#, entry), "invalid_price_ceiling"),
-        (pair(r#"{"input":0,"output":1}"#, entry), "invalid_price_ceiling"),
-        (pair(r#"["input","output"]"#, entry), "invalid_input_or_runtime"),
-        (pair(entry, r#"{"input":1,"output":1,"cache":1}"#), "invalid_price_ceiling"),
-        (format!(r#"{{"x":{entry},{}"#, &pair(entry, entry)[1..]), "invalid_price_ceiling"),
+        (
+            pair(r#"{"input":4,"output":25.5}"#, entry),
+            "invalid_price_ceiling",
+        ),
+        (
+            pair(r#"{"input":0,"output":1}"#, entry),
+            "invalid_price_ceiling",
+        ),
+        (
+            pair(r#"["input","output"]"#, entry),
+            "invalid_input_or_runtime",
+        ),
+        (
+            pair(entry, r#"{"input":1,"output":1,"cache":1}"#),
+            "invalid_price_ceiling",
+        ),
+        (
+            format!(r#"{{"x":{entry},{}"#, &pair(entry, entry)[1..]),
+            "invalid_price_ceiling",
+        ),
     ] {
         policy_case(&policy_with("prices", &value), code);
     }
@@ -222,13 +293,20 @@ fn malformed_oversized_and_encoded_policies() {
         (b"{".to_vec(), runtime),
         (Vec::new(), runtime),
         (b"\xff{}".to_vec(), runtime),
-        ([b"\xef\xbb\xbf", format!("{POLICY}}}").as_bytes()].concat(), ""),
+        (
+            [b"\xef\xbb\xbf", format!("{POLICY}}}").as_bytes()].concat(),
+            "",
+        ),
     ] {
         policy_case(&text, code);
     }
     let utf16: Vec<u8> = [0xff, 0xfe]
         .into_iter()
-        .chain(format!("{POLICY}}}").encode_utf16().flat_map(u16::to_le_bytes))
+        .chain(
+            format!("{POLICY}}}")
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
         .collect();
     policy_case(&utf16, "");
     let mut padded = format!("{POLICY}}}").into_bytes();
@@ -256,9 +334,17 @@ fn the_caller_must_be_the_central_main_dispatch() {
         }
     }
     for (name, value, code) in [
-        ("GITHUB_WORKFLOW_SHA", "0123456789ABCDEF0123456789abcdef01234567", "invalid_caller_identity"),
+        (
+            "GITHUB_WORKFLOW_SHA",
+            "0123456789ABCDEF0123456789abcdef01234567",
+            "invalid_caller_identity",
+        ),
         ("GITHUB_RUN_ID", "0", "invalid_caller_identity"),
-        ("GITHUB_RUN_ID", "123456789012345678901", "invalid_caller_identity"),
+        (
+            "GITHUB_RUN_ID",
+            "123456789012345678901",
+            "invalid_caller_identity",
+        ),
         ("GITHUB_RUN_ID", "12345678901234567890", ""),
     ] {
         let mut env = caller();
@@ -276,7 +362,10 @@ fn urls_follow_the_script_pattern_and_bounds() {
     for (url, code) in [
         ("https://github.com/a/.../pull/2147483647", ""),
         (long_name.as_str(), ""),
-        ("https://github.com/a/b/pull/2147483648", "invalid_public_pr_url"),
+        (
+            "https://github.com/a/b/pull/2147483648",
+            "invalid_public_pr_url",
+        ),
         ("https://github.com/a/b/pull/0", "invalid_public_pr_url"),
         ("https://github.com/a/b/pull/1/", "invalid_public_pr_url"),
         ("https://github.com/a/../pull/1", "invalid_public_pr_url"),
@@ -284,7 +373,10 @@ fn urls_follow_the_script_pattern_and_bounds() {
         ("https://github.com/-a/b/pull/1", "invalid_public_pr_url"),
         ("http://github.com/a/b/pull/1", "invalid_public_pr_url"),
         ("https://GitHub.com/a/b/pull/1", "invalid_public_pr_url"),
-        ("https://github.com/a/b/pull/\u{663}", "invalid_public_pr_url"),
+        (
+            "https://github.com/a/b/pull/\u{663}",
+            "invalid_public_pr_url",
+        ),
         (too_long.as_str(), "invalid_public_pr_url"),
         ("", "invalid_public_pr_url"),
     ] {
@@ -301,20 +393,64 @@ fn arguments_are_read_in_the_script_order() {
     let sha = "a".repeat(40);
     let with = |args: &[&str]| args.iter().map(OsString::from).collect::<Vec<_>>();
     for (args, code) in [
-        (with(&["gate", "--policy", "policy.json", "--policy-sha", &sha]), "invalid_public_pr_url"),
-        (with(&["--policy=policy.json", "--url", URL, "--policy-sha", &sha, "gate"]), ""),
-        (gate_args(&["--mode", "x", "--mode", "central_public_report_v1"]), ""),
+        (
+            with(&["gate", "--policy", "policy.json", "--policy-sha", &sha]),
+            "invalid_public_pr_url",
+        ),
+        (
+            with(&[
+                "--policy=policy.json",
+                "--url",
+                URL,
+                "--policy-sha",
+                &sha,
+                "gate",
+            ]),
+            "",
+        ),
+        (
+            gate_args(&["--mode", "x", "--mode", "central_public_report_v1"]),
+            "",
+        ),
         (gate_args(&["--mode", "other"]), "unknown_review_mode"),
-        (gate_args(&["--policy-sha", &sha.to_uppercase()]), "invalid_policy_sha"),
-        (gate_args(&["--policy-sha", &format!("{SECRET}{sha}")]), "invalid_policy_sha"),
-        (gate_args(&["--snapshot", "missing/s.json", "--report", "r.json", "--betterleaks", "/none", "--gitleaks-rules", "x"]), ""),
+        (
+            gate_args(&["--policy-sha", &sha.to_uppercase()]),
+            "invalid_policy_sha",
+        ),
+        (
+            gate_args(&["--policy-sha", &format!("{SECRET}{sha}")]),
+            "invalid_policy_sha",
+        ),
+        (
+            gate_args(&[
+                "--snapshot",
+                "missing/s.json",
+                "--report",
+                "r.json",
+                "--betterleaks",
+                "/none",
+                "--gitleaks-rules",
+                "x",
+            ]),
+            "",
+        ),
     ] {
         case(dir.path(), &args, &env, code);
     }
     // The mode is checked before the caller, the policy before its commit.
-    case(dir.path(), &gate_args(&["--mode", SECRET]), &[], "unknown_review_mode");
+    case(
+        dir.path(),
+        &gate_args(&["--mode", SECRET]),
+        &[],
+        "unknown_review_mode",
+    );
     let bad = workspace(&policy_with("schema", "2"));
-    case(bad.path(), &gate_args(&["--policy-sha", "x", "--url", SECRET]), &env, "unsupported_policy");
+    case(
+        bad.path(),
+        &gate_args(&["--policy-sha", "x", "--url", SECRET]),
+        &env,
+        "unsupported_policy",
+    );
 }
 
 #[test]
@@ -349,9 +485,20 @@ fn symlinks_are_followed_and_unread_options_are_never_opened() {
     symlink(root.join("loop"), root.join("loop")).unwrap();
     symlink(root.join("gone"), root.join("dangling")).unwrap();
     std::fs::write(root.join("locked.json"), "{}").unwrap();
-    std::fs::set_permissions(root.join("locked.json"), std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(
+        root.join("locked.json"),
+        std::fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
     let env = caller();
-    let unread = ["--snapshot", "locked.json", "--report", "loop", "--gitleaks-rules", "dangling"];
+    let unread = [
+        "--snapshot",
+        "locked.json",
+        "--report",
+        "loop",
+        "--gitleaks-rules",
+        "dangling",
+    ];
     case(root, &gate_args(&unread), &env, "");
     for path in ["loop", "dangling"] {
         let mut args = gate_args(&[]);
@@ -367,7 +514,12 @@ fn a_closed_stdout_changes_nothing() {
     let dir = workspace(format!("{POLICY}}}").as_bytes());
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/pr_review_public.py");
     for (mode, code) in [("central_public_report_v1", 0), ("other", 1)] {
-        let mut args: Vec<OsString> = vec!["sh".into(), "-c".into(), r#"exec "$@" >&-"#.into(), "sh".into()];
+        let mut args: Vec<OsString> = vec![
+            "sh".into(),
+            "-c".into(),
+            r#"exec "$@" >&-"#.into(),
+            "sh".into(),
+        ];
         let tail = gate_args(&["--mode", mode]);
         let mut rust = args.clone();
         rust.extend([binary(), "pr-review-public".into()]);
@@ -390,6 +542,9 @@ fn capture_and_summary_are_not_ported() {
         program.extend(args);
         let (code, stdout, stderr) = run(&program, dir.path(), &caller());
         assert_eq!((code, stdout.as_str()), (2, ""));
-        assert!(stderr.contains("invalid value") && !stderr.contains(SECRET), "{stderr}");
+        assert!(
+            stderr.contains("invalid value") && !stderr.contains(SECRET),
+            "{stderr}"
+        );
     }
 }

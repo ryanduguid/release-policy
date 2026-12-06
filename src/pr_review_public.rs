@@ -88,7 +88,11 @@ pub fn caller_context(env: &dyn Fn(&str) -> Option<OsString>) -> Check<()> {
         .iter()
         .all(|(key, value)| env(key).as_deref() == Some(OsStr::new(value)));
     require(fixed, "untrusted_central_dispatch")?;
-    let text = |key: &str| env(key).and_then(|v| v.into_string().ok()).unwrap_or_default();
+    let text = |key: &str| {
+        env(key)
+            .and_then(|v| v.into_string().ok())
+            .unwrap_or_default()
+    };
     require(
         FULL_SHA.is_match(&text("GITHUB_WORKFLOW_SHA")) && RUN_ID.is_match(&text("GITHUB_RUN_ID")),
         "invalid_caller_identity",
@@ -144,7 +148,9 @@ fn same_set(value: &Json, expected: &[&str]) -> Check<bool> {
         RUNTIME,
     )?;
     let names: Vec<Option<&str>> = items.iter().map(Json::as_str).collect();
-    Ok(names.iter().all(|name| name.is_some_and(|n| expected.contains(&n)))
+    Ok(names
+        .iter()
+        .all(|name| name.is_some_and(|n| expected.contains(&n)))
         && expected.iter().all(|e| names.contains(&Some(e))))
 }
 
@@ -174,12 +180,16 @@ fn equals_one(value: &Json) -> bool {
 
 /// `validate_policy`, its checks and their side effects in order.
 pub fn validate_policy(policy: &Json) -> Check<()> {
-    let supported = equals_one(index(policy, "schema")?)
-        && index(policy, "mode")?.as_str() == Some("advisory");
+    let supported =
+        equals_one(index(policy, "schema")?) && index(policy, "mode")?.as_str() == Some("advisory");
     require(supported, "unsupported_policy")?;
     let models = items(index(policy, "models")?)?;
     require(
-        models.len() == 2 && models.iter().zip(MODELS).all(|(m, e)| m.as_str() == Some(e)),
+        models.len() == 2
+            && models
+                .iter()
+                .zip(MODELS)
+                .all(|(m, e)| m.as_str() == Some(e)),
         "forbidden_model_or_fallback",
     )?;
     require(
@@ -204,7 +214,9 @@ pub fn validate_policy(policy: &Json) -> Check<()> {
     require(integers, "non_integer_size_limit")?;
     let instructions = index(policy, "instructions")?;
     require(
-        instructions.as_str().is_some_and(|s| s.chars().count() <= 8000),
+        instructions
+            .as_str()
+            .is_some_and(|s| s.chars().count() <= 8000),
         "invalid_review_instructions",
     )?;
     validate_prices(index(policy, "prices")?)
@@ -260,11 +272,23 @@ mod tests {
         );
         assert_eq!(ok("models", r#""ab""#), Err("forbidden_model_or_fallback"));
         assert_eq!(ok("models", "null"), Err(RUNTIME));
-        assert_eq!(ok("private_repositories", "0"), Err("private_routes_not_qualified"));
+        assert_eq!(
+            ok("private_repositories", "0"),
+            Err("private_routes_not_qualified")
+        );
         assert_eq!(ok("max_review_usd", "2.5"), Ok(()));
-        assert_eq!(ok("max_review_usd", "true"), Err("invalid_budget_or_size_limit"));
-        assert_eq!(ok("max_review_usd", "1e400"), Err("invalid_budget_or_size_limit"));
-        assert_eq!(ok("max_review_usd", "-1"), Err("invalid_budget_or_size_limit"));
+        assert_eq!(
+            ok("max_review_usd", "true"),
+            Err("invalid_budget_or_size_limit")
+        );
+        assert_eq!(
+            ok("max_review_usd", "1e400"),
+            Err("invalid_budget_or_size_limit")
+        );
+        assert_eq!(
+            ok("max_review_usd", "-1"),
+            Err("invalid_budget_or_size_limit")
+        );
         assert_eq!(ok("max_chunks", "12.0"), Err("non_integer_size_limit"));
         assert_eq!(ok("instructions", "7"), Err("invalid_review_instructions"));
         assert_eq!(validate_policy(&json("[]")), Err(RUNTIME));
@@ -284,15 +308,33 @@ mod tests {
     fn prices_need_both_models_and_both_bounded_fields() {
         let check = |v: &str| validate_policy(&policy_with("prices", v));
         let entry = r#"{"input":25,"output":0.5}"#;
-        assert_eq!(check(&format!(r#"{{"claude-opus-5-5":{entry},"claude-sonnet-5-5":{entry}}}"#)), Ok(()));
+        assert_eq!(
+            check(&format!(
+                r#"{{"claude-opus-5-5":{entry},"claude-sonnet-5-5":{entry}}}"#
+            )),
+            Ok(())
+        );
         assert_eq!(check(r#""x""#), Err("invalid_price_ceiling"));
-        assert_eq!(check(r#"["claude-opus-5-5","claude-sonnet-5-5"]"#), Err(RUNTIME));
-        assert_eq!(check(r#"["claude-opus-5-5",null]"#), Err("invalid_price_ceiling"));
+        assert_eq!(
+            check(r#"["claude-opus-5-5","claude-sonnet-5-5"]"#),
+            Err(RUNTIME)
+        );
+        assert_eq!(
+            check(r#"["claude-opus-5-5",null]"#),
+            Err("invalid_price_ceiling")
+        );
         assert_eq!(check(r#"[["claude-opus-5-5"]]"#), Err(RUNTIME));
         assert_eq!(check("1"), Err(RUNTIME));
-        let one = |e: &str| check(&format!(r#"{{"claude-opus-5-5":{e},"claude-sonnet-5-5":{entry}}}"#));
+        let one = |e: &str| {
+            check(&format!(
+                r#"{{"claude-opus-5-5":{e},"claude-sonnet-5-5":{entry}}}"#
+            ))
+        };
         assert_eq!(one(r#"{"input":4}"#), Err("invalid_price_ceiling"));
-        assert_eq!(one(r#"{"input":4,"output":25.5}"#), Err("invalid_price_ceiling"));
+        assert_eq!(
+            one(r#"{"input":4,"output":25.5}"#),
+            Err("invalid_price_ceiling")
+        );
         assert_eq!(one(r#"["input","output"]"#), Err(RUNTIME));
     }
 
@@ -335,7 +377,10 @@ mod tests {
         assert_eq!(caller_context(&caller(&[])), Ok(()));
         let untrusted = Err("untrusted_central_dispatch");
         assert_eq!(caller_context(&caller(&[("GITHUB_REF", "")])), untrusted);
-        assert_eq!(caller_context(&caller(&[("GITHUB_RUN_ATTEMPT", "2")])), untrusted);
+        assert_eq!(
+            caller_context(&caller(&[("GITHUB_RUN_ATTEMPT", "2")])),
+            untrusted
+        );
         let bad = Err("invalid_caller_identity");
         assert_eq!(caller_context(&caller(&[("GITHUB_RUN_ID", "012")])), bad);
         assert_eq!(caller_context(&caller(&[("GITHUB_WORKFLOW_SHA", "")])), bad);
@@ -345,10 +390,19 @@ mod tests {
     fn check_runs_in_the_script_order() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("policy.json");
-        std::fs::write(&path, pyjson::dumps(&policy_with("", ""), Default::default())).unwrap();
+        std::fs::write(
+            &path,
+            pyjson::dumps(&policy_with("", ""), Default::default()),
+        )
+        .unwrap();
         let sha = "b".repeat(40);
         let gate = |mode: &'static str, url: &'static str, p: &Path, s: &str| {
-            let g = Gate { mode: OsStr::new(mode), url: OsStr::new(url), policy: p, policy_sha: OsStr::new(s) };
+            let g = Gate {
+                mode: OsStr::new(mode),
+                url: OsStr::new(url),
+                policy: p,
+                policy_sha: OsStr::new(s),
+            };
             check(&g, &caller(&[]))
         };
         let url = "https://github.com/a/b/pull/1";
@@ -359,9 +413,15 @@ mod tests {
         assert_eq!(gate(MODE, "", &path, &sha), Err("invalid_public_pr_url"));
         std::fs::write(&path, b"{").unwrap();
         assert_eq!(gate(MODE, url, &path, &sha), Err(RUNTIME));
-        std::fs::File::create(&path).unwrap().set_len(MAX_JSON_BYTES + 1).unwrap();
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_JSON_BYTES + 1)
+            .unwrap();
         assert_eq!(gate(MODE, url, &path, &sha), Err("oversized_json"));
-        assert_eq!(gate(MODE, url, &dir.path().join("missing"), &sha), Err(RUNTIME));
+        assert_eq!(
+            gate(MODE, url, &dir.path().join("missing"), &sha),
+            Err(RUNTIME)
+        );
     }
 
     #[test]
