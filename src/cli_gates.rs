@@ -9,8 +9,8 @@ use std::path::Path;
 #[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Each gate of scripts/gates.sh this command ports, with the arguments its
-/// shell function requires and the most it reads.
+/// Each release gate, with the arguments the shell function it replaced
+/// required and the most that function read.
 const GATES: [(&str, usize, usize); 15] = [
     ("tag-format", 1, 2),
     ("component-identity", 4, 4),
@@ -29,10 +29,11 @@ const GATES: [(&str, usize, usize); 15] = [
     ("release-inputs", 3, 3),
 ];
 
-/// `gates GATE ARG...`, read as the shell function reads its arguments: every
-/// value literally, none as an option, a missing optional one as empty and
-/// any beyond those the function reads ignored. A failed gate prints the
-/// shell gate's stderr text and exits 1; a missing gate or argument exits 2.
+/// `gates GATE ARG...`, read as the replaced shell function read its
+/// arguments: every value literally, none as an option, a missing optional one
+/// as empty and any beyond those the function read ignored. A failed gate
+/// prints the shell gate's stderr text and exits 1; a missing gate or argument
+/// exits 2.
 pub(super) fn execute(cwd: &Path, args: Vec<OsString>) -> i32 {
     let gate = args.first().and_then(|name| name.to_str()).unwrap_or("");
     let Some(&(_, required, read)) = GATES.iter().find(|(name, ..)| *name == gate) else {

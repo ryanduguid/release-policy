@@ -281,9 +281,17 @@ unchanged except where a difference below says otherwise.
   and `write_release_input_outputs`), nor `is_safe_skill_path`,
   `derive_release_tag` or `derive_name_version`. A caller that sources it
   calls `"$(release_policy_bin)" gates GATE ARG...` with the gate names above
-  in place of the functions, and `python-release tag` or
-  `python-release metadata` in place of the last 2; a caller pinned to an
-  earlier full commit keeps the functions until it moves its pin.
+  in place of the functions, and
+  `python-release tag --tag TAG --tag-prefix PREFIX --format lines` or
+  `python-release metadata --root DIRECTORY --version-parser PARSER
+  --version-file FILE --format lines`, the calls those 2 made, in place of the
+  last 2; a caller pinned to an earlier full commit keeps the functions until
+  it moves its pin. The binary ends each line it prints with `\r\n` on
+  Windows. `derive_release_tag` and `derive_name_version` always removed the
+  carriage returns, and `expand_skill_archives` and `validate_skill_archives`
+  removed them under Git Bash, so a caller on Windows pipes the output of
+  those calls and of `gates skill-archives` and
+  `gates validate-skill-archives` through `tr -d '\r'`.
   `scripts/gates.sh` keeps `release_policy_bin`, `gate_required_checks` and
   `validate_release_inputs`. The binary reads `GH`, `GITHUB_OUTPUT`,
   `GITHUB_WORKSPACE` and `GITHUB_WORKFLOW_REF` only when exported, as a

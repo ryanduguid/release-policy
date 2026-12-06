@@ -1,9 +1,10 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! The release gates of `scripts/gates.sh` that ask GitHub. Each calls `gh`
-//! (or `$GH`) with the shell's arguments, so gh reads the token and handles
-//! the transport as it does for the shell; anything but a clean answer fails.
+//! The release gates that ask GitHub, ported from the shell functions
+//! `scripts/gates.sh` once defined. Each calls `gh` (or `$GH`) with the
+//! shell's arguments, so gh reads the token and handles the transport as it
+//! did for the shell; anything but a clean answer fails.
 
 use crate::{Result, common::*};
 use serde_json::Value;
