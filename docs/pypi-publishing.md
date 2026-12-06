@@ -148,6 +148,16 @@ directories, downloads by immutable Actions artefact ID, verifies the API
 digest, run and source identity, then verifies the policy-owned candidate
 manifest before using write authority.
 
+When a caller moves its pin past this change, its read-back step must change:
+`scripts/verify_pypi.py` and `scripts/repin_issue.py` are gone, and the
+`release-policy` binary's `verify-pypi` and `repin-issue` replace them. Replace
+`python policy/scripts/verify_pypi.py ...` with `. policy/scripts/gates.sh`,
+`RELEASE_POLICY="$(release_policy_bin)"` and
+`"$RELEASE_POLICY" verify-pypi --project "$STEM" --version "$VERSION" --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --workflow release.yml --file ...`,
+with the same flags as before. A caller that keeps the old line fails on a
+missing file after the upload, so investigate that failure as a stale step, not
+as a bad release.
+
 The `pypi-readback` job checks what PyPI serves after the upload. It fails
 unless PyPI's JSON API lists exactly the wheel and sdist for the version, each
 with the candidate's SHA-256 digest, and unless the provenance PyPI's Integrity

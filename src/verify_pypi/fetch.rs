@@ -5,6 +5,9 @@
 
 use super::*;
 
+const REQUEST_LIMIT: Duration = Duration::from_secs(60);
+const VERIFY_LIMIT: Duration = Duration::from_secs(600);
+
 pub(super) fn build_agent(config: &Config) -> Result<Agent> {
     let mut builder = Agent::config_builder()
         .http_status_as_error(false)
@@ -12,7 +15,7 @@ pub(super) fn build_agent(config: &Config) -> Result<Agent> {
         .max_redirects(0)
         .max_redirects_will_error(false)
         .user_agent(ureq::config::AutoHeaderValue::None)
-        .timeout_global(Some(Duration::from_secs(60)));
+        .timeout_global(Some(REQUEST_LIMIT));
 
     if let Some(pem) = &config.root_ca_pem {
         let mut certs: Vec<Certificate<'static>> = Vec::new();
@@ -155,9 +158,24 @@ pub fn fetch(url: &str, accept: &str) -> Result<Option<Vec<u8>>> {
 }
 
 pub fn verify_attestations(file: &Path, provenance: &Path, repository: &str) -> Result<()> {
-    let python = python_on_path();
+    verify_attestations_within(
+        &python_on_path(),
+        file,
+        provenance,
+        repository,
+        VERIFY_LIMIT,
+    )
+}
+
+fn verify_attestations_within(
+    python: &str,
+    file: &Path,
+    provenance: &Path,
+    repository: &str,
+    limit: Duration,
+) -> Result<()> {
     let repo_url = format!("https://github.com/{repository}");
-    let child = Command::new(&python)
+    let child = Command::new(python)
         .args(["-m", "pypi_attestations", "verify", "pypi", "--repository"])
         .arg(&repo_url)
         .arg("--provenance-file")
@@ -172,7 +190,7 @@ pub fn verify_attestations(file: &Path, provenance: &Path, repository: &str) -> 
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let expired = format!("pypi-attestations did not finish verifying {fname}");
-    let (status, _, stderr) = output_within(child, Duration::from_secs(600), expired)?;
+    let (status, _, stderr) = output_within(child, limit, expired)?;
     let stderr = String::from_utf8(stderr).map_err(|e| e.to_string())?;
     if !status.success() {
         let reason = py::splitlines(py::strip(&stderr))
@@ -352,6 +370,46 @@ mod tests {
                 "{base} + {location}"
             );
         }
+    }
+
+    #[test]
+    fn requests_and_the_verifier_have_the_python_time_limits() {
+        let agent = build_agent(&Config::default()).unwrap();
+        assert_eq!(
+            agent.config().timeouts().global,
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(VERIFY_LIMIT, Duration::from_secs(600));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stalled_verifier_is_killed_and_refused_by_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let python = dir.path().join("python");
+        std::fs::write(
+            &python,
+            "#!/bin/sh
+exec sleep 30
+",
+        )
+        .unwrap();
+        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = std::time::Instant::now();
+        let error = verify_attestations_within(
+            python.to_str().unwrap(),
+            Path::new("pkg-1.0-py3-none-any.whl"),
+            Path::new("provenance.json"),
+            "owner/repo",
+            Duration::from_millis(500),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "pypi-attestations did not finish verifying pkg-1.0-py3-none-any.whl"
+        );
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 
     #[test]

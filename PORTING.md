@@ -62,7 +62,13 @@ goldens copy, and the Python hook is the parity oracle. Neither
   (whilst `repin-issue publish` preserves the unprefixed stale-main message).
 - **`repin-issue` repository root**: `release-policy repin-issue` acts on the
   current working directory, matching `check-canaries` and `pin-families`,
-  whereas `scripts/repin_issue.py` defaults to its script checkout parent.
+  whereas the retired `scripts/repin_issue.py` defaulted to its script checkout parent.
+- **`verify-pypi` inputs the Python twin handled differently**: a certificate
+  holding an empty extension SEQUENCE is skipped (Python refused it as not
+  readable; the verifier still chains it to Fulcio); `version` must be the
+  integer 1 (Python also took `1.0` and `true`); and a redirect authority is
+  lowercased before comparison, so `https://PYPI.ORG/` is followed (Python
+  refused it).
 - **Deflate stream bytes**: `flate2` defaults to the pure-Rust `miniz_oxide`
   backend (no `zlib-rs` or C `zlib` dependency) rather than Python's C `zlib`,
   so raw `.tar.gz` and `.zip` compressed bitstreams differ from Python even
@@ -139,7 +145,7 @@ goldens copy, and the Python hook is the parity oracle. Neither
 ## Quirks preserved
 
 - **`repin-issue`**: `THIRD_PARTY_PIN` excludes case-insensitive `ryanduguid/`
-  references (`eq_ignore_ascii_case`), matching `scripts/repin_issue.py` and
+  references (`eq_ignore_ascii_case`), matching the retired `scripts/repin_issue.py` and
   `tests/test_repository_baseline.sh`; `\r\n` normalisation runs in
   `canonical_digest` and `prepare` only, whilst `publish --patch` decodes raw
   UTF-8 bytes verbatim; pagination stops at `MAX_ISSUE_PAGES = 10`; non-bot
