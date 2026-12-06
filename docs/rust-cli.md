@@ -281,7 +281,11 @@ unchanged except where a difference below says otherwise.
   `GITHUB_WORKFLOW_REF` to the binary whenever they are set, exported or
   not, as the shell read them. The binary runs `$GH` as a program, so a
   shell function named `gh` or `$GH`, which the earlier shell called, no
-  longer answers the GitHub gates. On Unix, `tests/rust/gates.rs`,
+  longer answers the GitHub gates. On Windows `$GH` must name a program
+  Windows can start, such as an `.exe` or `.cmd` file, not a shell script,
+  and Git Bash hands a POSIX-form `GITHUB_WORKSPACE` to the binary in
+  Windows form, which `source-path` then carries; a runner's own workspace
+  is already in Windows form. On Unix, `tests/rust/gates.rs`,
   `tests/rust/gates_github.rs` and `tests/rust/gates_release.rs` run each
   case through the sourced function too, which now checks that wiring; each
   case states its answer, and `tests/test_gates.sh` holds the function to the

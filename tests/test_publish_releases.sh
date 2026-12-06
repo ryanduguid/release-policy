@@ -24,18 +24,6 @@ for name in "${asset_names[@]}"; do
 done
 cd "$FIXTURE/consumer"
 ln -s dist candidate
-# The release gates run gh from the binary, which cannot call a shell
-# function, so GH names a script that hands each call to the gh function below.
-# Windows runs it through a command file.
-printf '#!/usr/bin/env bash\ngh "$@"\n' > "$FIXTURE/gh"
-chmod +x "$FIXTURE/gh"
-export GH="$FIXTURE/gh"
-case "${OSTYPE:-}" in
-  msys*|cygwin*)
-    printf '@"%s" "%%~dp0gh" %%*\r\n' "$(cygpath -w "$BASH")" > "$FIXTURE/gh.cmd"
-    GH="$(cygpath -w "$FIXTURE/gh.cmd")"
-    ;;
-esac
 export GITHUB_REPOSITORY=example/fixture GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 export GITHUB_WORKFLOW_REF=example/fixture/.github/workflows/release.yml@refs/tags/v1.2.3
 export GITHUB_WORKSPACE="$FIXTURE/workspace"
@@ -190,6 +178,19 @@ gh() {
   esac
 }
 export -f gh
+# The release gates run GH from the binary, which cannot call a shell
+# function, so GH names a script holding a copy of this one; on Windows a
+# command file runs it.
+{ echo '#!/usr/bin/env bash'; declare -f gh; echo 'gh "$@"'; } > "$FIXTURE/gh"
+chmod +x "$FIXTURE/gh"
+GH="$FIXTURE/gh"
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    printf '@"%s" "%%~dp0gh" %%*\r\n' "$(cygpath -w "$BASH")" > "$FIXTURE/gh.cmd"
+    GH="$(cygpath -w "$FIXTURE/gh.cmd")"
+    ;;
+esac
+export GH
 git() {
   if [ "$1" = ls-remote ]; then
     [ "$CASE" != missing-tag ] || return 0

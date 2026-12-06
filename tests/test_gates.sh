@@ -66,18 +66,21 @@ run_case "release inputs accept tracked nested component" \
   validate_release_inputs "packages/example-tool" ""
 run_case "release inputs accept lower-case hyphenated prefix" \
   validate_release_inputs "packages/example-tool" "example-tool"
+# A Windows runner names its workspace in Windows form, as the binary reads it.
+workspace="$PWD/workspace"
+case "${OSTYPE:-}" in msys*|cygwin*) workspace="$(cygpath -m "$PWD")/workspace" ;; esac
 root_input_outputs="$(mktemp)"
-GITHUB_OUTPUT="$root_input_outputs" GITHUB_WORKSPACE="$PWD/workspace" \
+GITHUB_OUTPUT="$root_input_outputs" GITHUB_WORKSPACE="$workspace" \
   run_case "release input outputs preserve the root checkout path" \
     write_release_input_outputs "." "" source
 run_case "root input outputs contain the root source path" \
-  grep -q "^source-path=$PWD/workspace/source$" "$root_input_outputs"
+  grep -q "^source-path=$workspace/source$" "$root_input_outputs"
 nested_input_outputs="$(mktemp)"
-GITHUB_OUTPUT="$nested_input_outputs" GITHUB_WORKSPACE="$PWD/workspace" \
+GITHUB_OUTPUT="$nested_input_outputs" GITHUB_WORKSPACE="$workspace" \
   run_case "release input outputs scope the nested checkout path" \
     write_release_input_outputs "packages/example-tool" "example-tool" source
 run_case "nested input outputs contain the component source path" \
-  grep -q "^source-path=$PWD/workspace/source/packages/example-tool$" \
+  grep -q "^source-path=$workspace/source/packages/example-tool$" \
     "$nested_input_outputs"
 run_case "nested input outputs preserve the validated tag prefix" \
   grep -q '^tag-prefix=example-tool$' "$nested_input_outputs"
@@ -163,7 +166,15 @@ case "$*" in
 esac
 STUB
 chmod +x "$stub_dir/gh"
-export GH="$stub_dir/gh"
+# The gates run GH from the binary; on Windows a command file runs the stub.
+stub_gh="$stub_dir/gh"
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    printf '@"%s" "%%~dp0gh" %%*\r\n' "$(cygpath -w "$BASH")" > "$stub_dir/gh.cmd"
+    stub_gh="$(cygpath -w "$stub_dir/gh.cmd")"
+    ;;
+esac
+export GH="$stub_gh"
 export GITHUB_WORKFLOW_REF="ryanduguid/example/.github/workflows/release.yml@refs/tags/v1.2.3"
 
 head_commit="$(printf 'a%.0s' {1..40})"
@@ -356,7 +367,7 @@ git add -A && git commit --quiet -m "pyproject"
 git tag -a v1.2.3 -m "release v1.2.3"
 git tag -a root-prefix/v1.2.3 -m "release root-prefix v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 out_file="$(mktemp)"
 GITHUB_OUTPUT="$out_file" run_case "entrypoint passes and writes outputs" \
   run_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
@@ -400,7 +411,7 @@ git tag -a v1.2.3 -m "release unprefixed v1.2.3"
 git tag -a target-prefix/v1.2.3 -m "release target-prefix v1.2.3"
 git tag -a demo-pkg/v1.2.3 -m "release demo-pkg v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 namespaced_out="$(mktemp)"
 GITHUB_OUTPUT="$namespaced_out" run_case "namespaced entrypoint passes" \
   run_release_gates "payday-super-checker/v1.2.3" "$head_sha" \
@@ -464,7 +475,7 @@ printf '1.2.3\n' > VERSION
 git tag -a v1.2.3 -m "release v1.2.3"
 git tag -a root-archive/v1.2.3 -m "release root-archive v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 archive_out="$(mktemp)"
 GITHUB_OUTPUT="$archive_out" run_case "archive entrypoint passes and writes outputs" \
   run_archive_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "example-toolkit" "VERSION"
@@ -493,7 +504,7 @@ git tag -a example-toolkit/v1.2.3 -m "release example-toolkit v1.2.3"
 git tag -a v1.2.3 -m "release unprefixed v1.2.3"
 git tag -a target-prefix/v1.2.3 -m "release target-prefix v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 namespaced_archive_out="$(mktemp)"
 GITHUB_OUTPUT="$namespaced_archive_out" run_case "namespaced archive entrypoint passes" \
   run_archive_release_gates "example-toolkit/v1.2.3" "$head_sha" \
@@ -544,7 +555,7 @@ printf '1.2.3\n' > VERSION
 git add -A && git commit --quiet -m "release metadata"
 git tag -a v1.2.3 -m "release v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 python_gates() {
   run_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
 }
