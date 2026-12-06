@@ -15,8 +15,8 @@ ported scripts' exact behaviour; change both together. `release-python.yml`
 and `scripts/gates.sh` now call the published `v0.7.0` binary for
 `python-release`. `attribution-repin.yml` uses the same binary for both
 `repin-issue` commands. The shared skill workflows, pin-lag and aggregate gates
-also use the published binary. Retain the Python scripts for parity checks and
-consumers on older pins.
+also use the published binary. Retain the remaining Python scripts for parity
+checks and consumers on older pins.
 
 Before handoff, run the applicable checks from CONTRIBUTING.md and
 [ci.yml](.github/workflows/ci.yml). Use fabricated evidence in tests. A passing

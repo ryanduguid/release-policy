@@ -295,6 +295,52 @@ fn cli_returns_nonzero_for_guard_and_verification_errors() {
     assert!(out.stderr.starts_with("verify_skills: "), "{}", out.stderr);
 }
 
+/// Ported from tests/test_entry_points.py.
+#[test]
+fn skill_release_guard_command_accepts_a_supported_mode() {
+    let repo = Repo::new();
+    let out = cli(
+        repo.root(),
+        &[
+            "verify-skills",
+            "guard-release",
+            "--mode",
+            MODE,
+            "--tag",
+            "v1.2.3",
+        ],
+        "",
+    );
+    assert_eq!(
+        (out.code, out.stdout.as_str(), out.stderr.as_str()),
+        (0, "", "")
+    );
+}
+
+/// The command half of tests/test_skill_workflows.py's
+/// test_release_guard_always_runs_and_fails_the_frozen_tag.
+#[test]
+fn release_guard_always_runs_and_fails_the_frozen_tag() {
+    let repo = Repo::new();
+    let out = cli(
+        repo.root(),
+        &[
+            "verify-skills",
+            "guard-release",
+            "--mode",
+            MODE,
+            "--tag",
+            "v0.1.0",
+        ],
+        "",
+    );
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.stderr,
+        "verify_skills: v0.1.0 is frozen and must never be rebuilt or replaced\n"
+    );
+}
+
 /// Rules for a fake `python` answering the four verification commands, the
 /// second with `unittest_code`.
 fn python_rules(unittest_code: i32) -> serde_json::Value {

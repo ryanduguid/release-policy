@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import build_release_archives as release_archives  # noqa: E402
 import test_pr_review as review_fixtures  # noqa: E402
-import verify_skills  # noqa: E402
 
 
 class EntryPointTests(unittest.TestCase):
@@ -29,13 +28,6 @@ class EntryPointTests(unittest.TestCase):
         build.assert_called_once_with(
             commit="HEAD", prefix="example/", source_directory="pkg",
             output_base=Path("dist/example"),
-        )
-
-    def test_skill_release_guard_command_accepts_a_supported_mode(self) -> None:
-        self.assertEqual(
-            verify_skills.main(["guard-release", "--mode", "subcontractor-accounting-v1",
-                                "--tag", "v1.2.3"]),
-            0,
         )
 
     def test_a_failed_job_or_missing_report_is_a_failed_review(self) -> None:

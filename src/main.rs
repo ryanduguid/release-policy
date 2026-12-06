@@ -27,19 +27,19 @@ enum Command {
     Checks(cli_policy::CheckCommand),
     #[command(flatten)]
     Archives(cli_archives::ArchiveCommand),
-    /// Closed metadata parsing and exact candidate inventory for Python releases (scripts/python_release.py)
+    /// Closed metadata parsing and exact candidate inventory for Python releases
     #[command(name = "python-release", alias = "python_release")]
     PythonRelease {
         #[command(subcommand)]
         command: Release,
     },
-    /// Guard and verify skill releases (scripts/verify_skills.py)
+    /// Guard and verify skill releases
     #[command(name = "verify-skills", alias = "verify_skills")]
     VerifySkills {
         #[command(subcommand)]
         command: Skills,
     },
-    /// Name the pin families a release-policy change moves, so consumers re-pin only those (scripts/pin_families.py)
+    /// Name the pin families a release-policy change moves, so consumers re-pin only those
     #[command(
         name = "pin-families",
         alias = "pin_families",

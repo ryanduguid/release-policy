@@ -29,7 +29,7 @@ pub const FAMILIES: [(&str, &str); 7] = [
     ),
 ];
 
-pub const USAGE: &str = "Usage: python scripts/pin_families.py OLD_COMMIT NEW_COMMIT";
+pub const USAGE: &str = "Usage: release-policy pin-families OLD_COMMIT NEW_COMMIT";
 
 /// The git command runner, injected so tests can observe every call.
 pub type Git<'a> = dyn FnMut(&[&str]) -> Result<String> + 'a;
