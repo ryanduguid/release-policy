@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Subcommand)]
 pub(super) enum ArchiveCommand {
-    /// Build deterministic source-release archives from tracked Git content (scripts/build_release_archives.py)
+    /// Build deterministic source-release archives from tracked Git content
     #[command(name = "build-release-archives", alias = "build_release_archives")]
     BuildReleaseArchives {
         #[arg(long)]

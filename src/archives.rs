@@ -14,10 +14,10 @@ pub type Git<'a> = dyn FnMut(&[String], &[(&str, &str)]) -> GitAnswer + 'a;
 /// A git call's exit status and the text it printed.
 pub type GitAnswer = Result<(bool, String)>;
 
-/// Run git in `root` with output captured, as the script's `subprocess.run` did.
+/// Run git in `root` with output captured, as the retired Python builder's `subprocess.run` did.
 pub fn system_git(root: &Path) -> impl FnMut(&[String], &[(&str, &str)]) -> GitAnswer + '_ {
     move |args, env| {
-        // The script let `git archive` write to the terminal and captured the rest.
+        // The retired Python builder let `git archive` write to the terminal and captured the rest.
         let archive = args.iter().any(|a| a == "archive");
         let out = Command::new("git")
             .args(args)
