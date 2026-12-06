@@ -668,11 +668,11 @@ fn outputs_go_only_where_the_step_reads_them() {
                 ""
             )
         );
+        // The earlier shell wrote it; the function now runs the binary.
         #[cfg(unix)]
         {
             let shell = run(root, &gate, &none, &[], true);
-            assert_eq!(shell.code, 0);
-            assert!(shell.outputs.contains(checkout));
+            assert_eq!((shell.code, shell.outputs.as_str()), (1, ""));
         }
     }
     let gate = ["release-inputs", ".", "", "consumer"];
@@ -693,7 +693,8 @@ fn outputs_go_only_where_the_step_reads_them() {
     );
     #[cfg(unix)]
     {
-        // The shell followed a link; the binary refuses it.
+        // The earlier shell followed a link; the binary, which the function
+        // now runs, refuses it.
         let target = dir.path().join("target");
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&target, &link).unwrap();
@@ -708,8 +709,8 @@ fn outputs_go_only_where_the_step_reads_them() {
             )
         );
         assert!(!target.exists());
-        assert_eq!(run(root, &gate, &none, &env, true).code, 0);
-        assert!(target.exists());
+        assert_eq!(run(root, &gate, &none, &env, true).code, 1);
+        assert!(!target.exists());
     }
 }
 
