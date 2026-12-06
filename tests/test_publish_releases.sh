@@ -24,7 +24,11 @@ for name in "${asset_names[@]}"; do
 done
 cd "$FIXTURE/consumer"
 ln -s dist candidate
-export GH=gh
+# The release gates run gh from the binary, which cannot call a shell
+# function, so GH names a script that hands each call to the gh function below.
+printf '#!/usr/bin/env bash\ngh "$@"\n' > "$FIXTURE/gh"
+chmod +x "$FIXTURE/gh"
+export GH="$FIXTURE/gh"
 export GITHUB_REPOSITORY=example/fixture GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 export GITHUB_WORKFLOW_REF=example/fixture/.github/workflows/release.yml@refs/tags/v1.2.3
 export GITHUB_WORKSPACE="$FIXTURE/workspace"

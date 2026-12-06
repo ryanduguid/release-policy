@@ -278,7 +278,9 @@ unchanged except where a difference below says otherwise.
   and every gate now needs the binary: `RELEASE_POLICY_BIN` or the download.
   The function passes `GH`, `GITHUB_OUTPUT`, `GITHUB_WORKSPACE` and
   `GITHUB_WORKFLOW_REF` to the binary whenever they are set, exported or
-  not, as the shell read them. On Unix, `tests/rust/gates.rs`,
+  not, as the shell read them. The binary runs `$GH` as a program, so a
+  shell function named `gh` or `$GH`, which the earlier shell called, no
+  longer answers the GitHub gates. On Unix, `tests/rust/gates.rs`,
   `tests/rust/gates_github.rs` and `tests/rust/gates_release.rs` run each
   case through the sourced function too, which now checks that wiring; each
   case states its answer, and `tests/test_gates.sh` holds the function to the
