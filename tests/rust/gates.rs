@@ -541,8 +541,9 @@ fn a_hyphen_led_source_directory_fails() {
             status_only(root, gate[0], &os(&gate[1..]), 1);
         }
     }
-    // clap reads a lone `-` as a value, so there the shell's
-    // `archive-metadata` passes a tracked directory the binary refuses.
+    // clap reads a lone `-` as a value, so there the earlier shell's
+    // `archive-metadata` passed a tracked directory the binary refuses; the
+    // function now runs the binary and refuses it too.
     repo.write("-/VERSION", "1.2.3\n");
     repo.commit("dash");
     let gate = ["archive-metadata", "example-toolkit", "VERSION", "-"];
@@ -551,7 +552,7 @@ fn a_hyphen_led_source_directory_fails() {
     #[cfg(unix)]
     assert_eq!(
         shell(root, gate[0], &os(&gate[1..]), &[]).status.code(),
-        Some(0)
+        Some(1)
     );
 }
 
@@ -1149,8 +1150,9 @@ fn a_hyphen_led_commit_fails_without_reaching_git() {
 }
 
 /// A parent's directory whose name is not UTF-8 is refused as unsafe. In a
-/// UTF-8 locale the shell's grep drops its line as binary and skips it, so
-/// there the shell passes the other directories (the binary is stricter).
+/// UTF-8 locale the earlier shell's grep dropped its line as binary and
+/// skipped it, so there it passed the other directories; the function now
+/// runs the binary and refuses them too.
 #[cfg(unix)]
 #[test]
 fn a_parent_line_refuses_a_directory_name_that_is_not_utf8() {
@@ -1163,7 +1165,7 @@ fn a_parent_line_refuses_a_directory_name_that_is_not_utf8() {
     let gate: [&str; 4] = ["skill-archives", &commit, ".", "onlybad/*"];
     binary(root, &gate, &[], (1, "", &refused));
     #[cfg(target_os = "linux")]
-    for (list, code, stdout) in [("binpack/*", 0, "binpack/z-skill\n"), ("onlybad/*", 1, "")] {
+    for (list, code, stdout) in [("binpack/*", 1, "binpack/z-skill\n"), ("onlybad/*", 1, "")] {
         let values = os(&[&commit, ".", list]);
         let shell = shell(root, "skill-archives", &values, &[("LC_ALL", "C.UTF-8")]);
         let shell = (shell.status.code(), shell.stdout);

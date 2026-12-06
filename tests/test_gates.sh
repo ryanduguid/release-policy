@@ -7,7 +7,6 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GATES="$HERE/../scripts/gates.sh"
 FAILURES=0
-command -v python3 >/dev/null 2>&1 || export PYTHON=python
 
 run_case() {
   local name="$1"; shift
@@ -67,18 +66,21 @@ run_case "release inputs accept tracked nested component" \
   validate_release_inputs "packages/example-tool" ""
 run_case "release inputs accept lower-case hyphenated prefix" \
   validate_release_inputs "packages/example-tool" "example-tool"
+# A Windows runner names its workspace in Windows form, as the binary reads it.
+workspace="$PWD/workspace"
+case "${OSTYPE:-}" in msys*|cygwin*) workspace="$(cygpath -m "$PWD")/workspace" ;; esac
 root_input_outputs="$(mktemp)"
-GITHUB_OUTPUT="$root_input_outputs" GITHUB_WORKSPACE="$PWD/workspace" \
+GITHUB_OUTPUT="$root_input_outputs" GITHUB_WORKSPACE="$workspace" \
   run_case "release input outputs preserve the root checkout path" \
     write_release_input_outputs "." "" source
 run_case "root input outputs contain the root source path" \
-  grep -q "^source-path=$PWD/workspace/source$" "$root_input_outputs"
+  grep -q "^source-path=$workspace/source$" "$root_input_outputs"
 nested_input_outputs="$(mktemp)"
-GITHUB_OUTPUT="$nested_input_outputs" GITHUB_WORKSPACE="$PWD/workspace" \
+GITHUB_OUTPUT="$nested_input_outputs" GITHUB_WORKSPACE="$workspace" \
   run_case "release input outputs scope the nested checkout path" \
     write_release_input_outputs "packages/example-tool" "example-tool" source
 run_case "nested input outputs contain the component source path" \
-  grep -q "^source-path=$PWD/workspace/source/packages/example-tool$" \
+  grep -q "^source-path=$workspace/source/packages/example-tool$" \
     "$nested_input_outputs"
 run_case "nested input outputs preserve the validated tag prefix" \
   grep -q '^tag-prefix=example-tool$' "$nested_input_outputs"
@@ -152,7 +154,8 @@ case "$*" in
     ref="${STUB_MAIN_REF:-}"
     [[ -n "$ref" ]] || ref="$(jq -cn --arg sha "${STUB_MAIN_SHA:?}" \
       '{ref: "refs/heads/main", object: {type: "commit", sha: $sha}}')"
-    printf '%s\n' "$ref" | jq -r "$filter"
+    # gh ends lines with LF; native jq on Windows writes CRLF.
+    printf '%s\n' "$ref" | jq -r "$filter" | tr -d '\r'
     [[ -z "${STUB_MAIN_FAIL:-}" ]] || exit 1 ;;
   *"repos/ryanduguid/example/compare/${STUB_COMPARE_RANGE:-none}")
     printf '%s\n' "${STUB_COMPARE:?}"
@@ -164,7 +167,15 @@ case "$*" in
 esac
 STUB
 chmod +x "$stub_dir/gh"
-export GH="$stub_dir/gh"
+# The gates run GH from the binary; on Windows a command file runs the stub.
+stub_gh="$stub_dir/gh"
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    printf '@"%s" "%%~dp0gh" %%*\r\n' "$(cygpath -w "$BASH")" > "$stub_dir/gh.cmd"
+    stub_gh="$(cygpath -w "$stub_dir/gh.cmd")"
+    ;;
+esac
+export GH="$stub_gh"
 export GITHUB_WORKFLOW_REF="ryanduguid/example/.github/workflows/release.yml@refs/tags/v1.2.3"
 
 head_commit="$(printf 'a%.0s' {1..40})"
@@ -357,7 +368,7 @@ git add -A && git commit --quiet -m "pyproject"
 git tag -a v1.2.3 -m "release v1.2.3"
 git tag -a root-prefix/v1.2.3 -m "release root-prefix v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 out_file="$(mktemp)"
 GITHUB_OUTPUT="$out_file" run_case "entrypoint passes and writes outputs" \
   run_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
@@ -401,7 +412,7 @@ git tag -a v1.2.3 -m "release unprefixed v1.2.3"
 git tag -a target-prefix/v1.2.3 -m "release target-prefix v1.2.3"
 git tag -a demo-pkg/v1.2.3 -m "release demo-pkg v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 namespaced_out="$(mktemp)"
 GITHUB_OUTPUT="$namespaced_out" run_case "namespaced entrypoint passes" \
   run_release_gates "payday-super-checker/v1.2.3" "$head_sha" \
@@ -465,7 +476,7 @@ printf '1.2.3\n' > VERSION
 git tag -a v1.2.3 -m "release v1.2.3"
 git tag -a root-archive/v1.2.3 -m "release root-archive v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 archive_out="$(mktemp)"
 GITHUB_OUTPUT="$archive_out" run_case "archive entrypoint passes and writes outputs" \
   run_archive_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "example-toolkit" "VERSION"
@@ -494,7 +505,7 @@ git tag -a example-toolkit/v1.2.3 -m "release example-toolkit v1.2.3"
 git tag -a v1.2.3 -m "release unprefixed v1.2.3"
 git tag -a target-prefix/v1.2.3 -m "release target-prefix v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 namespaced_archive_out="$(mktemp)"
 GITHUB_OUTPUT="$namespaced_archive_out" run_case "namespaced archive entrypoint passes" \
   run_archive_release_gates "example-toolkit/v1.2.3" "$head_sha" \
@@ -545,7 +556,7 @@ printf '1.2.3\n' > VERSION
 git add -A && git commit --quiet -m "release metadata"
 git tag -a v1.2.3 -m "release v1.2.3"
 head_sha="$(git rev-parse HEAD)"
-export GH="$stub_dir/gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
+export GH="$stub_gh" STUB_MAIN_SHA="$head_sha" STUB_RELEASE_IDS=""
 python_gates() {
   run_release_gates "v1.2.3" "$head_sha" "ryanduguid/example" "pyproject" "pyproject.toml"
 }
@@ -882,7 +893,7 @@ test_rp_bin_shasum_fallback() {
 #!/bin/sh
 printf '%s\n' "\$*" >> "$work/shasum.log"
 read -r digest filename
-if [ "\$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ] && [ "\$filename" = "release-policy" ]; then
+if [ "\$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ] && [ "\$filename" = "release-policy" ]; then
   exit 0
 fi
 exit 1
@@ -995,8 +1006,8 @@ EOF
     rm -rf "$work"
     return 1
   fi
-  grep -qx "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
-  grep -qx "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6 release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677 release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3 release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
   [[ ! -e "$dest_bin" ]] || { rm -rf "$work"; return 1; }
   for dl in "$dest_dir"/.dl.*; do
     [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
@@ -1038,10 +1049,10 @@ EOF
 read -r digest filename
 case "$filename" in
   release-policy-*.tar.gz)
-    [ "$digest" = "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca" ]
+    [ "$digest" = "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677" ]
     ;;
   release-policy)
-    [ "$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ] && grep -q 'fresh-bin' "$filename"
+    [ "$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ] && grep -q 'fresh-bin' "$filename"
     ;;
   *) exit 1 ;;
 esac
@@ -1092,16 +1103,16 @@ read -r digest filename
 printf '%s %s\n' "\$digest" "\$filename" >> "$work/sha.log"
 case "\$filename" in
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz)
-    [ "\$digest" = "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca" ]
+    [ "\$digest" = "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677" ]
     ;;
   release-policy)
-    [ "\$digest" = "f8106dfb101bba49d4c442790252afb712a9a979965827bf2ea01a5c6a63ead6" ]
+    [ "\$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ]
     ;;
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc.zip)
-    [ "\$digest" = "659f9aa9129658bcd0b531cc118153b542f127561f2f3cf85893ac1e508f5fe7" ]
+    [ "\$digest" = "c39b31f782879237be60803a59e570fd52356c2c5cf3e16e139edef7be9d12a1" ]
     ;;
   release-policy.exe)
-    [ "\$digest" = "8db19cc3ca4b9e7999357f1bded7fc2ecf2addccb1294c808f7d996959bde558" ]
+    [ "\$digest" = "dc390ef7cda1635607136aceda638f48cec55c69033b6baa62d32fcb8fb8c05d" ]
     ;;
   *) exit 1 ;;
 esac

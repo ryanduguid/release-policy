@@ -24,7 +24,6 @@ for name in "${asset_names[@]}"; do
 done
 cd "$FIXTURE/consumer"
 ln -s dist candidate
-export GH=gh
 export GITHUB_REPOSITORY=example/fixture GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 export GITHUB_WORKFLOW_REF=example/fixture/.github/workflows/release.yml@refs/tags/v1.2.3
 export GITHUB_WORKSPACE="$FIXTURE/workspace"
@@ -122,8 +121,9 @@ gh() {
     'GET repos/example/fixture/git/ref/heads/main')
       local main_sha="$GITHUB_SHA"
       [[ "$CASE" != main-moved-* ]] || main_sha=cccccccccccccccccccccccccccccccccccccccc
+      # gh ends lines with LF; native jq on Windows writes CRLF.
       jq -n --arg sha "$main_sha" '{ref:"refs/heads/main",object:{type:"commit",sha:$sha}}' \
-        | jq -r "${filter:-.}"
+        | jq -r "${filter:-.}" | tr -d '\r'
       ;;
     "GET repos/example/fixture/compare/$GITHUB_SHA...cccccccccccccccccccccccccccccccccccccccc")
       local changed=packages/other/source.py
@@ -179,6 +179,19 @@ gh() {
   esac
 }
 export -f gh
+# The release gates run GH from the binary, which cannot call a shell
+# function, so GH names a script holding a copy of this one; on Windows a
+# command file runs it.
+{ echo '#!/usr/bin/env bash'; echo 'set -o pipefail'; declare -f gh; echo 'gh "$@"'; } > "$FIXTURE/gh"
+chmod +x "$FIXTURE/gh"
+GH="$FIXTURE/gh"
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    printf '@"%s" "%%~dp0gh" %%*\r\n' "$(cygpath -w "$BASH")" > "$FIXTURE/gh.cmd"
+    GH="$(cygpath -w "$FIXTURE/gh.cmd")"
+    ;;
+esac
+export GH
 git() {
   if [ "$1" = ls-remote ]; then
     [ "$CASE" != missing-tag ] || return 0
