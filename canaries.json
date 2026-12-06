@@ -18,11 +18,11 @@
     {
       "current_policy_sha": "ffbeffd5ff595b9b2fcaa885395ffb21108aaa2b",
       "evidence": {
-        "head_sha": "4e66fcfe46059fe632b5e76384f2e939ba5eeca6",
+        "head_sha": "3324015f7aecb3ad98923f2369e3e2a435c4438f",
         "policy_sha": "ffbeffd5ff595b9b2fcaa885395ffb21108aaa2b",
-        "ref": "v0.8.0",
-        "run_id": 47189602707,
-        "started_at": "2026-12-03T19:51:32Z"
+        "ref": "v0.9.0",
+        "run_id": 47610297484,
+        "started_at": "2026-12-06T04:52:14Z"
       },
       "family": "binary",
       "policy_workflow": ".github/workflows/release-binary.yml",
