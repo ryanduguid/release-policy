@@ -79,7 +79,7 @@ fn gate_args(extra: &[&str]) -> Vec<OsString> {
 
 /// Every file under `root` with a digest of its contents, to show nothing
 /// was written.
-fn tree(root: &Path) -> Vec<(PathBuf, String)> {
+fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -91,9 +91,9 @@ fn tree(root: &Path) -> Vec<(PathBuf, String)> {
                 m if m.is_file() => {
                     let bytes =
                         std::fs::read(&path).unwrap_or_else(|_| m.len().to_le_bytes().into());
-                    found.push((path, format!("{:x}", sha2::Sha256::digest(bytes))));
+                    found.push((path, sha2::Sha256::digest(bytes).to_vec()));
                 }
-                _ => found.push((path, String::new())),
+                _ => found.push((path, Vec::new())),
             }
         }
     }
