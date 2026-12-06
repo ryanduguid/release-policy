@@ -66,7 +66,9 @@ fn shell_as(
     Command::new("bash")
         .env_remove("GH")
         .arg("-c")
-        .arg(format!(r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; {call}"#))
+        .arg(format!(
+            r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; {call}"#
+        ))
         .arg("bash")
         .arg(gate)
         .args(values)

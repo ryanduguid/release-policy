@@ -38,6 +38,15 @@ struct Run {
     calls: Vec<Vec<String>>,
 }
 
+/// The shell function a composite ported, which names its messages.
+fn function(gate: &str) -> &'static str {
+    match gate {
+        "release" => "run_release_gates",
+        "archive-release" => "run_archive_release_gates",
+        _ => "write_release_input_outputs",
+    }
+}
+
 /// `gates <gate...>` in `root`, by the binary or (`shell`) the call a workflow
 /// step makes from bash, against `rules`. `GITHUB_OUTPUT` names a fresh file, read back
 /// afterwards; `env` then sets a variable, or with `None` removes it.
