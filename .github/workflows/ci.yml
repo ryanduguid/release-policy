@@ -409,11 +409,6 @@ jobs:
           python -m pip install --require-hashes --only-binary :all:
           --requirement requirements-build.txt
 
-      - name: Debug Windows gh stub
-        if: matrix.part == 'gates'
-        continue-on-error: true
-        run: bash tests/debug_windows_gh.sh
-
       - name: Check repository baseline
         if: matrix.part == 'gates'
         run: bash tests/test_repository_baseline.sh

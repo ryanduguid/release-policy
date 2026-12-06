@@ -154,7 +154,8 @@ case "$*" in
     ref="${STUB_MAIN_REF:-}"
     [[ -n "$ref" ]] || ref="$(jq -cn --arg sha "${STUB_MAIN_SHA:?}" \
       '{ref: "refs/heads/main", object: {type: "commit", sha: $sha}}')"
-    printf '%s\n' "$ref" | jq -r "$filter"
+    # gh ends lines with LF; native jq on Windows writes CRLF.
+    printf '%s\n' "$ref" | jq -r "$filter" | tr -d '\r'
     [[ -z "${STUB_MAIN_FAIL:-}" ]] || exit 1 ;;
   *"repos/ryanduguid/example/compare/${STUB_COMPARE_RANGE:-none}")
     printf '%s\n' "${STUB_COMPARE:?}"

@@ -285,7 +285,9 @@ unchanged except where a difference below says otherwise.
   Windows can start, such as an `.exe` or `.cmd` file, not a shell script,
   and Git Bash hands a POSIX-form `GITHUB_WORKSPACE` to the binary in
   Windows form, which `source-path` then carries; a runner's own workspace
-  is already in Windows form. On Unix, `tests/rust/gates.rs`,
+  is already in Windows form. The binary also keeps a carriage return that
+  `$GH` writes, which Git Bash's command substitution dropped, so `$GH`
+  must end its lines with a bare line feed, as `gh` does. On Unix, `tests/rust/gates.rs`,
   `tests/rust/gates_github.rs` and `tests/rust/gates_release.rs` run each
   case through the sourced function too, which now checks that wiring; each
   case states its answer, and `tests/test_gates.sh` holds the function to the
