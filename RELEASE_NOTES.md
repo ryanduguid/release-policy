@@ -1,3 +1,16 @@
+# v0.10.0
+
+Released 7 December 2026.
+
+No workflow input, job name or output changed since `v0.9.0`. Pre-`v0.8.0` `release-python.yml` callers upgrading past retired Python helpers must run `"$RELEASE_POLICY" python-release verify-candidate` via `policy/scripts/gates.sh`, and callers still running `scripts/verify_pypi.py` or `scripts/repin_issue.py` must call `"$RELEASE_POLICY" verify-pypi` or `repin-issue` instead (`docs/pypi-publishing.md`).
+
+Changes:
+
+- `release-policy` adds the native `publish-archives`, `publish-binaries` and `publish-python` subcommands matching `scripts/publish_archives.sh`, `scripts/publish_binaries.sh` and `scripts/publish_python.sh`. Live publishing callers keep the shell scripts until a later release cuts over once `v0.10.0` is published. (#386)
+- The reusable release workflows and `scripts/publish_common.sh` call `release-policy gates` directly after clearing `RELEASE_POLICY_BIN`, whilst `scripts/gates.sh` turns its ported gate functions into thin calls to `gates` without Python. `tests/test_gate_calls.py` pins all 34 gate calls across the scripts. (#382, #383, #384)
+- Retired the superseded Python policy scripts, tests and parity harnesses whose Rust commands already match them: `check_canaries.py`, `check_egress.py`, `check_reviews.py`, `verify_skills.py`, `pin_families.py`, `repin_issue.py`, `verify_pypi.py`, `build_release_archives.py`, `git_revision.py`, `required_checks.py` and `fuzz/policy_parsers.py`. Remaining coverage moved to `tests/rust/`, `tests/coverage/measure.sh` and `fuzz/`, CI and `hook-coverage.yml` run the native checks, and `.githooks/commit-msg` now matches `scripts/commit-msg`. (#378, #379, #380, #381, #385)
+- `.github/workflows/ci.yml` runs `release-policy check-llms` on `llms.txt`, and `canaries.json` records `v0.9.0` as the binary canary's evidence. (#378, #386)
+
 # v0.9.0
 
 Released 6 December 2026.

@@ -850,7 +850,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "release-policy"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "clap",
  "crc32fast",
@@ -863,6 +863,7 @@ dependencies = [
  "ruff_python_ast",
  "ruff_python_parser",
  "ruff_text_size",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",
@@ -1066,6 +1067,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]
