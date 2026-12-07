@@ -62,9 +62,9 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 is the latest release (7 December 2026), with the same 6 executables, SBOMs,
 provenance attestations and `SHA256SUMS`. It adds the `publish-archives`,
 `publish-binaries` and `publish-python` subcommands, switches the workflows to
-call `gates` directly and retires the superseded Python policy scripts. The
-workflows still call the shell publishing scripts until a later release
-switches them to the new `publish-*` subcommands.
+call `gates` directly and retires the superseded Python policy scripts. Its
+workflows kept the shell publishing scripts; main's workflows now call the
+`publish-*` subcommands directly.
 
 [`v0.9.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.9.0)
 was the release of 6 December 2026. It added the `gates` and `check-llms`

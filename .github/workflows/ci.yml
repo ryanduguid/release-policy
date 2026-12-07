@@ -369,14 +369,8 @@ jobs:
 
   windows:
     timeout-minutes: 15
-    name: shell tests (Windows, ${{ matrix.part }})
+    name: shell tests (Windows)
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # scripts/publish_common.sh writes fixed /tmp paths, so the
-        # publication families cannot run concurrently on one runner.
-        part: [gates, archives, python, binaries]
     defaults:
       run:
         shell: bash
@@ -398,19 +392,13 @@ jobs:
           --requirement requirements-build.txt
 
       - name: Check repository baseline
-        if: matrix.part == 'gates'
         run: bash tests/test_repository_baseline.sh
 
       - name: Run gate tests
-        if: matrix.part == 'gates'
-        # The publication families run in the other matrix legs.
         # test_gates.sh's byte-exact fixtures exercise CRLF regardless of checkout settings.
-        env:
-          GATES_SKIP_PUBLICATION: "1"
         run: bash tests/test_gates.sh
 
       - name: Run commit-msg hook tests
-        if: matrix.part == 'gates'
         run: |
           set -euo pipefail
           unset RELEASE_POLICY_BIN
@@ -421,14 +409,7 @@ jobs:
           PATH="$rp_dir:$PATH" bash tests/test_commit_msg_hook.sh
 
       - name: Run determinism test
-        if: matrix.part == 'gates'
         run: bash tests/test_determinism.sh
-
-      - name: Run ${{ matrix.part }} publication tests
-        if: matrix.part != 'gates'
-        env:
-          PART: ${{ matrix.part }}
-        run: bash tests/test_publish_releases.sh "$PART"
 
   # The Rust CLI that replaces the policy scripts once a release of it is
   # published. Until then the reusable workflows keep calling the scripts,

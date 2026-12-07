@@ -903,7 +903,7 @@ test_rp_bin_shasum_fallback() {
 #!/bin/sh
 printf '%s\n' "\$*" >> "$work/shasum.log"
 read -r digest filename
-if [ "\$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ] && [ "\$filename" = "release-policy" ]; then
+if [ "\$digest" = "3874fa5fc9f9cd9403d378798743ac879582c019d5207156a53dc6d549fa396d" ] && [ "\$filename" = "release-policy" ]; then
   exit 0
 fi
 exit 1
@@ -1016,8 +1016,8 @@ EOF
     rm -rf "$work"
     return 1
   fi
-  grep -qx "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677 release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
-  grep -qx "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3 release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "3eea0569e2d1264d8da5d8307a73d76b5c503b2769fb8b1293d1f6d52edd8469 release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "3874fa5fc9f9cd9403d378798743ac879582c019d5207156a53dc6d549fa396d release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
   [[ ! -e "$dest_bin" ]] || { rm -rf "$work"; return 1; }
   for dl in "$dest_dir"/.dl.*; do
     [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
@@ -1059,10 +1059,10 @@ EOF
 read -r digest filename
 case "$filename" in
   release-policy-*.tar.gz)
-    [ "$digest" = "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677" ]
+    [ "$digest" = "3eea0569e2d1264d8da5d8307a73d76b5c503b2769fb8b1293d1f6d52edd8469" ]
     ;;
   release-policy)
-    [ "$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ] && grep -q 'fresh-bin' "$filename"
+    [ "$digest" = "3874fa5fc9f9cd9403d378798743ac879582c019d5207156a53dc6d549fa396d" ] && grep -q 'fresh-bin' "$filename"
     ;;
   *) exit 1 ;;
 esac
@@ -1113,16 +1113,16 @@ read -r digest filename
 printf '%s %s\n' "\$digest" "\$filename" >> "$work/sha.log"
 case "\$filename" in
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz)
-    [ "\$digest" = "d181319a7ac28508f138c138275458185f51a616eb3ba1f1c30cb6b06a431677" ]
+    [ "\$digest" = "3eea0569e2d1264d8da5d8307a73d76b5c503b2769fb8b1293d1f6d52edd8469" ]
     ;;
   release-policy)
-    [ "\$digest" = "08cd31e1145be1f006d1b3639c304e1715ec91be7db264d4aef0b107aa279df3" ]
+    [ "\$digest" = "3874fa5fc9f9cd9403d378798743ac879582c019d5207156a53dc6d549fa396d" ]
     ;;
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc.zip)
-    [ "\$digest" = "c39b31f782879237be60803a59e570fd52356c2c5cf3e16e139edef7be9d12a1" ]
+    [ "\$digest" = "161bdae7d7c475e4c230704d89c1b3b7c0c7cc0869b26d517fd609493e23faa0" ]
     ;;
   release-policy.exe)
-    [ "\$digest" = "dc390ef7cda1635607136aceda638f48cec55c69033b6baa62d32fcb8fb8c05d" ]
+    [ "\$digest" = "f0136bc9564c8c9dabb1c39cdb359df8b77715ab5987ab75d48858695b99565c" ]
     ;;
   *) exit 1 ;;
 esac
@@ -1236,14 +1236,5 @@ EOF
   rm -rf "$work"
 }
 run_case "GITHUB_ENV/GITHUB_PATH cache poisoning cannot cross into a fresh runner" test_rp_bin_github_env_path_poisoning_blocked_by_fresh_runner
-
-# Windows CI runs each publication family on its own runner and sets this.
-if [[ "${GATES_SKIP_PUBLICATION:-0}" != 1 ]]; then
-  run_case "archive publication preserves draft ownership" bash "$HERE/test_publish_releases.sh"
-
-  run_case "Python publication preserves release verification" bash "$HERE/test_publish_releases.sh" python
-
-  run_case "binary publication checks every target asset" bash "$HERE/test_publish_releases.sh" binaries
-fi
 
 finish

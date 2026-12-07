@@ -71,9 +71,6 @@ CALLS = {
     ".github/workflows/release-skills.yml": [
         'main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"',
     ],
-    "scripts/publish_common.sh": [
-        'main-contains "$expected_commit" "$GITHUB_REPOSITORY" "$source_directory"',
-    ],
 }
 GATE_WORD = re.compile(r"\bgates [a-z]")
 # The only forms a gate runs in: a plain command, the value of an assignment

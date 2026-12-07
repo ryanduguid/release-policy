@@ -42,22 +42,9 @@ def job_block(workflow: str, name: str) -> str:
     return match.group(0)
 
 
-def publication_shell_code(entry: str) -> str:
-    """The trusted publication code: the family entry script and the core it sources.
-
-    `scripts/publish_common.sh` holds the draft, upload, inspection and
-    publication sequence both families run; the entry script holds only that
-    family's assets. Every assertion below is about the pair.
-    """
-    return (ROOT / "scripts" / entry).read_text(encoding="utf-8") + (
-        ROOT / "scripts" / "publish_common.sh"
-    ).read_text(encoding="utf-8")
-
-
 class PythonWorkflowBoundaryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.publication_script = publication_shell_code("publish_python.sh")
 
     def test_pypi_handoff_carries_bound_candidate_evidence(self) -> None:
         upload = self.workflow.split("- name: Upload the distribution for a caller-side publish", 1)[1].split("\n  publish:", 1)[0]
@@ -195,7 +182,7 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn('--tag "$TAG"', candidate)
         self.assertIn('--source-ref "refs/tags/$tag"', publish)
         self.assertIn("SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}", publish)
-        self.assertIn('$source_path/RELEASE_NOTES.md', self.publication_script)
+        self.assertIn('"$SOURCE_PATH"', publish)
 
     def test_build_is_read_only_and_publish_is_the_only_authorised_job(self) -> None:
         test = job_block(self.workflow, "test")
@@ -566,11 +553,10 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("path: candidate", publish)
         self.assertIn("--directory candidate", publish)
         self.assertIn("SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}", publish)
-        self.assertIn('$source_path/RELEASE_NOTES.md', self.publication_script)
+        self.assertIn('"$SOURCE_PATH"', publish)
 
     def test_attestation_and_release_checks_bind_signer_source_ref_and_assets(self) -> None:
         publish = job_block(self.workflow, "publish")
-        policy_code = publish + self.publication_script
 
         for required in (
             "--source-digest",
@@ -579,10 +565,9 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             "--signer-digest",
             '"$rp" gates main-contains',
             '"$rp" gates no-existing-release',
-            ".immutable == true",
-            "gh release verify-asset",
+            '"$rp" publish-python',
         ):
-            self.assertIn(required, policy_code)
+            self.assertIn(required, publish)
         self.assertIn(
             'signer="ryanduguid/release-policy/.github/workflows/release-python.yml"',
             publish,
@@ -607,49 +592,22 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         )
         self.assertIn("jq -se 'length == 1'", bundle_step)
         self.assertIn('--bundle "$base.intoto.jsonl"', publish[verify:release])
-        self.assertIn('provenance="candidate/$base.intoto.jsonl"', self.publication_script)
-        self.assertIn('"$checksums" "$provenance")', self.publication_script)
-        self.assertIn('upload_asset "$provenance" application/jsonl', self.publication_script)
         # The candidate inventory, and so SHA256SUMS and the manifest, never list it.
         build = job_block(self.workflow, "build")
         candidate = job_block(self.workflow, "candidate")
         self.assertNotIn("intoto", build)
         self.assertNotIn("intoto", candidate)
 
-    def test_draft_creation_and_cleanup_use_only_the_current_numeric_release_id(self) -> None:
-        publication_script = self.publication_script
-
-        self.assertNotIn("gh release create", publication_script)
-        self.assertNotIn("gh release upload", publication_script)
-        self.assertIn("gh api --method POST", publication_script)
-        self.assertIn("release_id=", publication_script)
-        self.assertIn(
-            "repos/$GITHUB_REPOSITORY/releases/$release_id", publication_script
-        )
-        self.assertIn(
-            'upload_url="https://uploads.github.com/repos/$GITHUB_REPOSITORY/'
-            'releases/$release_id/assets"',
-            publication_script,
-        )
-        self.assertNotIn(".upload_url |", publication_script)
-        self.assertIn("cleanup_current_draft", publication_script)
-        self.assertIn(".id == $release_id", publication_script)
-        self.assertIn(".draft == true", publication_script)
-        self.assertIn("gh api --method DELETE", publication_script)
-        self.assertIn("published=true", publication_script)
-
     def test_publish_delegates_the_release_state_machine_to_policy_code(self) -> None:
         publish = job_block(self.workflow, "publish")
-        script = ROOT / "scripts" / "publish_python.sh"
 
-        self.assertTrue(script.is_file(), "the trusted Python publication script is missing")
-        script_text = publication_shell_code("publish_python.sh")
-        self.assertIn('bash "$GITHUB_WORKSPACE/policy/scripts/publish_python.sh"', publish)
+        self.assertIn("unset RELEASE_POLICY_BIN", publish)
+        self.assertIn('. "$GITHUB_WORKSPACE/policy/scripts/gates.sh"', publish)
+        self.assertIn('rp="$(release_policy_bin)"', publish)
+        self.assertIn('"$rp" publish-python', publish)
+        self.assertNotIn("publish_python.sh", self.workflow)
+        self.assertNotIn("publish_common.sh", self.workflow)
         self.assertNotIn("cleanup_current_draft()", publish)
-        self.assertIn("cleanup_current_draft()", script_text)
-        self.assertNotIn("${{", script_text)
-        self.assertIn('source_path="$5"', script_text)
-        self.assertIn('source_directory="$6"', script_text)
         self.assertIn("SOURCE_DIRECTORY: ${{ needs.candidate.outputs.source-directory }}", publish)
         self.assertIn(
             '"$rp" gates main-contains "$expected_commit" "$GITHUB_REPOSITORY" \\\n'

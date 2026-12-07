@@ -35,7 +35,7 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 | `tests/test_verify_pypi.py` (retired; its cases ported under their names) | `tests/rust/verify_pypi.rs` | `tests/parity/verify_pypi.py` (retired; its `24` answers frozen in `tests/rust/data/verify_pypi_parity.json`) |
 | `tests/test_check_gates.py` and the consumers' gate tests | `tests/rust/check_gates.rs` | `tests/parity/check_gates.py` (`202` inputs compared, `0` unexplained differences) |
 | `tests/test_commit_msg_hook.sh` and `tests/test_commit_msg_hook_cases.sh` | `tests/rust/commit_msg.rs` | `tests/rust/data/commit_msg_goldens.json` freezes the `114` Python check answers (`tests/parity/commit_msg_goldens.py` and `tests/test_commit_msg_parity.sh` retired) |
-| `tests/test_publish_releases.sh` (stays active with `scripts/publish_*.sh`) | `src/publish/tests.rs`, `src/publish/flow_tests.rs` and `tests/rust/publish.rs` | `tests/rust/publish.rs` (`differential_parity_matches_shell_scripts_with_zero_differences` on Linux) compares exit codes, `git`/`gh` call sequences, `create-release.json` payloads, `GITHUB_STEP_SUMMARY` and stdout (empty outside the 5 `diff -u` digest/notes mismatch cases) against `scripts/publish_*.sh` (`0` differences) |
+| `tests/test_publish_releases.sh` (retired with `scripts/publish_*.sh`) | `src/publish/tests.rs`, `src/publish/flow_tests.rs` and `tests/rust/publish.rs` | Differential parity against `scripts/publish_*.sh` passed with `0` differences across exit codes, `git`/`gh` call sequences, `create-release.json` payloads, `GITHUB_STEP_SUMMARY` and stdout before retiring the shell scripts. |
 
 The commit-msg port keeps `tests/parity/pyunicodedata_tables.py` as CPython
 regeneration tooling outside the hook path: its `unicodedata` is the reference
