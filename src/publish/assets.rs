@@ -137,12 +137,15 @@ fn push_skill_archives(out: &mut Vec<Asset>, dist: &Path, base: &str) -> Result<
     for entry in entries {
         let entry = fault_point("publish::skill_entry", entry).map_err(|e| io_error(e, dist))?;
         let file_name = entry.file_name();
-        if let Some(name) = file_name.to_str()
-            && let Some(stem) = name
-                .strip_prefix(&prefix)
-                .and_then(|rest| rest.strip_suffix(".zip"))
+        if let Some(stem_bytes) = file_name
+            .as_encoded_bytes()
+            .strip_prefix(prefix.as_bytes())
+            .and_then(|rest| rest.strip_suffix(b".zip"))
         {
-            skills.push((name.to_owned(), stem.to_owned(), entry.path()));
+            let stem =
+                std::str::from_utf8(stem_bytes).map_err(|_| "non-UTF-8 skill archive filename")?;
+            let name = format!("{prefix}{stem}.zip");
+            skills.push((name, stem.to_owned(), entry.path()));
         }
     }
     skills.sort_by(|a, b| a.0.cmp(&b.0));

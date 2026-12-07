@@ -724,6 +724,57 @@ fn non_utf8_stdout_and_missing_programs_fail_cleanly() {
     );
 }
 
+#[test]
+fn failed_draft_delete_warns_and_preserves_original_error() {
+    let h = Harness::new(Family::Archives);
+    let notes = std::fs::read_to_string(h.consumer.join("RELEASE_NOTES.md")).unwrap();
+    let mut rules = h.rules("upload-fails", &notes);
+    for rule in rules.as_array_mut().unwrap() {
+        if rule["args"]
+            .as_array()
+            .is_some_and(|args| args.iter().any(|a| a == "DELETE"))
+        {
+            rule["code"] = json!(1);
+            rule["stderr"] = json!("delete denied\n");
+        }
+    }
+    h.fake.set_rules(rules);
+    let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
+        .args([
+            "publish-archives",
+            TAG,
+            SHA1,
+            "example",
+            "1.2.3",
+            &h.consumer.to_string_lossy(),
+            ".",
+        ])
+        .current_dir(&h.consumer)
+        .envs(h.env())
+        .env("GITHUB_REPOSITORY", REPO)
+        .env("GITHUB_SHA", SHA1)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("failed to delete draft release 7"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("release-policy: gh exited with status 1"),
+        "{stderr}"
+    );
+    assert!(
+        h.fake
+            .calls()
+            .iter()
+            .any(|c| c.iter().any(|a| a == "DELETE")),
+        "calls={:?}",
+        h.fake.calls()
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn differential_parity_matches_shell_scripts_with_zero_differences() {

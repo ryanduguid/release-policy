@@ -70,15 +70,14 @@ fn flow_cleans_up_on_created_identity_mismatch() {
         ok(&cleanup),
         fail_code(1),
     ]);
-    assert!(
-        run_arch(
-            &consumer,
-            &cfg,
-            &mut |p, a| bad_id.call(p, a),
-            &mut nop_sleep
-        )
-        .is_err()
-    );
+    let err = run_arch(
+        &consumer,
+        &cfg,
+        &mut |p, a| bad_id.call(p, a),
+        &mut nop_sleep,
+    )
+    .unwrap_err();
+    assert_eq!(err, "created release identity mismatch");
 }
 
 #[test]

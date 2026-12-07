@@ -130,7 +130,12 @@ impl MockCmd {
     }
 }
 
+thread_local! {
+    static NOP_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(super) fn nop_cmd(_: &str, _: &[&str]) -> Result<CmdOut> {
+    NOP_CALLS.with(|c| c.set(c.get() + 1));
     ok("")
 }
 
@@ -318,4 +323,49 @@ fn render_summary_formats_valid_markdown() {
     assert!(md.contains(
         "--signer-workflow ryanduguid/release-policy/.github/workflows/publish-archives.yml"
     ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn non_utf8_matching_skill_archive_fails_before_post() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let archives = Fixture::new(Family::Archives);
+    let bad = OsStr::from_bytes(b"example-1.2.3-bad\xff.zip");
+    std::fs::write(archives.consumer().join("dist").join(bad), b"x").unwrap();
+    let err =
+        collect_assets(Family::Archives, &archives.consumer(), "example", "1.2.3").unwrap_err();
+    assert_eq!(err, "non-UTF-8 skill archive filename");
+
+    NOP_CALLS.with(|c| c.set(0));
+    let flow_err = run_with(
+        &params_for(Family::Archives, &archives.consumer()),
+        &archives.config(),
+        &mut nop_cmd,
+        &mut nop_main,
+        &mut nop_sleep,
+    )
+    .unwrap_err();
+    assert_eq!(flow_err, "non-UTF-8 skill archive filename");
+    assert_eq!(NOP_CALLS.with(std::cell::Cell::get), 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn non_utf8_unrelated_entry_does_not_block_valid_archives() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let archives = Fixture::new(Family::Archives);
+    let dist = archives.consumer().join("dist");
+    for name in [
+        b"unrelated-\xff.zip".as_slice(),
+        b"unrelated-\xff.txt".as_slice(),
+    ] {
+        std::fs::write(dist.join(OsStr::from_bytes(name)), b"x").unwrap();
+    }
+    let listed =
+        collect_assets(Family::Archives, &archives.consumer(), "example", "1.2.3").unwrap();
+    assert_eq!(listed.len(), 7);
 }
