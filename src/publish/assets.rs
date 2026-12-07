@@ -9,141 +9,43 @@ use std::path::{Path, PathBuf};
 
 const ASSET_NAME: &str = "[A-Za-z0-9._-]+";
 
-const ARCHIVE_SPECS: &[(bool, &str, &str, &str)] = &[
+const BINARY_TARGETS: &[(&str, bool, &str, &str)] = &[
     (
-        true,
-        ".zip",
-        "application/zip",
-        "Deterministic%20source%20ZIP",
-    ),
-    (
-        true,
-        ".tar.gz",
-        "application/gzip",
-        "Deterministic%20source%20tar%20archive",
-    ),
-    (
-        true,
-        ".spdx.json",
-        "application/spdx+json",
-        "SPDX%202.3%20SBOM",
-    ),
-    (false, "SHA256SUMS", "text/plain", "SHA-256%20checksums"),
-    (
-        true,
-        ".intoto.jsonl",
-        "application/jsonl",
-        "SLSA%20provenance%20bundle",
-    ),
-];
-
-const BINARY_SPECS: &[(bool, &str, &str, &str)] = &[
-    (
-        true,
-        ".zip",
-        "application/zip",
-        "Deterministic%20source%20ZIP",
-    ),
-    (
-        true,
-        ".tar.gz",
-        "application/gzip",
-        "Deterministic%20source%20tar%20archive",
-    ),
-    (
-        true,
-        ".spdx.json",
-        "application/spdx+json",
-        "SPDX%202.3%20source%20SBOM",
-    ),
-    (
-        true,
-        "-x86_64-unknown-linux-musl.tar.gz",
-        "application/gzip",
+        "x86_64-unknown-linux-musl",
+        false,
         "Linux%20x86_64%20musl%20executable",
+        "Linux",
     ),
     (
-        true,
-        "-x86_64-unknown-linux-musl.spdx.json",
-        "application/spdx+json",
-        "SPDX%202.3%20Linux%20executable%20SBOM",
-    ),
-    (
-        true,
-        "-aarch64-unknown-linux-musl.tar.gz",
-        "application/gzip",
+        "aarch64-unknown-linux-musl",
+        false,
         "Linux%20arm64%20musl%20executable",
+        "Linux%20arm64",
     ),
     (
-        true,
-        "-aarch64-unknown-linux-musl.spdx.json",
-        "application/spdx+json",
-        "SPDX%202.3%20Linux%20arm64%20executable%20SBOM",
-    ),
-    (
-        true,
-        "-x86_64-apple-darwin.tar.gz",
-        "application/gzip",
+        "x86_64-apple-darwin",
+        false,
         "macOS%20x86_64%20executable",
+        "macOS%20x86_64",
     ),
     (
-        true,
-        "-x86_64-apple-darwin.spdx.json",
-        "application/spdx+json",
-        "SPDX%202.3%20macOS%20x86_64%20executable%20SBOM",
-    ),
-    (
-        true,
-        "-aarch64-apple-darwin.tar.gz",
-        "application/gzip",
+        "aarch64-apple-darwin",
+        false,
         "macOS%20arm64%20executable",
+        "macOS%20arm64",
     ),
     (
+        "x86_64-pc-windows-msvc",
         true,
-        "-aarch64-apple-darwin.spdx.json",
-        "application/spdx+json",
-        "SPDX%202.3%20macOS%20arm64%20executable%20SBOM",
-    ),
-    (
-        true,
-        "-x86_64-pc-windows-msvc.zip",
-        "application/zip",
         "Windows%20x86_64%20executable",
+        "Windows",
     ),
     (
+        "aarch64-pc-windows-msvc",
         true,
-        "-x86_64-pc-windows-msvc.spdx.json",
-        "application/spdx+json",
-        "SPDX%202.3%20Windows%20executable%20SBOM",
-    ),
-    (
-        true,
-        "-aarch64-pc-windows-msvc.zip",
-        "application/zip",
         "Windows%20arm64%20executable",
+        "Windows%20arm64",
     ),
-    (
-        true,
-        "-aarch64-pc-windows-msvc.spdx.json",
-        "application/spdx+json",
-        "SPDX%202.3%20Windows%20arm64%20executable%20SBOM",
-    ),
-    (false, "SHA256SUMS", "text/plain", "SHA-256%20checksums"),
-    (
-        true,
-        ".intoto.jsonl",
-        "application/jsonl",
-        "SLSA%20provenance%20bundle",
-    ),
-];
-
-const PYTHON_SPECS: &[(bool, &str, &str)] = &[
-    (true, "-py3-none-any.whl", "application/zip"),
-    (true, ".tar.gz", "application/gzip"),
-    (true, ".spdx.json", "application/spdx+json"),
-    (false, "release-manifest.json", "application/json"),
-    (false, "SHA256SUMS", "text/plain"),
-    (true, ".intoto.jsonl", "application/jsonl"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,14 +58,6 @@ pub struct Asset {
 
 pub(super) fn valid_asset_token(value: &str) -> bool {
     full(ASSET_NAME, value)
-}
-
-fn spec_name(prefixed: bool, tail: &str, base: &str) -> String {
-    if prefixed {
-        format!("{base}{tail}")
-    } else {
-        tail.to_owned()
-    }
 }
 
 fn asset_entry(path: PathBuf, media_type: &'static str, label: Option<String>) -> Result<Asset> {
@@ -181,15 +75,57 @@ fn asset_entry(path: PathBuf, media_type: &'static str, label: Option<String>) -
     })
 }
 
-fn push_labelled(
+fn push_source_specs(
     out: &mut Vec<Asset>,
-    dir: &Path,
+    dist: &Path,
     base: &str,
-    specs: &[(bool, &str, &'static str, &str)],
+    sbom_label: &str,
 ) -> Result<()> {
-    for &(prefixed, tail, media, label) in specs {
-        let name = spec_name(prefixed, tail, base);
-        out.push(asset_entry(dir.join(name), media, Some(label.into()))?);
+    for (ext, media, label) in [
+        (".zip", "application/zip", "Deterministic%20source%20ZIP"),
+        (
+            ".tar.gz",
+            "application/gzip",
+            "Deterministic%20source%20tar%20archive",
+        ),
+        (".spdx.json", "application/spdx+json", sbom_label),
+    ] {
+        let path = dist.join(format!("{base}{ext}"));
+        out.push(asset_entry(path, media, Some(label.to_owned()))?);
+    }
+    Ok(())
+}
+
+fn push_checksum_and_provenance(out: &mut Vec<Asset>, dist: &Path, base: &str) -> Result<()> {
+    out.push(asset_entry(
+        dist.join("SHA256SUMS"),
+        "text/plain",
+        Some("SHA-256%20checksums".into()),
+    )?);
+    out.push(asset_entry(
+        dist.join(format!("{base}.intoto.jsonl")),
+        "application/jsonl",
+        Some("SLSA%20provenance%20bundle".into()),
+    )?);
+    Ok(())
+}
+
+fn push_binary_targets(out: &mut Vec<Asset>, dist: &Path, base: &str) -> Result<()> {
+    for &(triple, is_zip, exec_label, sbom_os) in BINARY_TARGETS {
+        let (ext, media) = if is_zip {
+            ("zip", "application/zip")
+        } else {
+            ("tar.gz", "application/gzip")
+        };
+        let bin_path = dist.join(format!("{base}-{triple}.{ext}"));
+        out.push(asset_entry(bin_path, media, Some(exec_label.into()))?);
+        let sbom_path = dist.join(format!("{base}-{triple}.spdx.json"));
+        let sbom_label = format!("SPDX%202.3%20{sbom_os}%20executable%20SBOM");
+        out.push(asset_entry(
+            sbom_path,
+            "application/spdx+json",
+            Some(sbom_label),
+        )?);
     }
     Ok(())
 }
@@ -223,6 +159,21 @@ fn push_skill_archives(out: &mut Vec<Asset>, dist: &Path, base: &str) -> Result<
     Ok(())
 }
 
+fn collect_python_assets(out: &mut Vec<Asset>, base: &str) -> Result<()> {
+    let candidate = Path::new("candidate");
+    for (name, media) in [
+        (format!("{base}-py3-none-any.whl"), "application/zip"),
+        (format!("{base}.tar.gz"), "application/gzip"),
+        (format!("{base}.spdx.json"), "application/spdx+json"),
+        ("release-manifest.json".to_owned(), "application/json"),
+        ("SHA256SUMS".to_owned(), "text/plain"),
+        (format!("{base}.intoto.jsonl"), "application/jsonl"),
+    ] {
+        out.push(asset_entry(candidate.join(name), media, None)?);
+    }
+    Ok(())
+}
+
 pub fn collect_assets(
     family: Family,
     source_path: &Path,
@@ -230,24 +181,20 @@ pub fn collect_assets(
     version: &str,
 ) -> Result<Vec<Asset>> {
     let base = format!("{stem}-{version}");
+    let dist = source_path.join("dist");
     let mut out = Vec::new();
     match family {
         Family::Archives => {
-            let dist = source_path.join("dist");
-            push_labelled(&mut out, &dist, &base, ARCHIVE_SPECS)?;
+            push_source_specs(&mut out, &dist, &base, "SPDX%202.3%20SBOM")?;
+            push_checksum_and_provenance(&mut out, &dist, &base)?;
             push_skill_archives(&mut out, &dist, &base)?;
         }
         Family::Binaries => {
-            let dist = source_path.join("dist");
-            push_labelled(&mut out, &dist, &base, BINARY_SPECS)?;
+            push_source_specs(&mut out, &dist, &base, "SPDX%202.3%20source%20SBOM")?;
+            push_binary_targets(&mut out, &dist, &base)?;
+            push_checksum_and_provenance(&mut out, &dist, &base)?;
         }
-        Family::Python => {
-            let candidate = Path::new("candidate");
-            for &(prefixed, tail, media) in PYTHON_SPECS {
-                let name = spec_name(prefixed, tail, &base);
-                out.push(asset_entry(candidate.join(name), media, None)?);
-            }
-        }
+        Family::Python => collect_python_assets(&mut out, &base)?,
     }
     Ok(out)
 }
