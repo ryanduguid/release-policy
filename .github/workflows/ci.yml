@@ -319,6 +319,16 @@ jobs:
           rp="$(release_policy_bin)"
           PATH="$(dirname "$rp"):$PATH" bash tests/test_commit_msg_hook.sh
 
+      - name: Check llms.txt
+        if: matrix.python == '3.14'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" check-llms --repository ryanduguid/release-policy
+
       - name: Run policy tests with scoped branch coverage
         run: >-
           python -m coverage run --branch --source=scripts

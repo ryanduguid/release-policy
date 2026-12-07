@@ -30,6 +30,17 @@ fn main() {
             .unwrap_or_default();
         args[2] = name;
     }
+    let mut input_payload: Option<String> = None;
+    if args.first().map(String::as_str) == Some("api")
+        && let Some(i) = args.iter().position(|a| a == "--input")
+        && let Some(path) = args.get_mut(i + 1)
+        && Path::new(path).file_name().and_then(|n| n.to_str()) == Some("create-release.json")
+    {
+        if let Ok(raw) = std::fs::read(&*path) {
+            input_payload = Some(String::from_utf8_lossy(&raw).into_owned());
+        }
+        *path = "<create-release.json>".into();
+    }
     let scenario: Value = std::env::var("FAKE_GH_SCENARIO")
         .ok()
         .and_then(|p| std::fs::read(p).ok())
@@ -54,6 +65,17 @@ fn main() {
             .expect("the fake gh stdin log");
         let call = serde_json::json!({"args": args, "stdin": stdin});
         writeln!(file, "{call}").unwrap();
+    }
+    if let Some(log) = scenario["input_log"].as_str()
+        && let Some(body) = &input_payload
+    {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .expect("the fake gh input log");
+        let entry = serde_json::json!({"args": args, "body": body});
+        writeln!(file, "{entry}").unwrap();
     }
     let rules = scenario["rules"].as_array().cloned().unwrap_or_default();
     let found = rules.iter().position(|r| {

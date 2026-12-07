@@ -13,6 +13,7 @@ mod cli_checks;
 mod cli_gates;
 mod cli_llms;
 mod cli_policy;
+mod cli_publish;
 
 #[derive(Parser)]
 #[command(version, about = "Release and review policy tooling")]
@@ -27,6 +28,8 @@ enum Command {
     Checks(cli_policy::CheckCommand),
     #[command(flatten)]
     Archives(cli_archives::ArchiveCommand),
+    #[command(flatten)]
+    Publish(cli_publish::PublishCommand),
     /// Closed metadata parsing and exact candidate inventory for Python releases
     #[command(name = "python-release", alias = "python_release")]
     PythonRelease {
@@ -238,6 +241,7 @@ fn execute(cli: Cli) -> Result<i32> {
     match cli.command {
         Command::Checks(command) => return command.execute(),
         Command::Archives(command) => command.execute(&cwd)?,
+        Command::Publish(command) => command.execute()?,
         Command::PythonRelease { command } => run_python_release(command)?,
         Command::VerifySkills { command } => return Ok(run_verify_skills(&cwd, command)),
         Command::Init {

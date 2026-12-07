@@ -140,6 +140,10 @@ path = "tests/rust/gates_release.rs"
 name = "commit_msg"
 path = "tests/rust/commit_msg.rs"
 
+[[test]]
+name = "publish"
+path = "tests/rust/publish.rs"
+
 # Unoptimised, these take about 7 seconds to compile commit-msg's Unicode
 # patterns on each run, and the hook test suite starts the binary ~100 times.
 [profile.dev.package.regex-syntax]
