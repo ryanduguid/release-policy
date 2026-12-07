@@ -243,7 +243,29 @@ fn missing_and_directory_archives_fail_whilst_keeping_written_entries() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     std::fs::write(root.join("a.zip"), b"alpha").unwrap();
+    std::fs::write(root.join("b.zip"), b"beta").unwrap();
     std::fs::create_dir(root.join("dir")).unwrap();
+
+    // Missing archive before a valid second archive writes 0 entries.
+    let missing_first = run_bundle(
+        root,
+        "build-skill-bundle",
+        &[
+            "--mtime",
+            "1234567891",
+            "--output",
+            "missing-first.zip",
+            "absent.zip",
+            "b.zip",
+        ],
+    );
+    assert_eq!(missing_first.status.code(), Some(1));
+    let first_err = String::from_utf8(missing_first.stderr).unwrap();
+    assert!(
+        first_err.contains("No such file or directory"),
+        "{first_err}"
+    );
+    assert!(read_bundle_entries(&root.join("missing-first.zip")).is_empty());
 
     // Missing archive after a good earlier entry leaves the written entry readable.
     let missing_later = bundle(root, "build-skill-bundle", &["a.zip", "z-missing.zip"]);
@@ -254,6 +276,47 @@ fn missing_and_directory_archives_fail_whilst_keeping_written_entries() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].name, b"a.zip");
     assert_eq!(entries[0].payload, b"alpha");
+
+    // Passing a directory or "dir/.." as an archive fails cleanly; "dir/.." sorts as "..".
+    std::fs::write(root.join("!.zip"), b"bang").unwrap();
+    let parent_err = run_bundle(
+        root,
+        "build-skill-bundle",
+        &[
+            "--mtime",
+            "1234567891",
+            "--output",
+            "parent-err.zip",
+            "dir/..",
+            "!.zip",
+        ],
+    );
+    assert_eq!(parent_err.status.code(), Some(1));
+    let parent_err_text = String::from_utf8(parent_err.stderr).unwrap().to_lowercase();
+    assert!(
+        parent_err_text.contains("directory") || parent_err_text.contains("permission denied"),
+        "{parent_err_text}"
+    );
+    let parent_entries = read_bundle_entries(&root.join("parent-err.zip"));
+    assert_eq!(parent_entries.len(), 1);
+    assert_eq!(parent_entries[0].name, b"!.zip");
+    assert_eq!(parent_entries[0].payload, b"bang");
+
+    // Passing "." maps to empty basename "" and sorts before "!.zip", writing 0 entries.
+    let dot_err = run_bundle(
+        root,
+        "build-skill-bundle",
+        &[
+            "--mtime",
+            "1234567891",
+            "--output",
+            "dot-err.zip",
+            ".",
+            "!.zip",
+        ],
+    );
+    assert_eq!(dot_err.status.code(), Some(1));
+    assert!(read_bundle_entries(&root.join("dot-err.zip")).is_empty());
 
     // Passing a directory as an archive fails cleanly.
     let dir_err = run_bundle(
@@ -270,6 +333,34 @@ fn missing_and_directory_archives_fail_whilst_keeping_written_entries() {
 }
 
 #[test]
+fn absolute_paths_and_underscored_mtime_match_python() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let input = root.join("a.zip");
+    let output = root.join("abs-bundle.zip");
+    std::fs::write(&input, b"alpha").unwrap();
+
+    let result = run_bundle(
+        root,
+        "build-skill-bundle",
+        &[
+            "--mtime",
+            "1_234_567_891",
+            "--output",
+            output.to_str().unwrap(),
+            input.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(result.status.code(), Some(0));
+    assert!(result.stdout.is_empty());
+    assert!(result.stderr.is_empty());
+    let entries = read_bundle_entries(&output);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, b"a.zip");
+    assert_eq!(entries[0].payload, b"alpha");
+}
+
+#[test]
 fn out_of_range_timestamps_match_python_limits_and_order() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -283,23 +374,46 @@ fn out_of_range_timestamps_match_python_limits_and_order() {
         )
     };
 
-    let before = run_mtime("before.zip", "315532799", "a.zip");
-    assert_eq!(before.status.code(), Some(1));
-    assert!(
-        String::from_utf8(before.stderr)
-            .unwrap()
-            .contains("ZIP does not support timestamps before 1980")
+    // Inclusive DOS boundaries succeed with the exact DOS time/date bytes.
+    let dos_start = run_mtime("dos-start.zip", "315532800", "a.zip");
+    assert_eq!(dos_start.status.code(), Some(0));
+    assert_eq!(
+        read_bundle_entries(&root.join("dos-start.zip"))[0].dos_time,
+        [0x00, 0x00, 0x21, 0x00]
     );
-    assert!(read_bundle_entries(&root.join("before.zip")).is_empty());
 
-    let after = run_mtime("after.zip", "4354819200", "a.zip");
-    assert_eq!(after.status.code(), Some(1));
-    assert!(
-        String::from_utf8(after.stderr)
-            .unwrap()
-            .contains("ZIP does not support timestamps after 2107")
+    let dos_end = run_mtime("dos-end.zip", "4354819199", "a.zip");
+    assert_eq!(dos_end.status.code(), Some(0));
+    assert_eq!(
+        read_bundle_entries(&root.join("dos-end.zip"))[0].dos_time,
+        [0x7d, 0xbf, 0x9f, 0xff]
     );
-    assert!(read_bundle_entries(&root.join("after.zip")).is_empty());
+
+    let assert_limit = |out: &str, mtime: &str, msg: &str, absent: bool| {
+        let res = run_mtime(out, mtime, "a.zip");
+        assert_eq!(res.status.code(), Some(1), "mtime {mtime}");
+        let err = String::from_utf8(res.stderr).unwrap();
+        assert!(err.contains(msg), "mtime {mtime}: {err}");
+        let path = root.join(out);
+        if absent {
+            assert!(!path.exists(), "mtime {mtime} should leave output absent");
+        } else {
+            assert!(read_bundle_entries(&path).is_empty(), "mtime {mtime}");
+        }
+    };
+
+    assert_limit(
+        "before.zip",
+        "315532799",
+        "ZIP does not support timestamps before 1980",
+        false,
+    );
+    assert_limit(
+        "after.zip",
+        "4354819200",
+        "ZIP does not support timestamps after 2107",
+        false,
+    );
 
     // After-2107 checks input existence first, so missing input wins.
     let after_missing = run_mtime("after-missing.zip", "4354819200", "missing.zip");
@@ -310,14 +424,108 @@ fn out_of_range_timestamps_match_python_limits_and_order() {
             .contains("No such file or directory")
     );
 
-    let overflow = run_mtime("overflow.zip", "9223372036854775807", "a.zip");
-    assert_eq!(overflow.status.code(), Some(1));
-    assert!(
-        String::from_utf8(overflow.stderr)
-            .unwrap()
-            .contains("timestamp is out of range for UTC conversion")
+    assert_limit(
+        "overflow.zip",
+        "9223372036854775807",
+        "timestamp is out of range for UTC conversion",
+        true,
     );
-    assert!(!root.join("overflow.zip").exists());
+
+    // Platform UTC range & year-9999/10000 limits.
+    for (label, mtime, win_msg, win_absent, unix_msg) in [
+        (
+            "end-of-year-9999",
+            "253402300799",
+            "timestamp is out of range for UTC conversion",
+            true,
+            "ZIP does not support timestamps after 2107",
+        ),
+        (
+            "year-10000",
+            "253402300800",
+            "timestamp is out of range for UTC conversion",
+            true,
+            "ZIP does not support timestamps after 2107",
+        ),
+        (
+            "win-before-utc",
+            "-43201",
+            "timestamp is out of range for UTC conversion",
+            true,
+            "ZIP does not support timestamps before 1980",
+        ),
+        (
+            "win-utc-start",
+            "-43200",
+            "ZIP does not support timestamps before 1980",
+            false,
+            "ZIP does not support timestamps before 1980",
+        ),
+        (
+            "win-utc-end",
+            "32536850399",
+            "ZIP does not support timestamps after 2107",
+            false,
+            "ZIP does not support timestamps after 2107",
+        ),
+        (
+            "win-after-utc",
+            "32536850400",
+            "timestamp is out of range for UTC conversion",
+            true,
+            "ZIP does not support timestamps after 2107",
+        ),
+    ] {
+        let out = format!("{label}.zip");
+        if cfg!(windows) {
+            assert_limit(&out, mtime, win_msg, win_absent);
+        } else {
+            assert_limit(&out, mtime, unix_msg, false);
+        }
+    }
+
+    if cfg!(not(windows)) {
+        for (label, mtime, msg, absent) in [
+            (
+                "unix-before-utc",
+                "-67768040609740801",
+                "timestamp is out of range for UTC conversion",
+                true,
+            ),
+            (
+                "unix-utc-start",
+                "-67768040609740800",
+                "ZIP does not support timestamps before 1980",
+                false,
+            ),
+            (
+                "unix-before-wrap",
+                "67767976233532799",
+                "ZIP does not support timestamps after 2107",
+                false,
+            ),
+            (
+                "unix-year-wrap",
+                "67767976233532800",
+                "ZIP does not support timestamps before 1980",
+                false,
+            ),
+            (
+                "unix-utc-end",
+                "67768036191676799",
+                "ZIP does not support timestamps before 1980",
+                false,
+            ),
+            (
+                "unix-after-utc",
+                "67768036191676800",
+                "timestamp is out of range for UTC conversion",
+                true,
+            ),
+        ] {
+            assert_limit(&format!("{label}.zip"), mtime, msg, absent);
+        }
+    }
 
     // Integer exceeding i64 fails cleanly rather than panicking.
     let huge = run_mtime("huge.zip", "99999999999999999999999999999", "a.zip");
