@@ -4,7 +4,7 @@
 //! Unit tests for the release-publishing flow, retries and summary errors.
 
 use super::tests::{
-    Fixture, HEX64, MockCmd, SHA1, SHA2, fail_code, nop_cmd, nop_main, nop_sleep, ok, params_for,
+    Fixture, MockCmd, SHA1, SHA2, fail_code, nop_cmd, nop_main, nop_sleep, ok, params_for,
 };
 use super::*;
 use serde_json::json;
@@ -239,6 +239,7 @@ fn append_summary_rejects_symlink_and_full_device() {
     }
     #[cfg(target_os = "linux")]
     {
+        use super::tests::HEX64;
         let mut sum_cmd = MockCmd::new(vec![ok(&format!("{SHA1}\n"))]);
         let err = append_summary(
             Path::new("/dev/full"),
