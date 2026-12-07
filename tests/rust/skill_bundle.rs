@@ -340,7 +340,8 @@ fn output_may_appear_among_inputs() {
     assert!(entries[1].payload.starts_with(b"PK\x03\x04"));
 }
 
-#[cfg(unix)]
+// Linux file systems keep any bytes in a name; APFS and NTFS refuse these.
+#[cfg(target_os = "linux")]
 #[test]
 fn non_utf8_paths_and_basenames_match_python_behaviour() {
     use std::ffi::OsStr;
