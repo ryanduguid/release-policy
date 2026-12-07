@@ -307,28 +307,6 @@ jobs:
         if: matrix.python == '3.14'
         run: bash tests/test_repository_baseline.sh
 
-      - name: Run gate tests
-        run: bash tests/test_gates.sh
-
-      - name: Run commit-msg hook tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          unset RELEASE_POLICY_BIN
-          . scripts/gates.sh
-          rp="$(release_policy_bin)"
-          PATH="$(dirname "$rp"):$PATH" bash tests/test_commit_msg_hook.sh
-
-      - name: Check llms.txt
-        if: matrix.python == '3.14'
-        shell: bash
-        run: |
-          set -euo pipefail
-          unset RELEASE_POLICY_BIN
-          . scripts/gates.sh
-          rp="$(release_policy_bin)"
-          "$rp" check-llms --repository ryanduguid/release-policy
-
       - name: Run policy tests with scoped branch coverage
         run: >-
           python -m coverage run --branch --source=scripts
@@ -394,26 +372,11 @@ jobs:
       - name: Check repository baseline
         run: bash tests/test_repository_baseline.sh
 
-      - name: Run gate tests
-        # test_gates.sh's byte-exact fixtures exercise CRLF regardless of checkout settings.
-        run: bash tests/test_gates.sh
-
-      - name: Run commit-msg hook tests
-        run: |
-          set -euo pipefail
-          unset RELEASE_POLICY_BIN
-          . scripts/gates.sh
-          rp="$(release_policy_bin)"
-          rp_dir="$(dirname "$rp")"
-          case "${OSTYPE:-}" in msys*|cygwin*) rp_dir="$(cygpath -u "$rp_dir")" ;; esac
-          PATH="$rp_dir:$PATH" bash tests/test_commit_msg_hook.sh
-
       - name: Run determinism test
         run: bash tests/test_determinism.sh
 
-  # The Rust CLI that replaces the policy scripts once a release of it is
-  # published. Until then the reusable workflows keep calling the scripts,
-  # so both are tested.
+  # The Rust CLI: built from source and tested across Linux and Windows,
+  # including self-CI gate, hook, manifest, llms.txt and egress checks.
   rust:
     timeout-minutes: 30
     name: Rust CLI (${{ matrix.os }})
@@ -483,21 +446,6 @@ jobs:
       - name: Run the CLI tests with line coverage
         run: cargo llvm-cov --locked --no-report
 
-      - name: Set up the skill bundle Python oracle
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
-      - name: Check skill bundle parity
-        shell: pwsh
-        run: |
-          $coverageTarget = (Resolve-Path -LiteralPath $env:CARGO_LLVM_COV_TARGET_DIR).Path
-          $binary = Join-Path $coverageTarget 'debug/release-policy'
-          if ($env:RUNNER_OS -eq 'Windows') { $binary += '.exe' }
-          # Keep LLVM profiles outside the temporary trees compared by the harness.
-          $env:LLVM_PROFILE_FILE = Join-Path $coverageTarget 'release-policy-skill-bundle-%p-%m.profraw'
-          python tests/parity/skill_bundle.py scripts/build_skill_bundle.py $binary
-
       - name: Write the combined Rust line coverage
         run: cargo llvm-cov report --lcov --output-path coverage-rust-${{ runner.os }}.lcov --fail-under-lines 92
 
@@ -524,8 +472,11 @@ jobs:
           path: coverage-rust-${{ runner.os }}.lcov
           retention-days: 1
 
-      # The differential harnesses run each ported command and its Python
-      # original on the same inputs and fail on any unexplained difference.
+      - name: Build the release-policy binary
+        run: cargo build --locked --bin release-policy
+
+      # The differential harness runs the ported command and its Python original
+      # on the same inputs and fails on any unexplained difference.
       - name: Set up Python for the parity harnesses
         if: runner.os == 'Linux'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -534,17 +485,20 @@ jobs:
 
       - name: Compare the Rust ports with their Python originals
         if: runner.os == 'Linux'
+        run: python tests/parity/binary_release.py --binary target/debug/release-policy
+
+      - name: Run gate tests against the built binary
         run: |
-          cargo build --locked --bin release-policy
-          for harness in binary_release check_gates; do
-            python "tests/parity/$harness.py" --binary target/debug/release-policy
-          done
+          bin="$PWD/target/debug/release-policy"
+          if [[ "${RUNNER_OS:-}" == "Windows" ]]; then bin+=".exe"; fi
+          RELEASE_POLICY_BIN="$bin" bash tests/test_gates.sh
 
       - name: Run the commit-msg hook tests against the built binary
-        if: runner.os == 'Linux'
         run: |
           PATH="$PWD/target/debug:$PATH" bash tests/test_commit_msg_hook.sh
-          PATH="$PWD/target/debug:$PATH" bash tests/test_commit_msg_hook_cases.sh
+          if [[ "${RUNNER_OS:-}" == "Linux" ]]; then
+            PATH="$PWD/target/debug:$PATH" bash tests/test_commit_msg_hook_cases.sh
+          fi
 
       # A second, release-profile compile that no CI step uses, so pull requests
       # skip it; the tests already run the debug binary. Main, the weekly run
@@ -553,11 +507,24 @@ jobs:
         if: github.event_name != 'pull_request'
         run: cargo build --locked --release --bin release-policy
 
-      # The canary and egress checks run the debug binary the parity step
-      # built. They come last, so a failing live audit skips nothing.
+      - name: Keep the CLI binary for workflow gate checks
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-policy-linux
+          path: target/debug/release-policy
+          if-no-files-found: error
+          retention-days: 1
+
+      # The canary, llms.txt and egress checks run the built debug binary. They
+      # come last, so a failing live audit skips nothing.
       - name: Validate the release-family canary manifest
         if: runner.os == 'Linux'
         run: target/debug/release-policy check-canaries
+
+      - name: Check llms.txt
+        if: runner.os == 'Linux'
+        run: target/debug/release-policy check-llms --repository ryanduguid/release-policy
 
       - name: Check the published prose for egress findings
         if: runner.os == 'Linux'
@@ -936,14 +903,29 @@ jobs:
             /.github/
             /scripts/gates.sh
           sparse-checkout-cone-mode: false
+      - name: Download the source-built CLI for workflow gate checks
+        if: needs.rust.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-policy-linux
+          path: ${{ runner.temp }}/release-policy-bin
+
       - name: Require every job to be listed, kept and successful
         env:
           RESULTS: ${{ toJSON(needs) }}
+          RUST_RESULT: ${{ needs.rust.result }}
         shell: bash
         run: |
           set -euo pipefail
-          unset RELEASE_POLICY_BIN
-          . scripts/gates.sh
-          rp="$(release_policy_bin)"
+          if [[ "$RUST_RESULT" == "success" ]]; then
+            rp="${RUNNER_TEMP}/release-policy-bin/release-policy"
+            chmod +x "$rp"
+          else
+            # Source build did not succeed; keep checking the workflow contract
+            # with the pinned release binary so check-gates names the failure.
+            unset RELEASE_POLICY_BIN
+            . scripts/gates.sh
+            rp="$(release_policy_bin)"
+          fi
           "$rp" check-gates .github/workflows/ci.yml ci-gates \
             --exempt rust-fuzzing --exempt release-audit --exempt pin-lag --exempt codecov

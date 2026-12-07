@@ -1,9 +1,8 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! `check-gates` against the consumers' gate test cases in
-//! `tests/rust/data/check_gates.json`, whose answers `tests/parity/check_gates.py`
-//! holds the Python checker to.
+//! `check-gates` against the consumers' gate test cases frozen in
+//! `tests/rust/data/check_gates.json` (retired `tests/parity/check_gates.py`).
 
 mod support;
 

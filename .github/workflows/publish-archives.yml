@@ -199,7 +199,7 @@ jobs:
             mv -- "$RUNNER_TEMP/skill-archives/$stem-$version-${skill##*/}.zip" "$skill_zips/"
           done <<<"$skills"
           if [[ "$skill_zips" != "$dist" ]]; then
-            python "$GITHUB_WORKSPACE/policy/scripts/build_skill_bundle.py" \
+            "$rp" build-skill-bundle \
               --mtime "$(git show -s --format=%ct "$commit")" \
               --output "$dist/$stem-$version-skills.bundle.zip" "$skill_zips"/*.zip
           fi

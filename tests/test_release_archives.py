@@ -16,11 +16,8 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
 
 from tests.test_skill_workflows import YAML_KEY, YamlContractAssertions  # noqa: E402
-
-import build_skill_bundle as skill_bundle  # noqa: E402
 
 # The consumer-facing adapter takes no version-file input; the privileged core
 # it calls keeps its own, defaulted to VERSION.
@@ -42,57 +39,6 @@ def _zip_files(path: Path) -> dict[str, bytes]:
             for item in archive.infolist()
             if not item.is_dir()
         }
-
-
-class SkillBundleBuilderTests(unittest.TestCase):
-    def write_archives(self, root: Path, names: tuple[str, ...]) -> list[Path]:
-        archives = []
-        for name in names:
-            path = root / name
-            path.write_bytes(name.encode() * 3)
-            archives.append(path)
-        return archives
-
-    def test_bundle_stores_each_archive_in_byte_order_with_fixed_metadata(self) -> None:
-        root = Path(self.enterContext(TemporaryDirectory()))
-        archives = self.write_archives(
-            root, ("example-1.2.3-b-skill.zip", "example-1.2.3-a.zip", "example-1.2.3-a-two.zip")
-        )
-        output = root / "bundle.zip"
-
-        code = skill_bundle.main(
-            ["--mtime", "1234567890", "--output", str(output), *map(str, archives)]
-        )
-
-        self.assertEqual(0, code)
-        with zipfile.ZipFile(output) as bundle:
-            entries = bundle.infolist()
-            # "-" sorts before ".", so a-two comes before a.
-            self.assertEqual(
-                ["example-1.2.3-a-two.zip", "example-1.2.3-a.zip", "example-1.2.3-b-skill.zip"],
-                [entry.filename for entry in entries],
-            )
-            for entry in entries:
-                with self.subTest(entry=entry.filename):
-                    self.assertEqual((2009, 2, 13, 23, 31, 30), entry.date_time)
-                    self.assertEqual(zipfile.ZIP_STORED, entry.compress_type)
-                    self.assertEqual(3, entry.create_system)
-                    self.assertEqual(0o100644 << 16, entry.external_attr)
-                    self.assertEqual(entry.filename.encode() * 3, bundle.read(entry))
-
-    def test_bundle_bytes_depend_only_on_the_archives_and_time(self) -> None:
-        root = Path(self.enterContext(TemporaryDirectory()))
-        archives = self.write_archives(root, ("example-1.2.3-a.zip", "example-1.2.3-b.zip"))
-        first, second = root / "first.zip", root / "second.zip"
-
-        skill_bundle.build_skill_bundle(output=first, archives=archives, mtime=1234567890)
-        skill_bundle.build_skill_bundle(
-            output=second, archives=archives[::-1], mtime=1234567890
-        )
-
-        self.assertEqual(first.read_bytes(), second.read_bytes())
-        with self.assertRaises(FileExistsError):
-            skill_bundle.build_skill_bundle(output=first, archives=archives, mtime=1234567890)
 
 
 class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
@@ -482,6 +428,8 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn('rp="$(release_policy_bin)"', core)
         self.assertEqual(core.count('"$rp" build-release-archives'), 2)
         self.assertNotIn("build_release_archives.py", core)
+        self.assertIn('"$rp" build-skill-bundle', core)
+        self.assertNotIn("build_skill_bundle.py", core)
         self.assertIn('"$rp" publish-archives', core)
         self.assertNotIn("../policy/scripts/", policy_code)
         for forbidden in (
@@ -645,7 +593,6 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
             ("${{ steps.release.outputs.prefix }}", "example-1.2.3/"),
             ("${{ steps.inputs.outputs.source-directory }}", "."),
             ("${{ steps.inputs.outputs.source-path }}", str(consumer)),
-            ('python "$GITHUB_WORKSPACE/policy/', f'"{sys.executable}" "{ROOT}/'),
             ('"$GITHUB_WORKSPACE/policy/', f'"{ROOT}/'),
         ):
             self.assertIn(expression, code)

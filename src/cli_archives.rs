@@ -20,7 +20,7 @@ pub(super) enum ArchiveCommand {
         #[arg(long)]
         output_base: PathBuf,
     },
-    /// Bundle skill upload ZIPs into a deterministic release asset (scripts/build_skill_bundle.py)
+    /// Bundle skill upload ZIPs into a deterministic release asset (retired scripts/build_skill_bundle.py)
     #[command(
         name = "build-skill-bundle",
         alias = "build_skill_bundle",

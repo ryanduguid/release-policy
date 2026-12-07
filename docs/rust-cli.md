@@ -47,8 +47,8 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/attribution_status.py` | `release-policy attribution-status` |
 | `scripts/binary_release.py` | `release-policy binary-release` |
 | `scripts/build_release_archives.py` (retired) | `release-policy build-release-archives` |
-| `scripts/build_skill_bundle.py` | `release-policy build-skill-bundle` |
-| `.github/ci/check_gates.py` | `release-policy check-gates` |
+| `scripts/build_skill_bundle.py` (retired) | `release-policy build-skill-bundle` |
+| `.github/ci/check_gates.py` (retired) | `release-policy check-gates` |
 | `scripts/check_canaries.py` (retired) | `release-policy check-canaries` |
 | `scripts/check_egress.py` (retired) | `release-policy check-egress` |
 | `scripts/check_reviews.py` (retired) | `release-policy check-reviews` |
@@ -67,15 +67,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 For example, the retired `python scripts/python_release.py tag --tag v1.2.3 --tag-prefix v`
 is now `release-policy python-release tag --tag v1.2.3 --tag-prefix v`.
 
-The archive publisher still uses the Python skill bundle builder. The Ubuntu
-and Windows Rust CI jobs compare the binary built by the coverage step with
-the retained Python builder using Python 3.14, the publisher's version. To
-repeat the comparison locally, run
-`python tests/parity/skill_bundle.py scripts/build_skill_bundle.py <release-policy-binary>`.
-The harness compares exit status, stdout, stderr and the whole output tree,
-including bundle bytes, and verifies the documented diagnostic differences.
-For a historical comparison, the original builder is at
-`3e0e13d6aaedba60956c2326085f1a0ce21a4b79`.
+`publish-archives.yml` uses `release-policy build-skill-bundle` directly; `scripts/build_skill_bundle.py` and `tests/parity/skill_bundle.py` are retired, and `tests/rust/skill_bundle.rs` verifies the bundle format, warnings, limits and ordering directly. For a historical comparison, the original builder is at `3e0e13d6aaedba60956c2326085f1a0ce21a4b79`.
 
 `release-policy init` has no script behind it: it writes a consumer's
 release caller ([Quickstart](quickstart.md)). It pins that caller to the
@@ -95,10 +87,7 @@ checks both those goldens and the generated vendor/template/rule-table corpus,
 and CI regenerates `src/pyunicodedata.rs` (`tests/parity/pyunicodedata_tables.py`)
 with CPython 3.15 and fails if it differs from the committed file.
 
-`scripts/build_skill_bundle.py`, which `publish-archives.yml` runs, has no Rust
-command yet. `release-policy verify-pypi` verifies the PyPI JSON and Integrity
-API responses in Rust and hands signature verification to the Python
-`pypi-attestations` package.
+`release-policy verify-pypi` verifies the PyPI JSON and Integrity API responses in Rust and hands signature verification to the Python `pypi-attestations` package.
 
 The PR-review scripts (`scripts/pr_review*.py`) keep the PR-Agent engine
 adapter and virtual environment in Python; see [PORTING.md](../PORTING.md) for
@@ -109,28 +98,11 @@ subcommands); the remaining shell scripts stay shell.
 
 ## The gate check
 
-Release Policy's CI and CodeQL aggregate gates use the published Rust binary.
-The shared skill verifier, skill release guard and pin-lag job use the same
-release. Each job verifies the release archive and executable via
-`scripts/gates.sh`. The shared skill verifier sets up Python 3.14 for the
-consumer's Python checks.
+Release Policy's `rust` and `ci-gates` CI steps run the source-built Rust binary; `codeql.yml`'s `codeql-gates`, the shared skill verifier, skill release guard and pin-lag job use the published binary verified through `scripts/gates.sh`. The shared skill verifier sets up Python 3.14 for the consumer's Python checks.
 
-`release-policy check-gates` is `.github/ci/check_gates.py`, which consumers
-copied byte for byte into their own `.github/ci/`. It takes the script's
-arguments and environment (`WORKFLOW GATE [--exempt JOB ...] [--no-results]`,
-`RESULTS` set to `toJSON(needs)`, `GITHUB_EVENT_NAME`) and prints the same
-lines with the same exit codes: 0 when the gate holds, 1 with one line on
-standard error for every failure, including a missing file, unreadable
-`RESULTS`, an unknown gate or a missing merge parent. The arguments a consumer
-passes are its only per-repository settings, so the command reads no
-configuration file.
+`release-policy check-gates` replaces `.github/ci/check_gates.py`. It takes the retired script's arguments and environment (`WORKFLOW GATE [--exempt JOB ...] [--no-results]`, `RESULTS` set to `toJSON(needs)`, `GITHUB_EVENT_NAME`) and prints the same lines with the same exit codes: 0 when the gate holds, 1 with one line on standard error for every failure, including a missing file, unreadable `RESULTS`, an unknown gate or a missing merge parent. The arguments a consumer passes are its only per-repository settings, so the command reads no configuration file.
 
-Until a consumer switches, the script here stays canonical: each consumer's
-gate tests pin its digest (SHA-256 after CRLF to LF), so change it here first
-and copy it unchanged. `tests/rust/data/check_gates.json` holds the consumers'
-gate test cases as data; `tests/rust/check_gates.rs` holds the binary to them
-and `tests/parity/check_gates.py` holds the script to the same answers and
-runs both on every command-line case.
+`tests/rust/data/check_gates.json` freezes the retired script's `202` test answers, and `tests/rust/check_gates.rs` holds the binary to them across every reader and command-line case.
 
 A consumer calls a released binary with no build step. Pin the release and the
 SHA-256 of its `x86_64-unknown-linux-musl` archive from that release's
