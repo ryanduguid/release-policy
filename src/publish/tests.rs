@@ -234,6 +234,14 @@ fn collect_assets_checks_directory_names_and_labels() {
     assert!(err.contains("invalid asset file name"), "{err}");
 
     let archives = Fixture::new(Family::Archives);
+    let fault_err = with_fault("publish::skill_entry", || {
+        collect_assets(Family::Archives, &archives.consumer(), "example", "1.2.3")
+    })
+    .unwrap_err();
+    assert!(
+        fault_err.contains("injected fault at publish::skill_entry"),
+        "{fault_err}"
+    );
     let listed =
         collect_assets(Family::Archives, &archives.consumer(), "example", "1.2.3").unwrap();
     assert_eq!(listed.len(), 7);

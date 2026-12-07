@@ -134,25 +134,23 @@ fn push_skill_archives(out: &mut Vec<Asset>, dist: &Path, base: &str) -> Result<
     let prefix = format!("{base}-");
     let entries = std::fs::read_dir(dist).map_err(|e| io_error(e, dist))?;
     let mut skills = Vec::new();
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = fault_point("publish::skill_entry", entry).map_err(|e| io_error(e, dist))?;
         let file_name = entry.file_name();
         if let Some(name) = file_name.to_str()
-            && name.starts_with(&prefix)
-            && name.ends_with(".zip")
+            && let Some(stem) = name
+                .strip_prefix(&prefix)
+                .and_then(|rest| rest.strip_suffix(".zip"))
         {
-            skills.push((name.to_owned(), entry.path()));
+            skills.push((name.to_owned(), stem.to_owned(), entry.path()));
         }
     }
     skills.sort_by(|a, b| a.0.cmp(&b.0));
-    for (name, path) in skills {
-        let skill_name = &name[prefix.len()..];
-        let label = if skill_name == "skills.bundle.zip" {
+    for (_name, stem, path) in skills {
+        let label = if stem == "skills.bundle" {
             "Bundle%20of%20skill%20upload%20ZIPs".to_owned()
         } else {
-            format!(
-                "Upload%20ZIP%20for%20skill%20{}",
-                skill_name.strip_suffix(".zip").unwrap()
-            )
+            format!("Upload%20ZIP%20for%20skill%20{stem}")
         };
         out.push(asset_entry(path, "application/zip", Some(label))?);
     }
