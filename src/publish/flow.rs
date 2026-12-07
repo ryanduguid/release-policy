@@ -4,9 +4,9 @@
 //! End-to-end draft, upload, verification, publish and cleanup flow.
 
 use super::{
-    API_VERSION, ATTEMPTS, Asset, Cmd, Config, MainCheck, Params, Sleep, append_summary,
-    check_owner_name, cleanup_current_draft, collect_assets, get_release, is_release_identity,
-    notes_match, parse_json, release_digests, remote_tag_commit, retry, run_checked, system_run,
+    API_VERSION, Asset, Cmd, Config, MainCheck, Params, Sleep, append_summary, check_owner_name,
+    cleanup_current_draft, collect_assets, get_release, is_release_identity, notes_match,
+    parse_json, release_digests, remote_tag_commit, retry, run_checked, system_run,
     validate_params, verify_command,
 };
 use crate::{Result, common::*, gates_github, py};
@@ -52,7 +52,6 @@ fn settle_draft_tag(
 ) -> Result<Value> {
     let mut first = true;
     retry(
-        ATTEMPTS,
         config.delay,
         sleep,
         || {
@@ -159,7 +158,6 @@ fn wait_for_draft(
     sleep: &mut Sleep,
 ) -> Result<()> {
     let draft = retry(
-        ATTEMPTS,
         config.delay,
         sleep,
         || {
@@ -254,7 +252,6 @@ fn verify_release_attestations(
 ) -> Result<()> {
     verify_command(
         &["release", "verify", tag, "--repo", repo],
-        ATTEMPTS,
         delay,
         sleep,
         cmd,
@@ -264,7 +261,6 @@ fn verify_release_attestations(
         let file_str = asset.path.to_str().ok_or("non-UTF-8 asset path")?;
         verify_command(
             &["release", "verify-asset", tag, file_str, "--repo", repo],
-            ATTEMPTS,
             delay,
             sleep,
             cmd,
@@ -284,7 +280,6 @@ fn verify_published_release(
     sleep: &mut Sleep,
 ) -> Result<()> {
     let published = retry(
-        ATTEMPTS,
         config.delay,
         sleep,
         || {

@@ -220,7 +220,7 @@ jobs:
             "$rp" gates archive-metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY" | tr -d '\r'
           )
           binary="${BINARY:-$stem}"
-          python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
+          "$rp" binary-release cargo-package \
             --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary" \
             --crate-registry "$CRATE_REGISTRY"
           epoch="$(git log -1 --format=%ct "$GITHUB_SHA")"
@@ -262,6 +262,7 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "RELEASE_SOURCE_COMMIT is not a 40-hex commit" >&2; exit 1; }
+          unset RELEASE_POLICY_BIN
           bash "$GITHUB_WORKSPACE/policy/scripts/build_binary.sh" \
             "$TARGET" "$STEM" "$VERSION" "$BINARY" "$SOURCE_PATH" \
             "$GITHUB_WORKSPACE/consumer" "$RUNNER_TEMP/binary" "$EPOCH" "$DATA_FILES"
@@ -321,11 +322,6 @@ jobs:
           path: policy
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
       - name: Require an immutable policy pin
         env:
           MODULE_SHA: ${{ job.workflow_sha }}
@@ -370,7 +366,7 @@ jobs:
             "$rp" gates archive-metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY" | tr -d '\r'
           )
           binary="${BINARY:-$stem}"
-          package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
+          package="$("$rp" binary-release cargo-package \
             --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary" \
             --crate-registry "$CRATE_REGISTRY")"
           {
@@ -460,8 +456,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           for target in $TARGETS; do
-            python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" receive \
+            "$rp" binary-release receive \
               --incoming "$RUNNER_TEMP/incoming/$target" --stem "$STEM" --version "$VERSION" \
               --binary "$BINARY" --target "$target" --dist "$SOURCE_PATH/dist" \
               --extract-dir "$RUNNER_TEMP/extracted/$target" \
@@ -476,6 +475,7 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a targets <<< "$TARGETS"
+          unset RELEASE_POLICY_BIN
           bash "$GITHUB_WORKSPACE/policy/scripts/admitted_linkage.sh" \
             "$RUNNER_TEMP/extracted" "$BINARY" "${targets[@]}"
 
@@ -568,8 +568,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           for target in $TARGETS; do
-            python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" sbom-lists \
+            "$rp" binary-release sbom-lists \
               --sbom "dist/$BASE-$target.spdx.json" --package "$PACKAGE"
           done
 
@@ -610,9 +613,13 @@ jobs:
           STEM: ${{ steps.release.outputs.stem }}
           VERSION: ${{ steps.release.outputs.version }}
         shell: bash
-        run: >-
-          python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" digests
-          --dist "$SOURCE_PATH/dist" --stem "$STEM" --version "$VERSION" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" binary-release digests \
+            --dist "$SOURCE_PATH/dist" --stem "$STEM" --version "$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Hand the admitted archives and SBOMs to the publisher
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -653,11 +660,6 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: policy
           persist-credentials: false
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
 
       - name: Require an immutable policy pin
         env:
@@ -720,11 +722,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           binary="${BINARY:-$STEM}"
-          package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
+          package="$("$rp" binary-release cargo-package \
             --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary" \
             --crate-registry "$CRATE_REGISTRY")"
-          python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" toolchain \
+          "$rp" binary-release toolchain \
             --source "$SOURCE_DIRECTORY" --root .
           {
             echo "binary=$binary"
@@ -805,8 +810,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           for target in $TARGETS; do
-            python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" receive \
+            "$rp" binary-release receive \
               --incoming "$RUNNER_TEMP/incoming/$target" --stem "$STEM" --version "$VERSION" \
               --binary "$BINARY" --target "$target" --dist "$SOURCE_PATH/dist" \
               --extract-dir "$RUNNER_TEMP/extracted/$target" \
@@ -843,23 +851,27 @@ jobs:
           WINDOWS_SBOM: ${{ needs.admit.outputs.windows-sbom }}
           WINDOWS_ARM64_SBOM: ${{ needs.admit.outputs.windows-arm64-sbom }}
         shell: bash
-        run: >-
-          python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" accept
-          --incoming "$RUNNER_TEMP/admitted" --dist "$SOURCE_PATH/dist"
-          --stem "$STEM" --version "$VERSION"
-          --digest "source-zip=$SOURCE_ZIP" --digest "source-tar=$SOURCE_TAR"
-          --digest "linux-archive=$LINUX_ARCHIVE"
-          --digest "linux-arm64-archive=$LINUX_ARM64_ARCHIVE"
-          --digest "macos-archive=$MACOS_ARCHIVE"
-          --digest "macos-arm64-archive=$MACOS_ARM64_ARCHIVE"
-          --digest "windows-archive=$WINDOWS_ARCHIVE"
-          --digest "windows-arm64-archive=$WINDOWS_ARM64_ARCHIVE"
-          --digest "source-sbom=$SOURCE_SBOM" --digest "linux-sbom=$LINUX_SBOM"
-          --digest "linux-arm64-sbom=$LINUX_ARM64_SBOM"
-          --digest "macos-sbom=$MACOS_SBOM"
-          --digest "macos-arm64-sbom=$MACOS_ARM64_SBOM"
-          --digest "windows-sbom=$WINDOWS_SBOM"
-          --digest "windows-arm64-sbom=$WINDOWS_ARM64_SBOM"
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" binary-release accept \
+            --incoming "$RUNNER_TEMP/admitted" --dist "$SOURCE_PATH/dist" \
+            --stem "$STEM" --version "$VERSION" \
+            --digest "source-zip=$SOURCE_ZIP" --digest "source-tar=$SOURCE_TAR" \
+            --digest "linux-archive=$LINUX_ARCHIVE" \
+            --digest "linux-arm64-archive=$LINUX_ARM64_ARCHIVE" \
+            --digest "macos-archive=$MACOS_ARCHIVE" \
+            --digest "macos-arm64-archive=$MACOS_ARM64_ARCHIVE" \
+            --digest "windows-archive=$WINDOWS_ARCHIVE" \
+            --digest "windows-arm64-archive=$WINDOWS_ARM64_ARCHIVE" \
+            --digest "source-sbom=$SOURCE_SBOM" --digest "linux-sbom=$LINUX_SBOM" \
+            --digest "linux-arm64-sbom=$LINUX_ARM64_SBOM" \
+            --digest "macos-sbom=$MACOS_SBOM" \
+            --digest "macos-arm64-sbom=$MACOS_ARM64_SBOM" \
+            --digest "windows-sbom=$WINDOWS_SBOM" \
+            --digest "windows-arm64-sbom=$WINDOWS_ARM64_SBOM"
 
       - name: Require each binary SBOM to list the package
         working-directory: ${{ steps.inputs.outputs.source-path }}
@@ -869,8 +881,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           for target in $TARGETS; do
-            python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" sbom-lists \
+            "$rp" binary-release sbom-lists \
               --sbom "dist/$BASE-$target.spdx.json" --package "$PACKAGE"
           done
 
@@ -882,7 +897,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          listing="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" assets \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          listing="$("$rp" binary-release assets \
             --stem "$STEM" --version "$VERSION")"
           mapfile -t assets <<< "$listing"
           expected_before="$(printf '%s\n' "${assets[@]}" | LC_ALL=C sort)"
@@ -995,7 +1013,10 @@ jobs:
           set -euo pipefail
           base="dist/$STEM-$VERSION"
           signer="ryanduguid/release-policy/.github/workflows/release-binary.yml"
-          listing="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" assets \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          listing="$("$rp" binary-release assets \
             --stem "$STEM" --version "$VERSION")"
           mapfile -t names <<< "$listing"
           assets=() archives=()
@@ -1097,11 +1118,6 @@ jobs:
           path: policy
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
       - name: Require an immutable policy pin
         env:
           MODULE_SHA: ${{ job.workflow_sha }}
@@ -1172,11 +1188,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           binary="${BINARY:-$STEM}"
-          package="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" cargo-package \
+          package="$("$rp" binary-release cargo-package \
             --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$VERSION" --binary "$binary" \
             --crate-registry "$CRATE_REGISTRY")"
-          python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" toolchain \
+          "$rp" binary-release toolchain \
             --source "$SOURCE_DIRECTORY" --root .
           {
             echo "binary=$binary"
@@ -1251,8 +1270,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           for target in $TARGETS; do
-            python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" receive \
+            "$rp" binary-release receive \
               --incoming "$RUNNER_TEMP/incoming/$target" --stem "$STEM" --version "$VERSION" \
               --binary "$BINARY" --target "$target" --dist "$SOURCE_PATH/dist" \
               --extract-dir "$RUNNER_TEMP/extracted/$target" \
@@ -1287,23 +1309,27 @@ jobs:
           WINDOWS_SBOM: ${{ needs.admit.outputs.windows-sbom }}
           WINDOWS_ARM64_SBOM: ${{ needs.admit.outputs.windows-arm64-sbom }}
         shell: bash
-        run: >-
-          python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" accept
-          --incoming "$RUNNER_TEMP/admitted" --dist "$SOURCE_PATH/dist"
-          --stem "$STEM" --version "$VERSION"
-          --digest "source-zip=$SOURCE_ZIP" --digest "source-tar=$SOURCE_TAR"
-          --digest "linux-archive=$LINUX_ARCHIVE"
-          --digest "linux-arm64-archive=$LINUX_ARM64_ARCHIVE"
-          --digest "macos-archive=$MACOS_ARCHIVE"
-          --digest "macos-arm64-archive=$MACOS_ARM64_ARCHIVE"
-          --digest "windows-archive=$WINDOWS_ARCHIVE"
-          --digest "windows-arm64-archive=$WINDOWS_ARM64_ARCHIVE"
-          --digest "source-sbom=$SOURCE_SBOM" --digest "linux-sbom=$LINUX_SBOM"
-          --digest "linux-arm64-sbom=$LINUX_ARM64_SBOM"
-          --digest "macos-sbom=$MACOS_SBOM"
-          --digest "macos-arm64-sbom=$MACOS_ARM64_SBOM"
-          --digest "windows-sbom=$WINDOWS_SBOM"
-          --digest "windows-arm64-sbom=$WINDOWS_ARM64_SBOM"
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" binary-release accept \
+            --incoming "$RUNNER_TEMP/admitted" --dist "$SOURCE_PATH/dist" \
+            --stem "$STEM" --version "$VERSION" \
+            --digest "source-zip=$SOURCE_ZIP" --digest "source-tar=$SOURCE_TAR" \
+            --digest "linux-archive=$LINUX_ARCHIVE" \
+            --digest "linux-arm64-archive=$LINUX_ARM64_ARCHIVE" \
+            --digest "macos-archive=$MACOS_ARCHIVE" \
+            --digest "macos-arm64-archive=$MACOS_ARM64_ARCHIVE" \
+            --digest "windows-archive=$WINDOWS_ARCHIVE" \
+            --digest "windows-arm64-archive=$WINDOWS_ARM64_ARCHIVE" \
+            --digest "source-sbom=$SOURCE_SBOM" --digest "linux-sbom=$LINUX_SBOM" \
+            --digest "linux-arm64-sbom=$LINUX_ARM64_SBOM" \
+            --digest "macos-sbom=$MACOS_SBOM" \
+            --digest "macos-arm64-sbom=$MACOS_ARM64_SBOM" \
+            --digest "windows-sbom=$WINDOWS_SBOM" \
+            --digest "windows-arm64-sbom=$WINDOWS_ARM64_SBOM"
 
       - name: Require each binary SBOM to list the package
         working-directory: ${{ steps.inputs.outputs.source-path }}
@@ -1313,8 +1339,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           for target in $TARGETS; do
-            python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" sbom-lists \
+            "$rp" binary-release sbom-lists \
               --sbom "dist/$BASE-$target.spdx.json" --package "$PACKAGE"
           done
 
@@ -1326,7 +1355,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          listing="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" assets \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          listing="$("$rp" binary-release assets \
             --stem "$STEM" --version "$VERSION")"
           mapfile -t assets <<< "$listing"
           expected_before="$(printf '%s\n' "${assets[@]}" | LC_ALL=C sort)"
@@ -1435,7 +1467,10 @@ jobs:
           set -euo pipefail
           base="dist/$STEM-$VERSION"
           signer="ryanduguid/release-policy/.github/workflows/release-binary.yml"
-          listing="$(python "$GITHUB_WORKSPACE/policy/scripts/binary_release.py" assets \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          listing="$("$rp" binary-release assets \
             --stem "$STEM" --version "$VERSION")"
           mapfile -t names <<< "$listing"
           assets=() archives=()

@@ -76,7 +76,7 @@ enum Command {
         #[command(subcommand)]
         command: RepinIssueCommand,
     },
-    /// Package, check and validate the per-target archives of a Rust binary release (scripts/binary_release.py)
+    /// Package, check and validate the per-target archives of a Rust binary release (retired scripts/binary_release.py)
     #[command(name = "binary-release", alias = "binary_release")]
     BinaryRelease(cli_binary::BinaryArgs),
     /// Read a publication back from PyPI and compare it with the files that were built
@@ -231,7 +231,7 @@ fn output(value: &serde_json::Value, lines: &[&str], format: &str) {
     let text = if format == "lines" {
         lines.join("\n")
     } else {
-        dumps(value, false, true, true, false)
+        dumps(value)
     };
     print(&format!("{text}\n"), false);
 }

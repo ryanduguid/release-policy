@@ -37,15 +37,12 @@ static DESCRIPTOR: LazyLock<String> =
 static NAME_END: LazyLock<String> = LazyLock::new(|| {
     format!(r"(?!(?:['’]s)?(?:\s+|-)(?:{PRODUCT}|pagination|deletion|support)\b)")
 });
-static HANDLING: LazyLock<String> = LazyLock::new(|| {
-    concat!(
-        r"\b(?:add(?:s|ed|ing)?|updat(?:e|es|ed|ing)|fix(?:es|ed|ing)?|handl(?:e|es|ed|ing)|",
-        r"pars(?:e|es|ed|ing)|validat(?:e|es|ed|ing)|reject(?:s|ed|ing)?|block(?:s|ed|ing)?|",
-        r"detect(?:s|ed|ing)?|filter(?:s|ed|ing)?|remov(?:e|es|ed|ing)|ignor(?:e|es|ed|ing)|",
-        r"test(?:s|ed|ing)?|prevent(?:s|ed|ing)?|support(?:s|ed|ing)?|enabl(?:e|es|ed|ing))\b\s*[:\-]?\s*(?:(?!\s+-\s)[^.!?,:;|\n])*$"
-    )
-    .to_string()
-});
+const HANDLING: &str = concat!(
+    r"\b(?:add(?:s|ed|ing)?|updat(?:e|es|ed|ing)|fix(?:es|ed|ing)?|handl(?:e|es|ed|ing)|",
+    r"pars(?:e|es|ed|ing)|validat(?:e|es|ed|ing)|reject(?:s|ed|ing)?|block(?:s|ed|ing)?|",
+    r"detect(?:s|ed|ing)?|filter(?:s|ed|ing)?|remov(?:e|es|ed|ing)|ignor(?:e|es|ed|ing)|",
+    r"test(?:s|ed|ing)?|prevent(?:s|ed|ing)?|support(?:s|ed|ing)?|enabl(?:e|es|ed|ing))\b\s*[:\-]?\s*(?:(?!\s+-\s)[^.!?,:;|\n])*$"
+);
 static TECHNICAL: LazyLock<String> = LazyLock::new(|| {
     let (tool, descriptor) = (&*TOOL, &*DESCRIPTOR);
     format!(
@@ -106,9 +103,9 @@ pub(super) fn build() -> Prose {
             true,
         ),
         technical: compile(&TECHNICAL, true),
-        handling_match: compile_match(&HANDLING, true),
-        handling_search: compile(&HANDLING, true),
-        handling_starts: compile(&format!(r"(?=({}))", *HANDLING), true),
+        handling_match: compile_match(HANDLING, true),
+        handling_search: compile(HANDLING, true),
+        handling_starts: compile(&format!(r"(?=({HANDLING}))"), true),
         output_phrase: compile_full(&OUTPUT_PHRASE, true),
         author_statement: compile_match(&format!(r"{AUTHOR_PREFIX}{AUTHOR}\b"), true),
         qualifier: compile_match(

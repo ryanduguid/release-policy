@@ -4,7 +4,8 @@
 under `scripts/`. The published `v0.10.0` binary handles `python-release` in
 `release-python.yml`, `build-release-archives` in `publish-archives.yml` and
 `release-binary.yml`, and `publish-archives`, `publish-binaries` and
-`publish-python` across the release workflows. The release workflows run each
+`publish-python` across the release workflows; main's `release-binary.yml`
+calls `binary-release` directly as well. The release workflows run each
 release gate as `gates` from the same pinned binary, which `scripts/gates.sh`
 downloads and checks.
 
@@ -45,7 +46,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | Script | Command |
 | --- | --- |
 | `scripts/attribution_status.py` | `release-policy attribution-status` |
-| `scripts/binary_release.py` | `release-policy binary-release` |
+| `scripts/binary_release.py` (retired) | `release-policy binary-release` |
 | `scripts/build_release_archives.py` (retired) | `release-policy build-release-archives` |
 | `scripts/build_skill_bundle.py` (retired) | `release-policy build-skill-bundle` |
 | `.github/ci/check_gates.py` (retired) | `release-policy check-gates` |
@@ -80,8 +81,7 @@ names and that the release's workflows accept each golden's inputs.
 reads the author and committer identities from `AUTHOR_IDENT` and
 `COMMITTER_IDENT` and the comment settings from `COMMENT_STRING` and
 `COMMENT_CHAR`, as the retired Python check did, and writes the same report and
-exit code. `scripts/commit-msg` and `.githooks/commit-msg` are the identical
-wrapper hook that sets them and runs it. `tests/rust/data/commit_msg_goldens.json`
+exit code. `.githooks/commit-msg` is the wrapper hook that sets them and runs it. `tests/rust/data/commit_msg_goldens.json`
 holds the retired Python check's `114` recorded answers, `tests/rust/commit_msg.rs`
 checks both those goldens and the generated vendor/template/rule-table corpus,
 and CI regenerates `src/pyunicodedata.rs` (`tests/parity/pyunicodedata_tables.py`)
@@ -242,14 +242,8 @@ unchanged except where a difference below says otherwise.
   call each gate directly, as `"$rp" gates GATE ARG...` after
   `unset RELEASE_POLICY_BIN` and `rp="$(release_policy_bin)"`, and strip
   carriage returns from `archive-metadata`'s output, which Windows runners
-  read. `scripts/gates.sh` no longer defines the gate functions
-  (`gate_tag_format`, `gate_component_identity`, `gate_annotated_tag`,
-  `gate_tag_commit_matches`, `gate_notes_header`, `gate_clean_tree`,
-  `gate_main_matches`, `gate_main_contains`, `gate_no_existing_release`,
-  `derive_archive_metadata`, `expand_skill_archives`,
-  `validate_skill_archives`, `run_release_gates`, `run_archive_release_gates`
-  and `write_release_input_outputs`), nor `is_safe_skill_path`,
-  `derive_release_tag` or `derive_name_version`. A caller that sources it
+  read. `scripts/gates.sh` no longer defines those gate functions nor
+  `is_safe_skill_path`, `derive_release_tag` or `derive_name_version`. A caller that sources it
   calls `"$(release_policy_bin)" gates GATE ARG...` with the gate names above
   in place of the functions, and
   `python-release tag --tag TAG --tag-prefix PREFIX --format lines` or

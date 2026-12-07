@@ -15,7 +15,7 @@ use num_bigint::BigInt;
 use release_policy::pyjson::{self, Json};
 use release_policy::release::*;
 use std::path::{Path, PathBuf};
-use support::{Repo, cli};
+use support::{Repo, cli, refused};
 
 fn project(repo: &Repo, text: &str) {
     repo.write("pyproject.toml", text);
@@ -23,11 +23,6 @@ fn project(repo: &Repo, text: &str) {
 
 fn derive(repo: &Repo, parser: &str, file: &str) -> Result<serde_json::Value, String> {
     derive_metadata(repo.root(), parser, file)
-}
-
-fn refused(result: Result<impl std::fmt::Debug, String>, fragment: &str) {
-    let error = result.unwrap_err();
-    assert!(error.contains(fragment), "{error:?} lacks {fragment:?}");
 }
 
 const DEMO: &str = "[project]\nname = \"demo-package\"\nversion = \"1.2.3\"\n";

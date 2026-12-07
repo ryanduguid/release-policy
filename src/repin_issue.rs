@@ -46,28 +46,15 @@ static THIRD_PARTY_PIN_LINE: LazyLock<BytesRegex> = LazyLock::new(|| {
     .unwrap()
 });
 
+static CRLF: LazyLock<BytesRegex> = LazyLock::new(|| BytesRegex::new(r"\r\n").unwrap());
+
 fn lf(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
-fn replace_crlf_bytes(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        if i + 1 < raw.len() && raw[i] == b'\r' && raw[i + 1] == b'\n' {
-            out.push(b'\n');
-            i += 2;
-        } else {
-            out.push(raw[i]);
-            i += 1;
-        }
-    }
-    out
-}
-
 /// Normalise CRLF and third-party action pins before hashing, matching `tests/test_repository_baseline.sh`.
 pub fn canonical_digest(document: &[u8]) -> String {
-    let canonical = replace_crlf_bytes(document);
+    let canonical = CRLF.replace_all(document, &b"\n"[..]);
     let mut normalised = Vec::with_capacity(canonical.len());
     for (index, line) in canonical.split(|&b| b == b'\n').enumerate() {
         if index > 0 {

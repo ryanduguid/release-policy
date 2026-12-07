@@ -239,17 +239,16 @@ fn cleanup_current_draft(repo: &str, tag: &str, release_id: u64, cmd: &mut Cmd) 
 }
 
 fn retry<T>(
-    attempts: usize,
     delay: Duration,
     sleep: &mut Sleep,
     mut step: impl FnMut() -> Result<Option<T>>,
     failure: &str,
 ) -> Result<T> {
-    for attempt in 1..=attempts {
+    for attempt in 1..=ATTEMPTS {
         if let Some(value) = step()? {
             return Ok(value);
         }
-        if attempt < attempts {
+        if attempt < ATTEMPTS {
             sleep(delay);
         }
     }
@@ -258,14 +257,12 @@ fn retry<T>(
 
 fn verify_command(
     args: &[&str],
-    attempts: usize,
     delay: Duration,
     sleep: &mut Sleep,
     cmd: &mut Cmd,
     failure: &str,
 ) -> Result<()> {
     retry(
-        attempts,
         delay,
         sleep,
         || Ok((cmd("gh", args)?.code == 0).then_some(())),

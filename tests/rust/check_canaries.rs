@@ -1182,6 +1182,20 @@ fn expired_release_without_a_verifier_fails() {
     assert!(has(&result.errors, "no provenance verifier"));
 }
 
+fn retained() -> impl FnMut(&str) -> Reply {
+    |endpoint| {
+        if endpoint.contains("/compare/") {
+            body(json!({"status": "behind"}))
+        } else if endpoint.contains("/releases?") {
+            body(json!([release("v1.2.3", "2026-08-27T00:05:00Z", false)]))
+        } else if endpoint.ends_with("/actions/runs/123") {
+            body(run("v1.2.3"))
+        } else {
+            listing(vec![run("v1.2.3")])
+        }
+    }
+}
+
 #[test]
 fn failed_provenance_fails_with_or_without_expiry() {
     let reject =
@@ -1195,20 +1209,9 @@ fn failed_provenance_fails_with_or_without_expiry() {
     );
     assert!(has(&result.errors, "release provenance not verified"));
     assert!(result.notices.is_empty());
-    let retained = |endpoint: &str| {
-        if endpoint.contains("/compare/") {
-            body(json!({"status": "behind"}))
-        } else if endpoint.contains("/releases?") {
-            body(json!([release("v1.2.3", "2026-08-27T00:05:00Z", false)]))
-        } else if endpoint.ends_with("/actions/runs/123") {
-            body(run("v1.2.3"))
-        } else {
-            listing(vec![run("v1.2.3")])
-        }
-    };
     let result = audit_with(
         &python(),
-        retained,
+        retained(),
         &pin("python"),
         reject(),
         after_expiry(),
@@ -1225,20 +1228,9 @@ fn live_probe_verifies_provenance_while_the_run_exists() {
         seen.borrow_mut().push(c.family.clone());
         Ok(())
     });
-    let fetch = |endpoint: &str| {
-        if endpoint.contains("/compare/") {
-            body(json!({"status": "behind"}))
-        } else if endpoint.contains("/releases?") {
-            body(json!([release("v1.2.3", "2026-08-27T00:05:00Z", false)]))
-        } else if endpoint.ends_with("/actions/runs/123") {
-            body(run("v1.2.3"))
-        } else {
-            listing(vec![run("v1.2.3")])
-        }
-    };
     let result = audit_with(
         &python(),
-        fetch,
+        retained(),
         &pin("python"),
         Some(verifier),
         after_expiry(),
@@ -1651,30 +1643,7 @@ fn main_prints_notices_without_failing_strict_mode() {
 // GitHubReadTests: the gh helpers, run against the fake gh.
 
 fn with_gh<T>(rules: Value, body: impl FnOnce() -> T) -> T {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let fake = FakeGh::new(rules);
-    let saved = fake
-        .env()
-        .into_iter()
-        .map(|(key, value)| {
-            let old = std::env::var_os(&key);
-            // SAFETY: the lock serialises this file's environment changes.
-            unsafe { std::env::set_var(&key, value) };
-            (key, old)
-        })
-        .collect::<Vec<_>>();
-    let result = body();
-    for (key, old) in saved {
-        // SAFETY: as above.
-        unsafe {
-            match old {
-                Some(value) => std::env::set_var(&key, value),
-                None => std::env::remove_var(&key),
-            }
-        }
-    }
-    result
+    FakeGh::new(rules).with_env(body)
 }
 
 #[test]

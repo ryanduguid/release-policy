@@ -448,9 +448,7 @@ pub(super) fn extract_zip_entry(
     // The data ends before the central directory, so it is in the file.
     fault_point("zip::payload_read", file.read_exact(&mut raw)).map_err(|e| e.to_string())?;
     let data = decode_zip_payload(raw, entry)?;
-    let mut hasher = Hasher::new();
-    hasher.update(&data);
-    if hasher.finalize() != entry.crc {
+    if crc32fast::hash(&data) != entry.crc {
         return Err(format!("Bad CRC-32 for file '{}'", entry.name));
     }
     Ok(data)
@@ -465,9 +463,7 @@ mod tests {
         let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(b"x").unwrap();
         let compressed = encoder.finish().unwrap();
-        let mut hasher = Hasher::new();
-        hasher.update(b"x");
-        let sums: Vec<u8> = [hasher.finalize(), compressed.len() as u32, 1]
+        let sums: Vec<u8> = [crc32fast::hash(b"x"), compressed.len() as u32, 1]
             .iter()
             .flat_map(|v| v.to_le_bytes())
             .collect();

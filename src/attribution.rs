@@ -128,7 +128,6 @@ pub fn finish(
     let Some(head) = text(value.get("head_sha")).filter(|h| full(SHA, h)) else {
         return Err("unreadable owned snapshot".into());
     };
-    let head = head.to_owned();
     // Close an owned pending status even when the scan or freshness read failed.
     let clean = (|| -> Result<bool, String> {
         let result = read_json(result_path)?;
@@ -141,15 +140,13 @@ pub fn finish(
             && current.py_eq(&value)
             && matches!(result, Json::Object(_))
             && result.get("clean") == Some(&Json::Bool(true))
-            && result
-                .get("head_sha")
-                .is_some_and(|h| h.py_eq(&Json::str_obj(&head)))
+            && text(result.get("head_sha")) == Some(head)
             && result
                 .get("fingerprint")
                 .is_some_and(|f| f.py_eq(&Json::Str(fingerprint(&value)))))
     })()
     .unwrap_or(false);
-    github.post(&head, if clean { "success" } else { "failure" })?;
+    github.post(head, if clean { "success" } else { "failure" })?;
     Ok(clean)
 }
 

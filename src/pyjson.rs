@@ -45,7 +45,20 @@ impl Json {
     pub fn str_obj(value: &str) -> Json {
         Json::Str(value.to_string())
     }
+}
 
+pub(crate) fn field<'a>(value: &'a Json, key: &str) -> &'a Json {
+    value.get(key).expect("a key the shape check required")
+}
+
+pub(crate) fn text<'a>(value: &'a Json, label: &str) -> crate::Result<&'a str> {
+    match value {
+        Json::Str(s) if !s.is_empty() => Ok(s),
+        _ => Err(format!("{label} must be a non-empty string")),
+    }
+}
+
+impl Json {
     /// `repr(value)` of the Python object.
     pub fn repr(&self) -> String {
         match self {
@@ -156,14 +169,6 @@ enum Frame {
 
 /// `json.loads(raw)` for bytes: the encoding comes from `json.detect_encoding`.
 pub fn loads_bytes(raw: &[u8]) -> Result<Json, DecodeError> {
-    let unicode = |units: Vec<u32>| -> Result<String, DecodeError> {
-        // shortcut: Python keeps lone surrogates ('surrogatepass'); they are refused.
-        // Use a surrogate-preserving string type if a real input carries one.
-        units
-            .into_iter()
-            .map(|u| char::from_u32(u).ok_or_else(|| DecodeError("invalid code point".into())))
-            .collect()
-    };
     let utf16 = |raw: &[u8], big: bool| -> Result<String, DecodeError> {
         if !raw.len().is_multiple_of(2) {
             return Err(DecodeError("truncated data".into()));
@@ -183,18 +188,19 @@ pub fn loads_bytes(raw: &[u8]) -> Result<Json, DecodeError> {
         if !raw.len().is_multiple_of(4) {
             return Err(DecodeError("truncated data".into()));
         }
-        unicode(
-            raw.chunks(4)
-                .map(|c| {
-                    let c = [c[0], c[1], c[2], c[3]];
-                    if big {
-                        u32::from_be_bytes(c)
-                    } else {
-                        u32::from_le_bytes(c)
-                    }
-                })
-                .collect(),
-        )
+        // shortcut: Python keeps lone surrogates ('surrogatepass'); they are refused.
+        // Use a surrogate-preserving string type if a real input carries one.
+        raw.chunks(4)
+            .map(|c| {
+                let c = [c[0], c[1], c[2], c[3]];
+                let code = if big {
+                    u32::from_be_bytes(c)
+                } else {
+                    u32::from_le_bytes(c)
+                };
+                char::from_u32(code).ok_or_else(|| DecodeError("invalid code point".into()))
+            })
+            .collect()
     };
     let text = if let Some(rest) = raw.strip_prefix(b"\x00\x00\xfe\xff") {
         utf32(rest, true)?
@@ -583,7 +589,7 @@ impl Default for Dump {
     }
 }
 
-fn dump_str(s: &str, ascii: bool, out: &mut String) {
+pub(crate) fn dump_str(s: &str, ascii: bool, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {

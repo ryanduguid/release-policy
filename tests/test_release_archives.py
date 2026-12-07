@@ -145,9 +145,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertEqual(self.mapping_value(consumer_job, "needs", indent=4), "checks")
         self.assertNotIn("gate_required_checks", consumer_job)
         self.assertNotIn("actions: read", consumer_job)
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         self.assertIn(native_check, core)
         core_jobs = self.mapping_block(core, "jobs", indent=0)
         core_publish = self.mapping_block(core_jobs, "publish", indent=2)
@@ -244,9 +242,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         )
 
     def test_source_adapter_preserves_its_closed_input_and_fixed_test_contract(self) -> None:
-        adapter = (ROOT / ".github" / "workflows" / "release-archive.yml").read_text(
-            encoding="utf-8"
-        )
+        adapter = self.read_workflow("release-archive.yml")
 
         self.assert_workflow_call_input_contract(adapter, ADAPTER_INPUTS)
         self.assert_source_consumer_contract(adapter)
@@ -254,12 +250,8 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
     def test_component_inputs_are_validated_before_archive_test_or_publication_use(
         self,
     ) -> None:
-        adapter = (ROOT / ".github" / "workflows" / "release-archive.yml").read_text(
-            encoding="utf-8"
-        )
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        adapter = self.read_workflow("release-archive.yml")
+        core = self.read_workflow("publish-archives.yml")
         jobs = self.mapping_block(adapter, "jobs", indent=0)
         consumer = self.mapping_block(jobs, "consumer-tests", indent=2)
 
@@ -293,9 +285,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         )
 
     def test_nested_publication_scopes_every_local_asset_to_the_component(self) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         build = self.named_step(core, "Build deterministic source archives")
         sbom = self.named_step(core, "Generate an SPDX SBOM for the ZIP archive")
         inventory = self.named_step(core, "Write and verify the exact release asset inventory")
@@ -352,9 +342,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
     def test_publication_core_delegates_the_release_state_machine_to_policy_code(
         self,
     ) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         publish = self.named_step(core, "Create, inspect and publish the immutable release")
 
         self.assertIn("working-directory: consumer", publish)
@@ -374,16 +362,12 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         )
 
     def test_source_adapter_delegates_release_without_an_execution_surface(self) -> None:
-        adapter = (ROOT / ".github" / "workflows" / "release-archive.yml").read_text(
-            encoding="utf-8"
-        )
+        adapter = self.read_workflow("release-archive.yml")
 
         self.assert_source_adapter_release_contract(adapter)
 
     def test_publication_core_has_the_narrow_privileged_contract(self) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         jobs = self.mapping_block(core, "jobs", indent=0)
         publish_job = self.mapping_block(jobs, "publish", indent=2)
 
@@ -406,9 +390,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertNotIn("ModuleNotFoundError", result.stderr)
 
     def test_publication_core_uses_sibling_checkouts_and_only_policy_programs(self) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         policy_code = core
 
         self.assertRegex(
@@ -446,9 +428,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 self.assertNotIn(forbidden, policy_code)
 
     def test_publication_core_preserves_candidates_assets_and_signer_identity(self) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         upload_start = core.index("uses: actions/upload-artifact@")
         upload_end = core.index("      - name:", upload_start)
         upload = core[upload_start:upload_end]
@@ -480,9 +460,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
     def test_provenance_bundle_is_verified_and_published_outside_the_checksums(
         self,
     ) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         inventory = self.named_step(core, "Write and verify the exact release asset inventory")
         provenance = self.named_step(core, "Attest release asset provenance")
         bundle_step = self.named_step(core, "Write the provenance bundle as a release asset")
@@ -510,9 +488,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "POSIX bash required")
     def test_inventory_refuses_any_unlisted_entry_the_skill_zip_globs_match(self) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         step = self.named_step(core, "Write and verify the exact release asset inventory")
         script = re.search(r"(?s)\n        run: \|\n((?:          .*\n)+)", step)
         assert script is not None
@@ -555,9 +531,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "POSIX bash required")
     def test_build_step_ships_a_parent_line_as_one_deterministic_bundle(self) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
         step = self.named_step(core, "Build deterministic source archives")
         script = re.search(r"(?s)\n        run: \|\n((?:          .*\n)+)", step)
         assert script is not None
@@ -654,9 +628,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
                     self.assertEqual((*day, second_of_minute // 2 * 2), entry.date_time)
 
     def test_publication_core_preserves_exact_asset_and_publication_gates(self) -> None:
-        core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
-            encoding="utf-8"
-        )
+        core = self.read_workflow("publish-archives.yml")
 
         for required in (
             "SHA256SUMS",
@@ -675,7 +647,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
 
     def test_neither_archive_workflow_uses_forbidden_handoff_or_upload_paths(self) -> None:
         workflows = tuple(
-            (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.read_workflow(name)
             for name in ("release-archive.yml", "publish-archives.yml")
         )
 

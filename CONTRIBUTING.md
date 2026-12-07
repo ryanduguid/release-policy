@@ -62,17 +62,9 @@ configuration. Record an accepted zizmor finding, with its reason, in
 coverage.
 
 The Rust CLI in `src/` reimplements the policy scripts; a change to a ported
-script needs the same change in Rust. Run its checks with the toolchain that
-`rust-toolchain.toml` pins:
-
-```bash
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-```
-
-[docs/rust-cli.md](docs/rust-cli.md) maps the scripts to commands and lists
-the known differences.
+script needs the same change in Rust. See
+[docs/rust-cli.md](docs/rust-cli.md#build-and-check) for the pinned toolchain
+checks, script-to-command map and known differences.
 
 Install the git hook once with `python -m pip install pre-commit && pre-commit install`; it runs the pinned ruff check on staged files and `cargo fmt --check`.
 

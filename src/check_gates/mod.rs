@@ -76,13 +76,9 @@ fn run_git(args: &[&str]) -> Result<Vec<u8>, String> {
     if out.status.success() {
         return Ok(out.stdout);
     }
-    let command = std::iter::once("git")
-        .chain(args.iter().copied())
-        .map(py::repr_str)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let command = crate::common::repr_list(std::iter::once("git").chain(args.iter().copied()));
     Err(format!(
-        "CalledProcessError: Command '[{command}]' returned non-zero exit status {}.",
+        "CalledProcessError: Command '{command}' returned non-zero exit status {}.",
         out.status.code().unwrap_or(1)
     ))
 }

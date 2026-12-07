@@ -2,8 +2,9 @@
 
 Status: draft. `release-policy check-reviews` enforces the shapes below, but no
 reusable workflow calls it yet, so no consumer pin changes because this
-document exists. Binding an accepted verdict to a release is a later reviewed
-change.
+document exists. Binding an accepted verdict to a release, so that a tag on a
+commit with an open `REJECT` or an unaccepted `FIX` cannot publish, is a later
+reviewed change to the release adapters and needs its own design note.
 
 A review verdict records that a named person read a calculator or guide at one
 commit and judged whether it encodes the law or standard it claims to encode.
@@ -220,7 +221,3 @@ Refusals, in the order met:
   review that changed or disappeared, a registered known unknown that
   disappeared, changed anything but its `Status`, or moved its `Status` any
   way but `open` to `resolved`.
-
-Binding a verdict to a release, so that a tag on a commit with an open
-`REJECT` or an unaccepted `FIX` cannot publish, is a later reviewed change to
-the release adapters and needs its own design note.

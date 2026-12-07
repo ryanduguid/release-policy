@@ -1,12 +1,13 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::pyjson::{self, Dump, Json};
+use crate::pyjson::{self, Dump, Json, field};
 use crate::{Result, common::*, py};
 use num_bigint::BigInt;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 const STEM: &str = "[a-z0-9]+(?:_[a-z0-9]+)*";
 const PREFIX: &str = "[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -265,10 +266,9 @@ pub fn pyproject_version(text: &str) -> Result<String> {
 /// PEP 503 / binary-distribution filename normalisation: every modern build
 /// backend emits this exact stem, so the release must look for that name.
 pub fn wheel_stem(name: &str) -> Result<String> {
-    let stem = regex::Regex::new("[-_.]+")
-        .unwrap()
-        .replace_all(name, "_")
-        .to_lowercase();
+    static SEPARATORS: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new("[-_.]+").unwrap());
+    let stem = SEPARATORS.replace_all(name, "_").to_lowercase();
     if !full(STEM, &stem) {
         return Err("project name does not produce a safe wheel stem".into());
     }
@@ -663,10 +663,6 @@ fn mapping<'a>(value: &'a Json, label: &str, keys: &[&str]) -> Result<&'a Json> 
         return Err(format!("candidate manifest {label} has an invalid shape"));
     }
     Ok(value)
-}
-
-fn field<'a>(value: &'a Json, key: &str) -> &'a Json {
-    value.get(key).expect("a key the shape check required")
 }
 
 /// `int(value)` for a decoded scalar: Ok(None) where Python raises ValueError

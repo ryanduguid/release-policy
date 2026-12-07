@@ -10,7 +10,7 @@
 //! append-only rule against that revision.
 
 use crate::common::{SHA, repr_list, run, sha256};
-use crate::pyjson::{self, Dump, Json};
+use crate::pyjson::{self, Dump, Json, field, text};
 use crate::{Result, git_revision, py, verify_skills};
 use regex::Regex;
 use std::path::Path;
@@ -163,17 +163,6 @@ fn mapping<'a>(value: &'a Json, label: &str, keys: &[&str]) -> Result<&'a Json> 
         ));
     }
     Ok(value)
-}
-
-fn field<'a>(value: &'a Json, key: &str) -> &'a Json {
-    value.get(key).expect("a key the shape check required")
-}
-
-fn text<'a>(value: &'a Json, label: &str) -> Result<&'a str> {
-    match value {
-        Json::Str(s) if !s.is_empty() => Ok(s),
-        _ => Err(format!("{label} must be a non-empty string")),
-    }
 }
 
 fn choice<'a>(value: &'a Json, label: &str, allowed: &[&str]) -> Result<&'a str> {
@@ -363,9 +352,7 @@ pub fn parse_index(document: &Json) -> Result<Vec<Review>> {
             date: signed,
         });
     }
-    let mut sorted = seen.clone();
-    sorted.sort();
-    if seen != sorted {
+    if !seen.is_sorted() {
         return Err("review index must be sorted by id".into());
     }
     Ok(reviews)

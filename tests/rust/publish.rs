@@ -634,26 +634,28 @@ fn binary_handles_every_family_cleanup_and_failure_mode() {
     assert_eq!(unrelated.code, 0, "{}", unrelated.stderr);
 }
 
+fn publish_archives(h: &Harness) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_release-policy"));
+    cmd.args([
+        "publish-archives",
+        TAG,
+        SHA1,
+        "example",
+        "1.2.3",
+        &h.consumer.to_string_lossy(),
+        ".",
+    ])
+    .current_dir(&h.consumer)
+    .env("GITHUB_REPOSITORY", REPO)
+    .env("GITHUB_SHA", SHA1);
+    cmd
+}
+
 #[test]
 fn non_utf8_stdout_and_missing_programs_fail_cleanly() {
     if support::rerun_without_programs("non_utf8_stdout_and_missing_programs_fail_cleanly") {
         let h = Harness::new(Family::Archives);
-        let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
-            .args([
-                "publish-archives",
-                TAG,
-                SHA1,
-                "example",
-                "1.2.3",
-                &h.consumer.to_string_lossy(),
-                ".",
-            ])
-            .current_dir(&h.consumer)
-            .env_remove("GH")
-            .env("GITHUB_REPOSITORY", REPO)
-            .env("GITHUB_SHA", SHA1)
-            .output()
-            .unwrap();
+        let out = publish_archives(&h).env_remove("GH").output().unwrap();
         assert_eq!(out.status.code(), Some(1));
         assert!(!out.stderr.is_empty());
         return;
@@ -665,43 +667,16 @@ fn non_utf8_stdout_and_missing_programs_fail_cleanly() {
     h.fake.set_rules(json!([
         {"args": ["ls-remote", url, refspec], "stdout_bytes": [0xff, 0x0a], "stderr": "", "code": 0}
     ]));
-    let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
-        .args([
-            "publish-archives",
-            TAG,
-            SHA1,
-            "example",
-            "1.2.3",
-            &h.consumer.to_string_lossy(),
-            ".",
-        ])
-        .current_dir(&h.consumer)
-        .envs(h.env())
-        .env("GITHUB_REPOSITORY", REPO)
-        .env("GITHUB_SHA", SHA1)
-        .output()
-        .unwrap();
+    let out = publish_archives(&h).envs(h.env()).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
 
     // An empty GH environment variable falls back to resolving `gh` from PATH.
     let h = Harness::new(Family::Archives);
     let notes = std::fs::read_to_string(h.consumer.join("RELEASE_NOTES.md")).unwrap();
     h.fake.set_rules(h.rules("create-fails", &notes));
-    let fallback = Command::new(env!("CARGO_BIN_EXE_release-policy"))
-        .args([
-            "publish-archives",
-            TAG,
-            SHA1,
-            "example",
-            "1.2.3",
-            &h.consumer.to_string_lossy(),
-            ".",
-        ])
-        .current_dir(&h.consumer)
+    let fallback = publish_archives(&h)
         .envs(h.env())
         .env("GH", "")
-        .env("GITHUB_REPOSITORY", REPO)
-        .env("GITHUB_SHA", SHA1)
         .output()
         .unwrap();
     assert_eq!(fallback.status.code(), Some(1));
@@ -730,22 +705,7 @@ fn failed_draft_delete_warns_and_preserves_original_error() {
         }
     }
     h.fake.set_rules(rules);
-    let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
-        .args([
-            "publish-archives",
-            TAG,
-            SHA1,
-            "example",
-            "1.2.3",
-            &h.consumer.to_string_lossy(),
-            ".",
-        ])
-        .current_dir(&h.consumer)
-        .envs(h.env())
-        .env("GITHUB_REPOSITORY", REPO)
-        .env("GITHUB_SHA", SHA1)
-        .output()
-        .unwrap();
+    let out = publish_archives(&h).envs(h.env()).output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{stderr}");
     assert!(

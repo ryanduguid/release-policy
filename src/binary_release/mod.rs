@@ -20,7 +20,6 @@ use self::zip_read::*;
 use crate::py::{self, OsStyle, PyPath};
 use crate::pyjson::{self, Json};
 use crate::{Result, common::*};
-use crc32fast::Hasher;
 use fancy_regex::Regex as FancyRegex;
 use flate2::read::MultiGzDecoder;
 use flate2::write::DeflateEncoder;

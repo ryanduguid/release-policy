@@ -165,20 +165,7 @@ fn check_with(
     )
 }
 
-fn runs(entries: &[(i64, &str)]) -> Vec<Run> {
-    entries
-        .iter()
-        .map(|(id, status)| Run {
-            run_id: BigInt::from(*id),
-            status: (*status).into(),
-        })
-        .collect()
-}
-
-fn refusal(result: Result<impl std::fmt::Debug, String>, fragment: &str) {
-    let error = result.unwrap_err();
-    assert!(error.contains(fragment), "{error:?} lacks {fragment:?}");
-}
+use support::refused as refusal;
 
 // ParseTests
 
@@ -231,10 +218,7 @@ fn keeps_only_push_and_dispatch_runs_of_this_repository_at_the_exact_commit() {
     );
     let found = trusted(&mut github).unwrap();
     assert_eq!(found.len(), 1);
-    assert_eq!(
-        fmt_runs(&found[CI]),
-        fmt_runs(&runs(&[(2, "completed"), (1, "completed")]))
-    );
+    assert_eq!(fmt_runs(&found[CI]), ["2:completed", "1:completed"]);
 }
 
 fn fmt_runs(runs: &[Run]) -> Vec<String> {
@@ -735,7 +719,7 @@ fn the_gh_wrapper_returns_json_and_fails_on_errors() {
         let fake = support::FakeGh::new(
             json!([{"args": args("x"), "stdout": stdout, "stderr": stderr, "code": code}]),
         );
-        let result = with_env(&fake, || rc::gh_json("x"));
+        let result = fake.with_env(|| rc::gh_json("x"));
         match expected {
             Ok(value) => assert_eq!(result.unwrap(), to_json(&value)),
             Err(fragment) => refusal(result, fragment),
@@ -750,7 +734,7 @@ fn the_gh_wrapper_refuses_undecodable_output() {
         json!([{"args": args, "stdout_bytes": [255], "stderr": "", "code": 0}]),
     );
     refusal(
-        with_env(&fake, || rc::gh_json("x")),
+        fake.with_env(|| rc::gh_json("x")),
         "unexpected error: UnicodeDecodeError: ",
     );
 }
@@ -788,32 +772,6 @@ fn undecodable_stdin_fails_the_check() {
         stderr.starts_with("FAIL ") && stderr.contains("UTF-8"),
         "{stderr}"
     );
-}
-
-fn with_env<T>(fake: &support::FakeGh, body: impl FnOnce() -> T) -> T {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let saved = fake
-        .env()
-        .into_iter()
-        .map(|(key, value)| {
-            let old = std::env::var_os(&key);
-            // SAFETY: the lock serialises this file's environment changes.
-            unsafe { std::env::set_var(&key, value) };
-            (key, old)
-        })
-        .collect::<Vec<_>>();
-    let result = body();
-    for (key, old) in saved {
-        // SAFETY: as above.
-        unsafe {
-            match old {
-                Some(value) => std::env::set_var(&key, value),
-                None => std::env::remove_var(&key),
-            }
-        }
-    }
-    result
 }
 
 // EvaluateTests

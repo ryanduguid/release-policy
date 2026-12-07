@@ -28,16 +28,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
 
 from tests.test_skill_workflows import YamlContractAssertions  # noqa: E402
-
-import binary_release  # noqa: E402
 
 WORKFLOWS = ROOT / ".github" / "workflows"
 LINUX = "x86_64-unknown-linux-musl"
 WINDOWS = "x86_64-pc-windows-msvc"
-# Each target, the runner that builds it natively and its label in step names.
+# Each target, the runner that builds it natively, its label in step names,
+# archive suffix and handoff role prefix.
 TARGETS = (
     (LINUX, "ubuntu-24.04", "Linux"),
     ("aarch64-unknown-linux-musl", "ubuntu-24.04-arm", "Linux arm64"),
@@ -46,6 +44,22 @@ TARGETS = (
     (WINDOWS, "windows-2025", "Windows"),
     ("aarch64-pc-windows-msvc", "windows-11-arm", "Windows arm64"),
 )
+TARGET_TRIPLES = tuple(target for target, _, _ in TARGETS)
+TARGET_SPECS = (
+    (LINUX, "linux", ".tar.gz"),
+    ("aarch64-unknown-linux-musl", "linux-arm64", ".tar.gz"),
+    ("x86_64-apple-darwin", "macos", ".tar.gz"),
+    ("aarch64-apple-darwin", "macos-arm64", ".tar.gz"),
+    (WINDOWS, "windows", ".zip"),
+    ("aarch64-pc-windows-msvc", "windows-arm64", ".zip"),
+)
+HANDOFF = {
+    "source-zip": ".zip",
+    "source-tar": ".tar.gz",
+    **{f"{role}-archive": f"-{triple}{suffix}" for triple, role, suffix in TARGET_SPECS},
+    "source-sbom": ".spdx.json",
+    **{f"{role}-sbom": f"-{triple}.spdx.json" for triple, role, suffix in TARGET_SPECS},
+}
 AUDIT = ROOT / "scripts" / "audit_binaries.sh"
 CANARY_AUDIT = ROOT / "scripts" / "audit_binary_canaries.sh"
 LOCKFILE_AUDIT = ROOT / "scripts" / "audit_lockfiles.sh"
@@ -134,7 +148,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
 
     def test_build_matrix_is_the_fixed_targets_each_on_its_own_runner(self) -> None:
         build = self.job("build")
-        self.assertEqual(tuple(binary_release.TARGETS), tuple(target for target, _, _ in TARGETS))
+        self.assertEqual(TARGET_TRIPLES, tuple(target for target, _, _ in TARGETS))
         self.assertIn(
             "        include:\n" + "".join(
                 f"          - target: {target}\n            runner: {runner}\n"
@@ -142,7 +156,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             build,
         )
         # The admit and publish jobs loop over the same targets.
-        targets = " ".join(binary_release.TARGETS)
+        targets = " ".join(TARGET_TRIPLES)
         for name in ("admit", "publish", "dry-run"):
             with self.subTest(job=name):
                 self.assertEqual(targets, self.mapping_value(
@@ -216,8 +230,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 with self.subTest(job=job_name, forbidden=forbidden):
                     self.assertNotIn(forbidden, body)
             self.assertEqual(
-                {"actions/checkout", "actions/setup-python", "actions/download-artifact",
-                 "actions/attest"},
+                {"actions/checkout", "actions/download-artifact", "actions/attest"},
                 set(re.findall(r"uses: ([^@\s]+)@", body)))
             self.assertIn("group: release-${{ github.repository }}-${{ github.ref }}", body)
             self.assertIn("cancel-in-progress: false", body)
@@ -244,7 +257,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
     def test_admit_and_publish_each_admit_the_named_build_artefacts(self) -> None:
         for job in (self.job("admit"), self.job("publish"), self.job("dry-run")):
             receive = self.step(job, "Validate and admit each target's archive")
-            self.assertIn("binary_release.py\" receive", receive)
+            self.assertIn('"$rp" binary-release receive', receive)
             self.assertIn('--source "$SOURCE_PATH" --root "$GITHUB_WORKSPACE/consumer"', receive)
             self.assertIn("for target in $TARGETS; do", receive)
             self.assertIn('--data-files "$DATA_FILES"', receive)
@@ -304,14 +317,14 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
     def test_each_handed_over_file_has_one_digest_output_that_publish_checks(self) -> None:
         admit, publish = self.job("admit"), self.job("publish")
         outputs = self.mapping_block(admit, "outputs", indent=4)
-        roles = tuple(binary_release.HANDOFF)
+        roles = tuple(HANDOFF)
         self.assertEqual(roles, self.mapping_keys(outputs, indent=6))
         record = self.step(admit, "Record the SHA-256 of each file for the publisher")
         self.assertIn("id: digests\n", record)
-        self.assertIn('binary_release.py" digests\n', record)
+        self.assertIn('"$rp" binary-release digests', record)
         self.assertIn('>> "$GITHUB_OUTPUT"', record)
         accept = self.step(publish, "Accept the admit job's SBOMs once its archives match this job's")
-        self.assertIn('binary_release.py" accept\n', accept)
+        self.assertIn('"$rp" binary-release accept', accept)
         self.assertIn('--incoming "$RUNNER_TEMP/admitted" --dist "$SOURCE_PATH/dist"', accept)
         self.assertEqual(len(roles), accept.count("--digest "))
         # The digests reach no other publish step: they carry no authority.
@@ -417,15 +430,15 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn('--bundle "$base.intoto.jsonl"', publish)
         inventory = self.step(publish, "Write and verify the exact release asset inventory")
         self.assertNotIn("intoto", inventory)
-        self.assertIn('binary_release.py" assets', inventory)
-        self.assertIn('binary_release.py" assets', self.step(
+        self.assertIn('"$rp" binary-release assets', inventory)
+        self.assertIn('"$rp" binary-release assets', self.step(
             publish, "Verify provenance and SBOM attestations before publication"))
         provenance = self.step(publish, "Attest release asset provenance")
         # Every handed-over file and SHA256SUMS.
         subjects = re.findall(r"^            \$\{\{.*?/dist/(.*)$", provenance, re.MULTILINE)
         base = "${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}"
         self.assertEqual(
-            sorted([*(base + suffix for suffix in binary_release.HANDOFF.values()), "SHA256SUMS"]),
+            sorted([*(base + suffix for suffix in HANDOFF.values()), "SHA256SUMS"]),
             sorted(subjects))
         self.assertEqual(1 + len(TARGETS), publish.count("sbom-path:"))
         for target, _, label in TARGETS:
@@ -561,6 +574,13 @@ class SbomTargetCheckTests(YamlContractAssertions, unittest.TestCase):
         "windows-arm64": ("windows-sys",),
     }
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.release_policy = os.environ.get("RELEASE_POLICY_BIN") or subprocess.check_output(  # nosec B603 B607
+            ["bash", "-c", ". scripts/gates.sh && release_policy_bin"],
+            cwd=ROOT, text=True,
+        ).strip()
+
     def check(self, lists: dict[str, tuple[str, ...]]) -> subprocess.CompletedProcess[str]:
         jobs = self.mapping_block((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"), "jobs", indent=0)
         job = self.mapping_block(jobs, "binary-sbom-check", indent=2)
@@ -568,15 +588,10 @@ class SbomTargetCheckTests(YamlContractAssertions, unittest.TestCase):
         script = re.match(r"(?s).*?\n        run: \|\n((?:          .*\n|\n)+)", step)
         assert script is not None
         temporary = self.enterContext(tempfile.TemporaryDirectory())
-        shim = Path(temporary, "bin", "python")  # the step runs `python`
-        shim.parent.mkdir()
-        shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
-        shim.chmod(0o755)
         for name, crates in lists.items():
             packages = [{"name": crate} for crate in (*self.COMMON, *crates)]
             Path(temporary, f"{name}.spdx.json").write_text(json.dumps({"packages": packages}))
-        env = {**os.environ, "RUNNER_TEMP": temporary,
-               "PATH": f"{shim.parent}{os.pathsep}{os.environ['PATH']}"}
+        env = {**os.environ, "RUNNER_TEMP": temporary, "RELEASE_POLICY_BIN": self.release_policy}
         return subprocess.run(  # nosec B603 B607  # nosemgrep
             ["bash", "-c", re.sub(r"(?m)^ {10}", "", script.group(1))],
             cwd=ROOT, env=env, check=False, capture_output=True, text=True)
@@ -623,9 +638,7 @@ fi
 @unittest.skipUnless(shutil.which("bash"), "bash required")
 class AuditScriptTests(unittest.TestCase):
     def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         fake_bin = self.root / "bin"
         fake_bin.mkdir()
         fake = fake_bin / "cargo-audit"
@@ -734,9 +747,7 @@ class BinaryCanaryAuditTests(unittest.TestCase):
     """The scheduled audit of each binary canary's recorded release, with gh and cargo-audit faked."""
 
     def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name).resolve()
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         fake_bin = self.root / "bin"
         fake_bin.mkdir()
         for name, text in (("gh", FAKE_GH), ("cargo-audit", FAKE_CARGO_AUDIT)):

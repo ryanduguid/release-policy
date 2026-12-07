@@ -5,7 +5,7 @@
 
 For every archive the port accepts, Python's zipfile or tarfile, bsdtar (also
 streaming a ZIP), UnZip, 7-Zip and GNU tar, where installed, must exit 0 and
-write exactly the port's files; and scripts/binary_release.py must accept it.
+write exactly the port's files.
 
 usage: ARCHIVE_CORPUS_DIR=<dir> cargo test --test archive_corpus
        python3.14 tests/parity/archive_corpus.py <dir>
@@ -13,7 +13,6 @@ usage: ARCHIVE_CORPUS_DIR=<dir> cargo test --test archive_corpus
 
 from __future__ import annotations
 
-import importlib.util
 import shutil
 import subprocess
 import sys
@@ -24,14 +23,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WIN, LINUX = "x86_64-pc-windows-msvc", "x86_64-unknown-linux-musl"
-
-
-def load_script():
-    spec = importlib.util.spec_from_file_location("binary_release", ROOT / "scripts" / "binary_release.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["binary_release"] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def tree(root: Path) -> dict[str, bytes | str]:
@@ -86,8 +77,7 @@ def extractors(is_zip: bool) -> list[tuple[str, object]]:
 
 def main() -> int:
     corpus = Path(sys.argv[1]).resolve()
-    script = load_script()
-    counts = {"cases": 0, "accepted": 0, "refused": 0, "stricter": 0, "extractions": 0}
+    counts = {"cases": 0, "accepted": 0, "refused": 0, "extractions": 0}
     problems: list[str] = []
     tools_seen: set[str] = set()
     for line in (corpus / "outcomes.txt").read_text(encoding="utf-8").splitlines():
@@ -95,20 +85,10 @@ def main() -> int:
         is_zip = case.startswith("zip-")
         archive = corpus / f"{case}.{'zip' if is_zip else 'tar.gz'}"
         counts["cases"] += 1
-        with tempfile.TemporaryDirectory() as scratch:
-            try:
-                script.verify(archive=archive, binary="app", triple=WIN if is_zip else LINUX,
-                              extract_dir=Path(scratch) / "x")
-                script_accepts = True
-            except BaseException:  # noqa: BLE001 - any refusal counts
-                script_accepts = False
         if verdict.startswith("refuse "):
             counts["refused"] += 1
-            counts["stricter"] += script_accepts
             continue
         counts["accepted"] += 1
-        if not script_accepts:
-            problems.append(f"{case}: the port accepts what the script refuses")
         expected = tree(corpus / f"{case}.port")
         for name, how in extractors(is_zip):
             tools_seen.add(name)

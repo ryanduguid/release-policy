@@ -131,6 +131,11 @@ class YamlContractAssertions:
             for key, value, _ in entries
         }
 
+    def read_workflow(self, name: str) -> str:
+        path = WORKFLOWS / name
+        self.assertTrue(path.is_file(), f"required workflow is missing: {name}")
+        return path.read_text(encoding="utf-8")
+
 
 class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
     def yaml_key(self, name: str) -> str:
@@ -145,11 +150,6 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
             ),
             text,
         )
-
-    def read_workflow(self, name: str) -> str:
-        path = WORKFLOWS / name
-        self.assertTrue(path.is_file(), f"required workflow is missing: {name}")
-        return path.read_text(encoding="utf-8")
 
     def needs_values(self, job: str) -> tuple[str, ...]:
         matches = tuple(

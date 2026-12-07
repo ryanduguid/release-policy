@@ -191,18 +191,12 @@ The release holds 17 assets, for `<stem>-<version>`:
 | --- | --- |
 | `.zip`, `.tar.gz` | deterministic source archives |
 | `.spdx.json` | SPDX SBOM of the source |
-| `-x86_64-unknown-linux-musl.tar.gz` | Linux x86_64 executables, data files and documents |
-| `-x86_64-unknown-linux-musl.spdx.json` | SBOM of the Linux x86_64 executables |
-| `-aarch64-unknown-linux-musl.tar.gz` | Linux arm64 executables, data files and documents |
-| `-aarch64-unknown-linux-musl.spdx.json` | SBOM of the Linux arm64 executables |
-| `-x86_64-apple-darwin.tar.gz` | macOS x86_64 executables, data files and documents |
-| `-x86_64-apple-darwin.spdx.json` | SBOM of the macOS x86_64 executables |
-| `-aarch64-apple-darwin.tar.gz` | macOS arm64 executables, data files and documents |
-| `-aarch64-apple-darwin.spdx.json` | SBOM of the macOS arm64 executables |
-| `-x86_64-pc-windows-msvc.zip` | Windows x86_64 executables, data files and documents |
-| `-x86_64-pc-windows-msvc.spdx.json` | SBOM of the Windows x86_64 executables |
-| `-aarch64-pc-windows-msvc.zip` | Windows arm64 executables, data files and documents |
-| `-aarch64-pc-windows-msvc.spdx.json` | SBOM of the Windows arm64 executables |
+| `-x86_64-unknown-linux-musl.tar.gz`, `-x86_64-unknown-linux-musl.spdx.json` | Linux x86_64 executables, data files, documents and SBOM |
+| `-aarch64-unknown-linux-musl.tar.gz`, `-aarch64-unknown-linux-musl.spdx.json` | Linux arm64 executables, data files, documents and SBOM |
+| `-x86_64-apple-darwin.tar.gz`, `-x86_64-apple-darwin.spdx.json` | macOS x86_64 executables, data files, documents and SBOM |
+| `-aarch64-apple-darwin.tar.gz`, `-aarch64-apple-darwin.spdx.json` | macOS arm64 executables, data files, documents and SBOM |
+| `-x86_64-pc-windows-msvc.zip`, `-x86_64-pc-windows-msvc.spdx.json` | Windows x86_64 executables, data files, documents and SBOM |
+| `-aarch64-pc-windows-msvc.zip`, `-aarch64-pc-windows-msvc.spdx.json` | Windows arm64 executables, data files, documents and SBOM |
 | `SHA256SUMS` | digests of the 15 assets above |
 | `.intoto.jsonl` | signed provenance bundle |
 
@@ -310,9 +304,7 @@ Each prints the file or value it changed and how to undo it. Open a new
 terminal for the change to apply.
 
 Unlike the manual check above, the installers do not pin the tagged commit or
-the policy commit. They establish that a GitHub-hosted run of
-`release-binary.yml`, at some commit of this repository, attested the archive
-and `SHA256SUMS` for that repository's tag. They do not establish which commit the tag named, nor
+the policy commit. They do not establish which commit the tag named, nor
 that the run used a policy commit you reviewed, so they trust whoever can push
 tags and change workflows in that repository. Use the manual check with both
 digests pinned when that matters.

@@ -137,9 +137,7 @@ fn check(
     out
 }
 
-fn answer(args: &[&str], stdout: &str, stderr: &str, code: i32) -> Value {
-    json!({"args": args, "stdout": stdout, "stderr": stderr, "code": code})
-}
+use support::rule as answer;
 
 /// gh's answer for main's head, as `gate_main_contains` asks.
 fn main_ref(stdout: &str, stderr: &str, code: i32) -> Value {

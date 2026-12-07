@@ -357,9 +357,7 @@ jobs:
       stem: ${{ steps.release.outputs.stem }}
       source-directory: ${{ steps.release.outputs.source-directory }}
       tag: ${{ steps.release.outputs.tag }}
-      tag-prefix: ${{ steps.release.outputs.tag-prefix }}
       version: ${{ steps.release.outputs.version }}
-      version-tag: ${{ steps.release.outputs.version-tag }}
     permissions:
       actions: read # Inspect and download only the bound raw distribution artefact ID.
       contents: read
@@ -729,27 +727,18 @@ jobs:
             "candidate/release-manifest.json"
             "candidate/SHA256SUMS"
           )
+          pins=(
+            --repo "$GITHUB_REPOSITORY"
+            --source-digest "$commit"
+            --source-ref "refs/tags/$tag"
+            --signer-workflow "$signer"
+            --signer-digest "$MODULE_SHA"
+          )
           for file in "${assets[@]}"; do
-            gh attestation verify "$file" \
-              --repo "$GITHUB_REPOSITORY" \
-              --source-digest "$commit" \
-              --source-ref "refs/tags/$tag" \
-              --signer-workflow "$signer" \
-              --signer-digest "$MODULE_SHA"
-            gh attestation verify "$file" \
-              --bundle "$base.intoto.jsonl" \
-              --repo "$GITHUB_REPOSITORY" \
-              --source-digest "$commit" \
-              --source-ref "refs/tags/$tag" \
-              --signer-workflow "$signer" \
-              --signer-digest "$MODULE_SHA"
+            gh attestation verify "$file" "${pins[@]}"
+            gh attestation verify "$file" --bundle "$base.intoto.jsonl" "${pins[@]}"
           done
-          gh attestation verify "$base-py3-none-any.whl" \
-            --repo "$GITHUB_REPOSITORY" \
-            --source-digest "$commit" \
-            --source-ref "refs/tags/$tag" \
-            --signer-workflow "$signer" \
-            --signer-digest "$MODULE_SHA" \
+          gh attestation verify "$base-py3-none-any.whl" "${pins[@]}" \
             --predicate-type https://spdx.dev/Document/v2.3
 
       - name: Re-check the remote tag, main and release absence

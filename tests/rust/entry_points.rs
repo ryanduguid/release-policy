@@ -36,24 +36,6 @@ fn archive_builder_command_passes_its_arguments_through() {
 }
 
 #[test]
-fn skill_release_guard_command_accepts_a_supported_mode() {
-    let repo = Repo::new();
-    let out = cli(
-        repo.root(),
-        &[
-            "verify-skills",
-            "guard-release",
-            "--mode",
-            "subcontractor-accounting-v1",
-            "--tag",
-            "v1.2.3",
-        ],
-        "",
-    );
-    assert_eq!((out.code, out.stderr.as_str()), (0, ""));
-}
-
-#[test]
 fn a_refused_archive_build_prints_one_line_and_exits_1() {
     let repo = Repo::new();
     repo.write("a.txt", "a\n");

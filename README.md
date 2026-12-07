@@ -63,33 +63,13 @@ is the latest release (7 December 2026), with the same 6 executables, SBOMs,
 provenance attestations and `SHA256SUMS`. It adds the `publish-archives`,
 `publish-binaries` and `publish-python` subcommands, switches the workflows to
 call `gates` directly and retires the superseded Python policy scripts. Main's
-workflows now call `publish-*` and `build-skill-bundle` directly, use the
-source-built binary in CI and retire `.github/ci/check_gates.py` and
-`scripts/build_skill_bundle.py`.
+workflows now call `publish-*`, `build-skill-bundle` and `binary-release` directly, use the
+source-built binary in CI and retire `.github/ci/check_gates.py`,
+`scripts/build_skill_bundle.py`, `scripts/binary_release.py` and
+`scripts/commit-msg`.
 
-[`v0.9.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.9.0)
-was the release of 6 December 2026. It added the `gates` and `check-llms`
-subcommands whilst its workflows still called the gates through
-`scripts/gates.sh`.
-
-[`v0.8.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.8.0)
-was the release of 4 December 2026. It added the `verify-crate` and
-`build-skill-bundle` subcommands and a `dry-run` input on `release-binary.yml`,
-and split `release-python.yml`'s build into 2 jobs.
-
-[`v0.7.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.7.0)
-was the release of 1 December 2026: the `release-policy` executable for
-Linux, macOS and Windows, each for x86_64 and arm64, with SBOMs, provenance
-attestations and `SHA256SUMS`, built and published by this repository's own
-`release-binary.yml`. It adds the `check-gates` and `commit-msg` subcommands
-(`scripts/commit-msg` calls `commit-msg` directly without Python);
-`release-python.yml` and `scripts/gates.sh` call the `v0.7.0` binary for
-`python-release`, whilst the other workflows still run the remaining Python
-scripts.
-
-[`v0.6.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.6.0)
-added the `repin-issue`, `binary-release` and `verify-pypi` subcommands and was
-the first release under Apache-2.0.
+Earlier releases from `v0.6.0` to `v0.9.0` are recorded in
+[RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)
 was the first release with the `init` command, the installers and the secrets
@@ -114,8 +94,6 @@ Each consumer migration remains a separate reviewed change pinned to a full
 policy commit.
 
 ## Consumer guides
-
-The release-policy guides are grouped as how-to, reference and background pages.
 
 How-to:
 

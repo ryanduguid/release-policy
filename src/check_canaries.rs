@@ -5,7 +5,7 @@
 
 use crate::common::{REPOSITORY, SHA, full, repr_list, sha256};
 use crate::py;
-use crate::pyjson::{self, Dump, Json};
+use crate::pyjson::{self, Dump, Json, field, text};
 use jiff::civil::{Date, DateTime};
 use jiff::tz::Offset;
 use jiff::{SignedDuration, Timestamp};
@@ -211,17 +211,6 @@ fn mapping<'a>(
         ));
     }
     Ok(value)
-}
-
-fn field<'a>(value: &'a Json, key: &str) -> &'a Json {
-    value.get(key).expect("a key the shape check required")
-}
-
-fn text<'a>(value: &'a Json, label: &str) -> Result<&'a str, String> {
-    match value {
-        Json::Str(s) if !s.is_empty() => Ok(s),
-        _ => Err(format!("{label} must be a non-empty string")),
-    }
 }
 
 fn sha<'a>(value: &'a Json, label: &str) -> Result<&'a str, String> {
@@ -437,7 +426,6 @@ pub fn referenced_policy_sha(run: &Json, canary: &Canary) -> Option<String> {
     let expected = format!("ryanduguid/release-policy/{}@", canary.policy_workflow);
     let matches = referenced
         .iter()
-        .filter(|raw| matches!(raw, Json::Object(_)))
         .filter_map(|raw| {
             let path = raw.get("path").and_then(Json::as_str)?;
             let sha = raw.get("sha").and_then(Json::as_str)?;
@@ -630,31 +618,29 @@ fn release_freshness_errors(
             "{prefix}: more than {MAX_RUN_PAGES} pages of releases were read without reaching the end"
         )]);
     }
-    let relevant = releases
+    fn published(r: &Json) -> &str {
+        r.get("published_at").and_then(Json::as_str).unwrap()
+    }
+    let Some(newest) = releases
         .iter()
         .filter(|r| {
             r.get("draft") == Some(&Json::Bool(false))
                 && matches_release_tag(r.get("tag_name"), &canary.tag_prefix)
                 && matches!(r.get("published_at"), Some(Json::Str(_)))
         })
-        .collect::<Vec<_>>();
-    let Some(mut newest) = relevant.first().copied() else {
+        // reduce keeps the first candidate on equal keys.
+        .reduce(|best, rel| {
+            if published(rel) > published(best) {
+                rel
+            } else {
+                best
+            }
+        })
+    else {
         return Ok(vec![format!(
             "{prefix}: no published release in the family's tag namespace"
         )]);
     };
-    let published = |r: &Json| {
-        r.get("published_at")
-            .and_then(Json::as_str)
-            .unwrap()
-            .to_owned()
-    };
-    for release in &relevant[1..] {
-        // max() keeps the first of equal keys.
-        if published(release) > published(newest) {
-            newest = release;
-        }
-    }
     let newest_tag = newest.get("tag_name");
     if !eq(newest_tag, &Json::str_obj(&canary.evidence.reference)) {
         let newer = format!("release {}", repr(newest_tag));
@@ -1173,7 +1159,6 @@ pub fn check_live(
                             "{prefix}: could not read latest successes: {}",
                             error.message
                         ));
-                        latest = None;
                         failed = true;
                         break;
                     }

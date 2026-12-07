@@ -45,7 +45,7 @@ GATES = {
         '{ read -r stem; read -r version; } < <("$RP" gates archive-metadata "$ARTIFACT_STEM" VERSION .'
         " | tr -d '\\r')\n"
         'test -n "$version"\n'
-        '"$PYTHON" "$POLICY/binary_release.py" cargo-package --manifest Cargo.toml'
+        '"$RP" binary-release cargo-package --manifest Cargo.toml'
         ' --version "$version" --binary "${BINARY:-$stem}" >/dev/null\n'
         'printf "%s\\n%s\\n" "$stem" "$version"'
     ),

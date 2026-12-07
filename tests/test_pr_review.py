@@ -128,9 +128,7 @@ def model_report(snap=None):
 
 class AdvisoryStatusTests(unittest.TestCase):
     def setUp(self):
-        local = mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"})
-        local.start()
-        self.addCleanup(local.stop)
+        self.enterContext(mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}))
 
     def actions_context(self):
         return {"GITHUB_ACTIONS": "true", "GITHUB_SERVER_URL": "https://github.com",
@@ -235,9 +233,7 @@ class AdvisoryStatusTests(unittest.TestCase):
 
 class ReviewBoundaryTests(unittest.TestCase):
     def setUp(self):
-        local = mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"})
-        local.start()
-        self.addCleanup(local.stop)
+        self.enterContext(mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}))
     def test_policy_allows_exactly_two_distinct_models(self):
         review.validate_policy(POLICY)
         for field, value in (("models", ["claude"]), ("mode", "enforce"), ("schema", 2),
@@ -1135,10 +1131,9 @@ class ReviewAgentTests(unittest.TestCase):
 
 class ReviewCliTests(unittest.TestCase):
     def setUp(self):
-        environment = mock.patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTIONS": "false",
-                                                  "GITHUB_STEP_SUMMARY": ""})
-        environment.start()
-        self.addCleanup(environment.stop)
+        self.enterContext(mock.patch.dict(
+            os.environ, {"GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}
+        ))
 
     def test_script_preserves_the_adapters_sanitised_failure_code(self):
         with tempfile.TemporaryDirectory() as directory:

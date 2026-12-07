@@ -142,10 +142,7 @@ fn sha(path: &Path) -> String {
     release_policy::common::sha256(&std::fs::read(path).unwrap())
 }
 
-fn refused<T: std::fmt::Debug>(result: Result<T, String>, fragment: &str) {
-    let error = result.unwrap_err();
-    assert!(error.contains(fragment), "{error:?} lacks {fragment:?}");
-}
+use support::refused;
 
 fn tree(root: &Path) -> Vec<PathBuf> {
     fn walk(path: &Path, out: &mut Vec<PathBuf>) {
@@ -346,41 +343,14 @@ const PYTHON_ARCHIVES: [(&str, &str, &str, &str); 2] = [
 ];
 const PYTHON_FIXTURE_HEAD: &str = "ff516fd1a568d31cd18e9c01757479e27f4a90a8";
 
-/// git with a fixed date and no system or global configuration, so the
-/// fixture commit is the one the Python builder archived.
-fn fixed_git(root: &Path, args: &[&str]) {
-    let date = "2026-01-01T00:00:00+0000";
-    let out = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .env("GIT_AUTHOR_DATE", date)
-        .env("GIT_COMMITTER_DATE", date)
-        .env_remove("GIT_AUTHOR_NAME")
-        .env_remove("GIT_AUTHOR_EMAIL")
-        .env_remove("GIT_COMMITTER_NAME")
-        .env_remove("GIT_COMMITTER_EMAIL")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env(
-            "GIT_CONFIG_GLOBAL",
-            if cfg!(windows) { "NUL" } else { "/dev/null" },
-        )
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
 #[test]
 fn archives_match_the_frozen_python_builder_output() {
     let repo = Repo::new();
     for (relative, data) in FIXTURE {
         repo.write(relative, data);
     }
-    fixed_git(repo.root(), &["add", "-A"]);
-    fixed_git(
+    support::dated_git(repo.root(), &["add", "-A"]);
+    support::dated_git(
         repo.root(),
         &[
             "update-index",
@@ -388,7 +358,7 @@ fn archives_match_the_frozen_python_builder_output() {
             "fixtures/demo-pkg/scripts/run.sh",
         ],
     );
-    fixed_git(repo.root(), &["commit", "-q", "-m", "fixture"]);
+    support::dated_git(repo.root(), &["commit", "-q", "-m", "fixture"]);
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), PYTHON_FIXTURE_HEAD);
     let temp = support::tempdir();
     for (prefix, source, zip, tar) in PYTHON_ARCHIVES {

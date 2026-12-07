@@ -328,13 +328,17 @@ STUB_RELEASE_IDS="" STUB_RELEASE_FAIL=1 expect_fail "a failed release listing fa
   gates no-existing-release "v1.2.3" "ryanduguid/example"
 unset GH STUB_MAIN_SHA STUB_RELEASE_IDS
 
-# --- name/version derivation ---
-make_repo
-cat > pyproject.toml <<'EOF'
+write_demo_pyproject() {
+  cat > pyproject.toml <<'EOF'
 [project]
 name = "demo-pkg"
 version = "1.2.3"
 EOF
+}
+
+# --- name/version derivation ---
+make_repo
+write_demo_pyproject
 git add pyproject.toml && git commit --quiet -m "static metadata"
 run_case "derive static version" \
   test "$(name_version "pyproject" "pyproject.toml" | tr '\n' ' ')" = "demo_pkg 1.2.3 "
@@ -369,11 +373,7 @@ run_case "derive nested static version" \
 
 # --- entrypoint ---
 make_repo
-cat > pyproject.toml <<'EOF'
-[project]
-name = "demo-pkg"
-version = "1.2.3"
-EOF
+write_demo_pyproject
 git add -A && git commit --quiet -m "pyproject"
 git tag -a v1.2.3 -m "release v1.2.3"
 git tag -a root-prefix/v1.2.3 -m "release root-prefix v1.2.3"
@@ -557,11 +557,7 @@ unset GH STUB_MAIN_SHA STUB_RELEASE_IDS STUB_COMPARE STUB_COMPARE_RANGE
 # --- entrypoints stop at a failed gate when called as a condition ---
 # expect_fail calls each entrypoint inside `if`, where Bash ignores set -e.
 make_repo
-cat > pyproject.toml <<'EOF'
-[project]
-name = "demo-pkg"
-version = "1.2.3"
-EOF
+write_demo_pyproject
 printf '1.2.3\n' > VERSION
 git add -A && git commit --quiet -m "release metadata"
 git tag -a v1.2.3 -m "release v1.2.3"
@@ -810,6 +806,32 @@ EOF
   chmod +x "$path"
 }
 
+write_stub_curl() {
+  local path="$1" source_kind="$2" payload="$3" log_line="${4:-}" log_file="${5:-}"
+  cat > "$path" <<'EOF'
+#!/bin/sh
+out=""
+url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; *) url="$1" ;; esac
+  shift
+done
+EOF
+  if [[ -n "$log_file" ]]; then
+    if [[ "$log_line" == "url" ]]; then
+      printf "printf '%%s\\n' \"\$url\" >> '%s'\n" "$log_file" >> "$path"
+    else
+      printf "printf '%%s\\n' '%s' >> '%s'\n" "$log_line" "$log_file" >> "$path"
+    fi
+  fi
+  if [[ "$source_kind" == "file" ]]; then
+    printf "cat '%s' > \"\$out\"\n" "$payload" >> "$path"
+  else
+    printf "printf '%%s\\n' '%s' > \"\$out\"\n" "$payload" >> "$path"
+  fi
+  chmod +x "$path"
+}
+
 test_rp_bin_non_executable() {
   local work nonexec err
   work="$(mktemp -d)"
@@ -873,16 +895,7 @@ test_rp_bin_missing_sha_tools() {
   err="$work/err.txt"
   make_rp_shim "$shim" 0
   write_stub_uname "$shim/uname" "Linux" "x86_64"
-  cat > "$shim/curl" <<'EOF'
-#!/bin/sh
-out=""
-while [ "$#" -gt 0 ]; do
-  case "$1" in -o) out="$2"; shift ;; esac
-  shift
-done
-printf 'fake archive\n' > "$out"
-EOF
-  chmod +x "$shim/curl"
+  write_stub_curl "$shim/curl" text "fake archive"
   if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" \
       release_policy_bin >/dev/null 2>"$err"; then
     rm -rf "$work"
@@ -919,16 +932,7 @@ EOF
   grep -q -- "-a 256 --check --status -" "$work/shasum.log" || { rm -rf "$work"; return 1; }
   printf '#!/bin/sh\nexit 1\n' > "$shim/shasum"
   chmod +x "$shim/shasum"
-  cat > "$shim/curl" <<'EOF'
-#!/bin/sh
-out=""
-while [ "$#" -gt 0 ]; do
-  case "$1" in -o) out="$2"; shift ;; esac
-  shift
-done
-printf 'bad\n' > "$out"
-EOF
-  chmod +x "$shim/curl"
+  write_stub_curl "$shim/curl" text "bad"
   if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin >/dev/null 2>&1; then
     rm -rf "$work"
     return 1
@@ -949,17 +953,8 @@ test_rp_bin_archive_sha_mismatch() {
 printf 'tar invoked\n' >> "$work/tar.log"
 exec "$real_tar" "\$@"
 EOF
-  cat > "$shim/curl" <<EOF
-#!/bin/sh
-out=""
-while [ "\$#" -gt 0 ]; do
-  case "\$1" in -o) out="\$2"; shift ;; esac
-  shift
-done
-printf 'curl invoked\n' >> "$work/curl.log"
-printf 'tampered archive bytes\n' > "\$out"
-EOF
-  chmod +x "$shim/tar" "$shim/curl"
+  chmod +x "$shim/tar"
+  write_stub_curl "$shim/curl" text "tampered archive bytes" "curl invoked" "$work/curl.log"
   dest_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl"
   dest_bin="$dest_dir/release-policy"
   if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" \
@@ -990,15 +985,7 @@ test_rp_bin_extracted_binary_sha_mismatch() {
   chmod +x "$src_dir/release-policy"
   archive_src="$work/src.tar.gz"
   tar -czf "$archive_src" -C "$src_dir" release-policy
-  cat > "$shim/curl" <<EOF
-#!/bin/sh
-out=""
-while [ "\$#" -gt 0 ]; do
-  case "\$1" in -o) out="\$2"; shift ;; esac
-  shift
-done
-cat "$archive_src" > "\$out"
-EOF
+  write_stub_curl "$shim/curl" file "$archive_src"
   cat > "$shim/sha256sum" <<EOF
 #!/bin/sh
 read -r digest filename
@@ -1008,7 +995,7 @@ case "\$filename" in
   *) exit 1 ;;
 esac
 EOF
-  chmod +x "$shim/curl" "$shim/sha256sum"
+  chmod +x "$shim/sha256sum"
   dest_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl"
   dest_bin="$dest_dir/release-policy"
   if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" \
@@ -1043,17 +1030,7 @@ test_rp_bin_corrupt_cache_redownloads() {
   mkdir -p "$dest_dir"
   printf '#!/bin/sh\necho corrupt\n' > "$dest_bin"
   chmod +x "$dest_bin"
-  cat > "$shim/curl" <<EOF
-#!/bin/sh
-out=""
-url=""
-while [ "\$#" -gt 0 ]; do
-  case "\$1" in -o) out="\$2"; shift ;; *) url="\$1" ;; esac
-  shift
-done
-printf '%s\n' "\$url" >> "$work/curl.log"
-cat "$archive_src" > "\$out"
-EOF
+  write_stub_curl "$shim/curl" file "$archive_src" url "$work/curl.log"
   cat > "$shim/sha256sum" <<'EOF'
 #!/bin/sh
 read -r digest filename
@@ -1067,7 +1044,7 @@ case "$filename" in
   *) exit 1 ;;
 esac
 EOF
-  chmod +x "$shim/curl" "$shim/sha256sum"
+  chmod +x "$shim/sha256sum"
   out="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin)" || { rm -rf "$work"; return 1; }
   [[ "$out" == "$dest_bin" ]] || { rm -rf "$work"; return 1; }
   [[ -x "$dest_bin" ]] || { rm -rf "$work"; return 1; }
@@ -1096,17 +1073,7 @@ test_rp_bin_fresh_download_and_zip_install() {
   chmod +x "$src_dir/release-policy"
   archive_src="$work/src.tar.gz"
   tar -czf "$archive_src" -C "$src_dir" release-policy
-  cat > "$shim/curl" <<EOF
-#!/bin/sh
-out=""
-url=""
-while [ "\$#" -gt 0 ]; do
-  case "\$1" in -o) out="\$2"; shift ;; *) url="\$1" ;; esac
-  shift
-done
-printf '%s\n' "\$url" >> "$work/curl.log"
-cat "$archive_src" > "\$out"
-EOF
+  write_stub_curl "$shim/curl" file "$archive_src" url "$work/curl.log"
   cat > "$shim/sha256sum" <<EOF
 #!/bin/sh
 read -r digest filename
@@ -1133,7 +1100,7 @@ printf '%s\n' "\$*" >> "$work/unzip.log"
 [ "\$1" = "-q" ] && [ "\$2" = "-o" ] && [ "\$5" = "-d" ] || exit 1
 printf '#!/bin/sh\necho ok-exe\n' > "\$6/\$4"
 EOF
-  chmod +x "$shim/curl" "$shim/sha256sum" "$shim/unzip"
+  chmod +x "$shim/sha256sum" "$shim/unzip"
   tar_dir="$work/rt/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl"
   tar_bin="$tar_dir/release-policy"
   out="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt" release_policy_bin)" || { rm -rf "$work"; return 1; }
@@ -1213,16 +1180,7 @@ EOF
   chmod +x "$src_dir/release-policy"
   archive_src="$work/bad.tar.gz"
   tar -czf "$archive_src" -C "$src_dir" release-policy
-  cat > "$shim/curl" <<EOF
-#!/bin/sh
-out=""
-while [ "\$#" -gt 0 ]; do
-  case "\$1" in -o) out="\$2"; shift ;; esac
-  shift
-done
-cat "$archive_src" > "\$out"
-EOF
-  chmod +x "$shim/curl"
+  write_stub_curl "$shim/curl" file "$archive_src"
   fresh_bin="$rt_fresh/release-policy-$RELEASE_POLICY_VERSION-x86_64-unknown-linux-musl/release-policy"
   if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$rt_fresh" \
       release_policy_bin >/dev/null 2>"$work/err.txt"; then

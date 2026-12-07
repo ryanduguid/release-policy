@@ -22,11 +22,14 @@ fi
 target="$1" stem="$2" version="$3" binary="$4" source_path="$5" root="$6" output_dir="$7" epoch="$8" data_files="$9"
 PYTHON="${PYTHON:-python3}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-release=("$PYTHON" "$here/binary_release.py")
+# shellcheck source=scripts/gates.sh
+. "$here/gates.sh"
+rp="$(release_policy_bin)"
+release=("$rp" binary-release)
 
 # llvm-readobj prints an ELF executable's program headers, which show any
 # interpreter; a Windows executable names its DLLs in the needed list. A macOS
-# executable's load commands are read directly (binary_release.py says why).
+# executable's load commands are read directly (the Mach-O check explains why).
 case "$target" in
   x86_64-unknown-linux-musl | aarch64-unknown-linux-musl)
     suffix="" extension=".tar.gz" headers=(--program-headers) ;;
