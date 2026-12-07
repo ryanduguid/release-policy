@@ -53,23 +53,11 @@ LANES = ROOT / "scripts" / "rustsec_lanes.sh"
 CARGO_AUDIT = "0.23.0"
 INPUTS = ("artifact-stem", "crate-registry", "binary", "data-files", "source-directory", "tag-prefix",
           "required-checks", "dry-run")
-# Every release asset, as publish_binaries.sh uploads it.
-ASSETS = (
-    "$zip", "$tar", "$sbom",
-    "$linux.tar.gz", "$linux.spdx.json",
-    "$linux_arm64.tar.gz", "$linux_arm64.spdx.json",
-    "$macos.tar.gz", "$macos.spdx.json",
-    "$macos_arm64.tar.gz", "$macos_arm64.spdx.json",
-    "$windows.zip", "$windows.spdx.json",
-    "$windows_arm64.zip", "$windows_arm64.spdx.json",
-    "$checksums", "$provenance",
-)
 
 
 class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
     def setUp(self) -> None:
         self.workflow = (WORKFLOWS / "release-binary.yml").read_text(encoding="utf-8")
-        self.publisher = (ROOT / "scripts" / "publish_binaries.sh").read_text(encoding="utf-8")
 
     def job(self, name: str) -> str:
         return self.mapping_block(self.mapping_block(self.workflow, "jobs", indent=0), name, indent=2)
@@ -233,7 +221,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 set(re.findall(r"uses: ([^@\s]+)@", body)))
             self.assertIn("group: release-${{ github.repository }}-${{ github.ref }}", body)
             self.assertIn("cancel-in-progress: false", body)
-        for mutation in ("publish_binaries.sh", '"$rp" gates no-existing-release', "git ls-remote",
+        for mutation in ('"$rp" publish-binaries', '"$rp" gates no-existing-release', "git ls-remote",
                          "contents: write"):
             with self.subTest(mutation=mutation):
                 self.assertNotIn(mutation, dry_run)
@@ -243,7 +231,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         for forbidden in (
             "cargo ", "build_binary.sh", "pip install", "unittest discover", "pattern:",
             "merge-multiple", "./scripts/", "secrets: inherit", "GH_TOKEN", "github.token",
-            "actions/attest@", "publish_binaries.sh",
+            "actions/attest@", '"$rp" publish-binaries', "publish_binaries.sh",
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, admit)
@@ -444,7 +432,13 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             with self.subTest(target=target):
                 attest = self.step(publish, f"Attest the {label} binary's SPDX SBOM")
                 self.assertIn(f"-{target}.spdx.json\n", attest)
-        self.assertIn('bash "$GITHUB_WORKSPACE/policy/scripts/publish_binaries.sh"', publish)
+        publish_step = self.step(publish, "Create, inspect and publish the immutable release")
+        self.assertIn("unset RELEASE_POLICY_BIN", publish_step)
+        self.assertIn('. "$GITHUB_WORKSPACE/policy/scripts/gates.sh"', publish_step)
+        self.assertIn('rp="$(release_policy_bin)"', publish_step)
+        self.assertIn('"$rp" publish-binaries', publish_step)
+        self.assertNotIn("publish_binaries.sh", self.workflow)
+        self.assertNotIn("publish_common.sh", self.workflow)
         self.assertIn('--source-ref "$SOURCE_REF"', publish)
         dry_run = self.job("dry-run")
         self.assert_in_order(
@@ -545,16 +539,6 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             fail_res = subprocess.run([bash, str(publish_gate_script)], cwd=consumer,
                                       env=env, capture_output=True, text=True)
             self.assertNotEqual(0, fail_res.returncode)
-
-    def test_publication_script_uploads_exactly_the_inventory(self) -> None:
-        self.assertIn("assets=(\n", self.publisher)
-        listed = self.publisher.split("assets=(\n", 1)[1].split("\n)\n", 1)[0].split()
-        self.assertEqual(sorted(ASSETS), sorted(name.strip('"') for name in listed))
-        uploads = re.findall(r'^upload_asset "(\$[a-z0-9_]+(?:\.[a-z.]+)?)" ', self.publisher,
-                             re.MULTILINE)
-        self.assertEqual(list(ASSETS), uploads)
-        self.assertIn('. "$(dirname "$0")/publish_common.sh"', self.publisher)
-        self.assertIn("finalise_release", self.publisher)
 
     def test_direct_test_entry_point_loads(self) -> None:
         result = subprocess.run(  # nosec B603  # nosemgrep

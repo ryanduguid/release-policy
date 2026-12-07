@@ -294,14 +294,11 @@ fn a_family_absent_from_both_commits_moves_nothing() {
 fn the_real_release_python_family_is_the_audited_set() {
     let found =
         pin_families::inputs(".github/workflows/release-python.yml", "HEAD", checkout()).unwrap();
-    for path in [
-        ".github/workflows/release-python.yml",
-        "scripts/gates.sh",
-        "scripts/publish_python.sh",
-        "scripts/publish_common.sh",
-    ] {
+    for path in [".github/workflows/release-python.yml", "scripts/gates.sh"] {
         assert!(found.contains(path), "{path}: {found:?}");
     }
+    assert!(!found.contains("scripts/publish_python.sh"));
+    assert!(!found.contains("scripts/publish_common.sh"));
     assert!(!found.contains("scripts/required_checks.py"));
     assert!(!found.contains("scripts/python_release.py"));
     assert!(!found.contains(".github/workflows/attribution-policy.yml"));

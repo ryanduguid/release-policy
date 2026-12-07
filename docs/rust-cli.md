@@ -1,10 +1,12 @@
 # The Rust CLI
 
 `release-policy` is a single Rust binary that reimplements the policy scripts
-under `scripts/`. The published `v0.9.0` binary handles `python-release` in
-`release-python.yml` and `build-release-archives` in `publish-archives.yml` and
-`release-binary.yml`. The release workflows run each release gate as `gates`
-from the same pinned binary, which `scripts/gates.sh` downloads and checks.
+under `scripts/`. The published `v0.10.0` binary handles `python-release` in
+`release-python.yml`, `build-release-archives` in `publish-archives.yml` and
+`release-binary.yml`, and `publish-archives`, `publish-binaries` and
+`publish-python` across the release workflows. The release workflows run each
+release gate as `gates` from the same pinned binary, which `scripts/gates.sh`
+downloads and checks.
 
 A `v*` tag releases it through this repository's own binary family:
 `.github/workflows/release.yml` calls `release-binary.yml` at a merged commit,
@@ -52,9 +54,9 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_reviews.py` (retired) | `release-policy check-reviews` |
 | `scripts/gates.sh` gate functions (removed, see below) | `release-policy gates` |
 | `scripts/pin_families.py` (retired) | `release-policy pin-families` |
-| `scripts/publish_archives.sh` | `release-policy publish-archives` |
-| `scripts/publish_binaries.sh` | `release-policy publish-binaries` |
-| `scripts/publish_python.sh` | `release-policy publish-python` |
+| `scripts/publish_archives.sh` (retired) | `release-policy publish-archives` |
+| `scripts/publish_binaries.sh` (retired) | `release-policy publish-binaries` |
+| `scripts/publish_python.sh` (retired) | `release-policy publish-python` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` (retired) | `release-policy repin-issue` |
 | `scripts/required_checks.py` (retired) | `release-policy required-checks` |
@@ -101,9 +103,9 @@ API responses in Rust and hands signature verification to the Python
 The PR-review scripts (`scripts/pr_review*.py`) keep the PR-Agent engine
 adapter and virtual environment in Python; see [PORTING.md](../PORTING.md) for
 the Wave 2 portability notes. `scripts/publish_archives.sh`,
-`scripts/publish_binaries.sh` and `scripts/publish_python.sh` (with
-`scripts/publish_common.sh`) keep the workflow callers until a release publishes
-the matching `publish-*` Rust commands; the remaining shell scripts stay shell.
+`scripts/publish_binaries.sh`, `scripts/publish_python.sh` and
+`scripts/publish_common.sh` are retired (cut over to the `publish-*` Rust
+subcommands); the remaining shell scripts stay shell.
 
 ## The gate check
 

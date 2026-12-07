@@ -785,7 +785,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash "$GITHUB_WORKSPACE/policy/scripts/publish_python.sh" \
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" publish-python \
             "$RELEASE_TAG" \
             "$EXPECTED_COMMIT" \
             "$ARTIFACT_STEM" \

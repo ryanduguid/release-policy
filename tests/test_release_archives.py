@@ -44,18 +44,6 @@ def _zip_files(path: Path) -> dict[str, bytes]:
         }
 
 
-def publication_shell_code(entry: str) -> str:
-    """The trusted publication code: the family entry script and the core it sources.
-
-    `scripts/publish_common.sh` holds the draft, upload, inspection and
-    publication sequence both families run; the entry script holds only that
-    family's assets. Every assertion below is about the pair.
-    """
-    return (ROOT / "scripts" / entry).read_text(encoding="utf-8") + (
-        ROOT / "scripts" / "publish_common.sh"
-    ).read_text(encoding="utf-8")
-
-
 class SkillBundleBuilderTests(unittest.TestCase):
     def write_archives(self, root: Path, names: tuple[str, ...]) -> list[Path]:
         archives = []
@@ -409,11 +397,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn(
             "SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}", publish
         )
-        publication_script = publication_shell_code("publish_archives.sh")
-        self.assertIn('dist="$source_path/dist"', publication_script)
-        self.assertIn(
-            '--rawfile body "$source_path/RELEASE_NOTES.md"', publication_script
-        )
+        self.assertIn('"$SOURCE_PATH"', publish)
         self.assertNotIn("consumer/dist/", core)
         # tests/rust/release_archives.rs
         # nested_publication_output_template_lands_in_the_component builds
@@ -426,19 +410,15 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
             encoding="utf-8"
         )
         publish = self.named_step(core, "Create, inspect and publish the immutable release")
-        script = ROOT / "scripts" / "publish_archives.sh"
 
-        self.assertTrue(script.is_file(), "the trusted publication script is missing")
-        script_text = publication_shell_code("publish_archives.sh")
         self.assertIn("working-directory: consumer", publish)
-        self.assertIn(
-            '"$GITHUB_WORKSPACE/policy/scripts/publish_archives.sh"', publish
-        )
+        self.assertIn("unset RELEASE_POLICY_BIN", publish)
+        self.assertIn('. "$GITHUB_WORKSPACE/policy/scripts/gates.sh"', publish)
+        self.assertIn('rp="$(release_policy_bin)"', publish)
+        self.assertIn('"$rp" publish-archives', publish)
+        self.assertNotIn("publish_archives.sh", core)
+        self.assertNotIn("publish_common.sh", core)
         self.assertNotIn("cleanup_current_draft()", publish)
-        self.assertIn("cleanup_current_draft()", script_text)
-        self.assertNotIn("${{", script_text)
-        self.assertIn('--rawfile body "$source_path/RELEASE_NOTES.md"', script_text)
-        self.assertIn('source_directory="$6"', script_text)
         self.assertIn("SOURCE_DIRECTORY: ${{ steps.release.outputs.source-directory }}", publish)
         recheck = self.named_step(core, "Re-check the remote tag, main and release absence")
         self.assertIn(
@@ -483,8 +463,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
             encoding="utf-8"
         )
-        publication_script = publication_shell_code("publish_archives.sh")
-        policy_code = core + publication_script
+        policy_code = core
 
         self.assertRegex(
             core,
@@ -503,7 +482,7 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn('rp="$(release_policy_bin)"', core)
         self.assertEqual(core.count('"$rp" build-release-archives'), 2)
         self.assertNotIn("build_release_archives.py", core)
-        self.assertIn('$GITHUB_WORKSPACE/policy/scripts/publish_archives.sh', core)
+        self.assertIn('"$rp" publish-archives', core)
         self.assertNotIn("../policy/scripts/", policy_code)
         for forbidden in (
             "pip install",
@@ -522,7 +501,6 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
             encoding="utf-8"
         )
-        publication_script = publication_shell_code("publish_archives.sh")
         upload_start = core.index("uses: actions/upload-artifact@")
         upload_end = core.index("      - name:", upload_start)
         upload = core[upload_start:upload_end]
@@ -546,9 +524,6 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
             core,
         )
         self.assertIn(
-            '--rawfile body "$source_path/RELEASE_NOTES.md"', publication_script
-        )
-        self.assertIn(
             'signer="ryanduguid/release-policy/.github/workflows/publish-archives.yml"',
             core,
         )
@@ -560,7 +535,6 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
             encoding="utf-8"
         )
-        publication_script = publication_shell_code("publish_archives.sh")
         inventory = self.named_step(core, "Write and verify the exact release asset inventory")
         provenance = self.named_step(core, "Attest release asset provenance")
         bundle_step = self.named_step(core, "Write the provenance bundle as a release asset")
@@ -585,11 +559,6 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn("jq -se 'length == 1'", bundle_step)
         self.assertIn('--bundle "$base.intoto.jsonl"', verify)
         self.assertNotIn("intoto", inventory)
-        self.assertIn('provenance="$dist/$base.intoto.jsonl"', publication_script)
-        self.assertIn('"$checksums" "$provenance" "${skill_zips[@]}")', publication_script)
-        self.assertIn(
-            'upload_asset "$provenance" application/jsonl', publication_script
-        )
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "POSIX bash required")
     def test_inventory_refuses_any_unlisted_entry_the_skill_zip_globs_match(self) -> None:
@@ -741,8 +710,6 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         core = (ROOT / ".github" / "workflows" / "publish-archives.yml").read_text(
             encoding="utf-8"
         )
-        publication_script = publication_shell_code("publish_archives.sh")
-        policy_code = core + publication_script
 
         for required in (
             "SHA256SUMS",
@@ -752,34 +719,12 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
             "actions/attest@",
             "actions/upload-artifact@",
             "gh attestation verify",
-            "gh release verify-asset",
             '"$rp" gates main-contains',
             '"$rp" gates no-existing-release',
+            '"$rp" publish-archives',
         ):
             with self.subTest(required=required):
-                self.assertIn(required, policy_code)
-
-        self.assertIn("draft: true", publication_script)
-        self.assertIn("-F draft=false", publication_script)
-        final_recheck = 'final_tag_commit="$(git ls-remote'
-        publish = "gh api --method PATCH"
-        self.assertIn(final_recheck, publication_script)
-        self.assertIn(
-            '"$rp" gates main-contains "$expected_commit" "$GITHUB_REPOSITORY" "$source_directory"',
-            publication_script,
-        )
-        self.assertGreater(
-            publication_script.index(final_recheck),
-            publication_script.index("/tmp/draft-digests"),
-        )
-        self.assertGreater(
-            publication_script.index(publish),
-            publication_script.index(final_recheck),
-        )
-        publish_block = publication_script[
-            publication_script.index(publish) : publication_script.index(publish) + 300
-        ]
-        self.assertIn("repos/$GITHUB_REPOSITORY/releases/$release_id", publish_block)
+                self.assertIn(required, core)
 
     def test_neither_archive_workflow_uses_forbidden_handoff_or_upload_paths(self) -> None:
         workflows = tuple(
