@@ -34,6 +34,7 @@ impl Family {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn script(self) -> &'static str {
         match self {
             Self::Archives => "publish_archives.sh",
@@ -328,7 +329,10 @@ impl Harness {
                 None => format!("name={name}"),
             };
             let asset_path = if self.family == Family::Python {
-                format!("candidate/{name}")
+                Path::new("candidate")
+                    .join(name)
+                    .to_string_lossy()
+                    .into_owned()
             } else {
                 self.consumer
                     .join("dist")
@@ -471,7 +475,10 @@ impl Harness {
         }));
         for &name in self.family.asset_names() {
             let asset_path = if self.family == Family::Python {
-                format!("candidate/{name}")
+                Path::new("candidate")
+                    .join(name)
+                    .to_string_lossy()
+                    .into_owned()
             } else {
                 self.consumer
                     .join("dist")
@@ -717,7 +724,7 @@ fn non_utf8_stdout_and_missing_programs_fail_cleanly() {
     );
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn differential_parity_matches_shell_scripts_with_zero_differences() {
     use std::os::unix::fs::PermissionsExt;
