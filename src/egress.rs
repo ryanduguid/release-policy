@@ -225,7 +225,7 @@ fn walk(path: &Path, out: &mut Vec<PathBuf>, ancestors: &mut BTreeSet<PathBuf>) 
     Ok(())
 }
 
-fn glob(pattern: &str, path: &str) -> bool {
+fn compile_glob(pattern: &str) -> Option<Regex> {
     let mut expression = String::from(r"\A");
     let chars = pattern.chars().collect::<Vec<_>>();
     let mut i = 0;
@@ -266,21 +266,30 @@ fn glob(pattern: &str, path: &str) -> bool {
         i += 1;
     }
     expression.push_str(r"\z");
-    Regex::new(&expression).is_ok_and(|r| r.is_match(path).unwrap_or(false))
+    Regex::new(&expression).ok()
 }
 
 pub fn partition_excluded(
     files: &[PathBuf],
     patterns: &[String],
 ) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let compiled = patterns
+        .iter()
+        .map(|p| (p, compile_glob(p)))
+        .collect::<Vec<_>>();
     let mut kept = Vec::new();
     let mut excluded = Vec::new();
     let mut unused = patterns.iter().collect::<BTreeSet<_>>();
     for path in files {
         let posix = py::as_posix(path);
-        let matched = patterns
+        let matched = compiled
             .iter()
-            .filter(|p| glob(p, &posix))
+            .filter(|(_, regex)| {
+                regex
+                    .as_ref()
+                    .is_some_and(|r| r.is_match(&posix).unwrap_or(false))
+            })
+            .map(|(p, _)| *p)
             .collect::<Vec<_>>();
         if matched.is_empty() {
             kept.push(path.clone());
@@ -531,6 +540,10 @@ mod tests {
         assert_eq!(ancestors, BTreeSet::from([ancestor]));
     }
 
+    fn glob(pattern: &str, path: &str) -> bool {
+        compile_glob(pattern).is_some_and(|r| r.is_match(path).unwrap_or(false))
+    }
+
     #[test]
     fn glob_matches_fnmatch_classes_and_literals() {
         assert!(glob("a*c", "abc"));
@@ -548,6 +561,21 @@ mod tests {
         assert!(glob("a[]]d", "a]d"));
         assert!(glob("a[!]]d", "abd"));
         assert!(!glob("a[!]]d", "a]d"));
+    }
+
+    #[test]
+    fn partition_excluded_precompiles_patterns_across_files() {
+        let files = [PathBuf::from("a.md"), PathBuf::from("docs/guide.md")];
+        let patterns = vec!["docs/*.md".to_owned()];
+        let (kept, excluded) = partition_excluded(&files, &patterns).unwrap();
+        assert_eq!(kept, [PathBuf::from("a.md")]);
+        assert_eq!(excluded, [PathBuf::from("docs/guide.md")]);
+        let invalid = vec!["[z-a]".to_owned()];
+        assert!(
+            partition_excluded(&files, &invalid)
+                .unwrap_err()
+                .contains("[z-a]")
+        );
     }
 
     #[test]

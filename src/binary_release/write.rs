@@ -74,25 +74,14 @@ pub(super) fn write_tar_gz(
 }
 
 pub(super) fn dos_datetime(epoch: u64) -> (u16, u16) {
-    let clamped = epoch.max(315_532_800);
-    let days = (clamped / 86_400) as i64;
-    let secs = clamped % 86_400;
-    let hour = (secs / 3600) as u16;
-    let minute = ((secs % 3600) / 60) as u16;
-    let second = (secs % 60) as u16;
-    // Civil date from Unix days (Howard Hinnant).
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u16;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u16;
-    let year = (y + if month <= 2 { 1 } else { 0 }) as u16;
-    let dos_time = (hour << 11) | (minute << 5) | (second / 2);
-    let dos_date = ((year.saturating_sub(1980)) << 9) | (month << 5) | day;
+    let clamped = epoch.max(315_532_800) as i64;
+    let dt = jiff::tz::Offset::UTC.to_datetime(
+        jiff::Timestamp::from_second(clamped).expect("DOS timestamps fit in Jiff's range"),
+    );
+    let dos_time =
+        ((dt.hour() as u16) << 11) | ((dt.minute() as u16) << 5) | (dt.second() as u16 / 2);
+    let dos_date =
+        (((dt.year() - 1980) as u16) << 9) | ((dt.month() as u16) << 5) | dt.day() as u16;
     (dos_time, dos_date)
 }
 
@@ -181,9 +170,7 @@ pub(super) fn write_zip(
     let mut central = Vec::new();
     for (name, data, mode) in members {
         let local_offset = buf.len() as u32;
-        let mut hasher = Hasher::new();
-        hasher.update(data);
-        let crc = hasher.finalize();
+        let crc = crc32fast::hash(data);
         let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(data).map_err(|e| e.to_string())?;
         let compressed = encoder.finish().map_err(|e| e.to_string())?;
@@ -220,19 +207,13 @@ pub fn package(
 ) -> Result<PathBuf> {
     let target = target_for(triple)?;
     let output = output_dir.join(asset_name(stem, version, triple)?);
-    let docs = find_documents(source, root)?;
+    let mut files = find_documents(source, root)?;
     let data = find_data_files(source, data_files)?;
-    let mut files = BTreeMap::new();
-    for (k, v) in docs {
-        files.insert(k, v);
-    }
     let doc_keys: Vec<String> = files.keys().cloned().collect();
     let doc_refs: Vec<&str> = doc_keys.iter().map(String::as_str).collect();
     let data_keys: Vec<String> = data.keys().cloned().collect();
     let data_refs: Vec<&str> = data_keys.iter().map(String::as_str).collect();
-    for (k, v) in data {
-        files.insert(k, v);
-    }
+    files.extend(data);
     let names = member_names(binary, triple, &doc_refs, &data_refs)?;
     let count = binaries(binary)?.len();
     let mut members = Vec::with_capacity(names.len());

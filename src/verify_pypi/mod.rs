@@ -12,7 +12,6 @@ use crate::pyjson::{self, Json};
 use crate::verify_skills::python_on_path;
 use crate::{Result, common::*};
 use regex::Regex;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -287,12 +286,7 @@ pub type SleepFn<'a> = dyn FnMut(Duration) + 'a;
 fn built_digests(built: &BTreeMap<String, PathBuf>) -> Result<BTreeMap<String, String>> {
     let mut digests = BTreeMap::new();
     for (name, path) in built {
-        let bytes = read_bytes(path)?;
-        let hex: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        digests.insert(name.clone(), hex);
+        digests.insert(name.clone(), sha256(&read_bytes(path)?));
     }
     Ok(digests)
 }

@@ -943,15 +943,7 @@ fn both_historical_ledgers_use_the_same_resolved_commit() {
     c.repo.git(&["commit", "--quiet", "-m", "ledgers"]);
     let base = c.repo.git(&["rev-parse", "HEAD"]);
     c.repo.git(&["update-ref", "refs/heads/moving", &base]);
-    let index = reviews::load_index_document(
-        &std::fs::read(c.repo.path("reviews/index.json")).unwrap(),
-        "index",
-    )
-    .unwrap();
-    let register = reviews::parse_known_unknowns(
-        &std::fs::read_to_string(c.repo.path("docs/known-unknowns.md")).unwrap(),
-    )
-    .unwrap();
+    let (index, register) = current_ledgers(&c);
     let mut observed = Vec::new();
     reviews::require_append_only_with(
         c.repo.root(),

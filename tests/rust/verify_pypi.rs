@@ -798,10 +798,9 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
 
     // Cross-platform CLI refusals for --base-url / --ca-cert, and full Unix stub tests.
     let base_url = format!("http://127.0.0.1:{port}");
-    let out_bad_url = cli(
-        dir,
-        &[
-            "verify-pypi",
+    let run_verify = |cmd: &str, extra: &[&str], path: Option<&str>| {
+        let mut args = vec![
+            cmd,
             "--project",
             "demo_pkg",
             "--version",
@@ -814,39 +813,24 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
             WORKFLOW,
             "--file",
             wheel_p.to_str().unwrap(),
-            "--base-url",
-            "https://evil.example",
-        ],
-        "",
-    );
+        ];
+        args.extend_from_slice(extra);
+        match path {
+            Some(p) => support::cli_env(dir, &args, "", &[("PATH", p)]),
+            None => cli(dir, &args, ""),
+        }
+    };
+    let out_bad_url = run_verify("verify-pypi", &["--base-url", "https://evil.example"], None);
     assert_eq!(out_bad_url.code, 1);
     assert_eq!(
         out_bad_url.stderr,
         "verify_pypi: --base-url is restricted to loopback addresses\n"
     );
 
-    let out_bad_ca = cli(
-        dir,
-        &[
-            "verify_pypi",
-            "--project",
-            "demo_pkg",
-            "--version",
-            "1.2.3",
-            "--repository",
-            REPOSITORY,
-            "--commit",
-            COMMIT,
-            "--workflow",
-            WORKFLOW,
-            "--file",
-            wheel_p.to_str().unwrap(),
-            "--base-url",
-            &base_url,
-            "--ca-cert",
-            "dummy.pem",
-        ],
-        "",
+    let out_bad_ca = run_verify(
+        "verify_pypi",
+        &["--base-url", &base_url, "--ca-cert", "dummy.pem"],
+        None,
     );
     assert_eq!(out_bad_ca.code, 1);
     assert!(
@@ -866,22 +850,9 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
     )
     .unwrap();
     let https_base = format!("https://127.0.0.1:{closed_port}");
-    let out_tls = cli(
-        dir,
+    let out_tls = run_verify(
+        "verify-pypi",
         &[
-            "verify-pypi",
-            "--project",
-            "demo_pkg",
-            "--version",
-            "1.2.3",
-            "--repository",
-            REPOSITORY,
-            "--commit",
-            COMMIT,
-            "--workflow",
-            WORKFLOW,
-            "--file",
-            wheel_p.to_str().unwrap(),
             "--base-url",
             &https_base,
             "--ca-cert",
@@ -891,7 +862,7 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
             "--delay-ms",
             "0",
         ],
-        "",
+        None,
     );
     assert_eq!(out_tls.code, 1);
     assert!(
@@ -920,22 +891,9 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
         std::fs::set_permissions(&py_stub, std::fs::Permissions::from_mode(0o755)).unwrap();
         let old_path = std::env::var("PATH").unwrap_or_default();
         let new_path = format!("{}:{old_path}", bin_dir.display());
-        let out_ok = support::cli_env(
-            dir,
+        let out_ok = run_verify(
+            "verify-pypi",
             &[
-                "verify-pypi",
-                "--project",
-                "demo_pkg",
-                "--version",
-                "1.2.3",
-                "--repository",
-                REPOSITORY,
-                "--commit",
-                COMMIT,
-                "--workflow",
-                WORKFLOW,
-                "--file",
-                wheel_p.to_str().unwrap(),
                 "--base-url",
                 &base_url,
                 "--attempts",
@@ -943,8 +901,7 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
                 "--delay-ms",
                 "5",
             ],
-            "",
-            &[("PATH", &new_path)],
+            Some(&new_path),
         );
         assert_eq!(out_ok.code, 0, "stderr: {}", out_ok.stderr);
         assert_eq!(
@@ -959,22 +916,9 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
             "#!/bin/sh\necho 'debug line' >&2\necho 'bad signature' >&2\nexit 1\n",
         )
         .unwrap();
-        let out_fail = support::cli_env(
-            dir,
+        let out_fail = run_verify(
+            "verify-pypi",
             &[
-                "verify-pypi",
-                "--project",
-                "demo_pkg",
-                "--version",
-                "1.2.3",
-                "--repository",
-                REPOSITORY,
-                "--commit",
-                COMMIT,
-                "--workflow",
-                WORKFLOW,
-                "--file",
-                wheel_p.to_str().unwrap(),
                 "--base-url",
                 &base_url,
                 "--attempts",
@@ -982,8 +926,7 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
                 "--delay-ms",
                 "0",
             ],
-            "",
-            &[("PATH", &new_path)],
+            Some(&new_path),
         );
         assert_eq!(out_fail.code, 1);
         assert_eq!(
@@ -994,22 +937,9 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
         // With no Python on PATH the helper cannot start, and the run says so.
         let empty_bin = dir.join("empty_bin");
         std::fs::create_dir(&empty_bin).unwrap();
-        let out_missing = support::cli_env(
-            dir,
+        let out_missing = run_verify(
+            "verify-pypi",
             &[
-                "verify-pypi",
-                "--project",
-                "demo_pkg",
-                "--version",
-                "1.2.3",
-                "--repository",
-                REPOSITORY,
-                "--commit",
-                COMMIT,
-                "--workflow",
-                WORKFLOW,
-                "--file",
-                wheel_p.to_str().unwrap(),
                 "--base-url",
                 &base_url,
                 "--attempts",
@@ -1017,8 +947,7 @@ fn cli_end_to_end_with_loopback_and_stub_python() {
                 "--delay-ms",
                 "0",
             ],
-            "",
-            &[("PATH", empty_bin.to_str().unwrap())],
+            Some(empty_bin.to_str().unwrap()),
         );
         assert_eq!(out_missing.code, 1);
         assert_eq!(

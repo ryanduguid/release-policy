@@ -2,9 +2,7 @@
 
 This document records the Wave 2 Rust port of `scripts/repin_issue.py`,
 `scripts/binary_release.py` and `scripts/verify_pypi.py` into the
-`release-policy` binary on branch `ryan/rust-wave2-release-policy-2026-11-25`
-off `430a873`. Existing Python scripts and reusable workflow callers stay intact
-until a separate reviewed release cuts workflows over to the published binary.
+`release-policy` binary.
 
 ## Parity contract
 
@@ -19,9 +17,9 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 | Python source | Rust target | Notes |
 | --- | --- | --- |
 | `scripts/repin_issue.py` | `src/repin_issue.rs`, `src/main.rs` (`RepinIssue`) | Ports `WORKFLOW`, `ACTION`, `ACTION_DIRECTORY`, `BASELINE`, `TITLE`, `BOT`, `MAX_ISSUE_PAGES`, `canonical_digest`, `system_git`, `system_gh`, `pin_is_current`, `unchanged_since`, `prepare`, `issue_body`, `open_issues`, `publish` and `prepare`/`publish` CLI subcommands. |
-| `scripts/binary_release.py` | `src/binary_release/`, `src/main.rs` (`BinaryRelease`) | Ports constants (`MAX_MEMBERS`, `MAX_MEMBER_BYTES`, `MAX_ARCHIVE_BYTES`, `MAX_DECOMPRESSED_BYTES`, `DOCUMENTS`, `REQUIRED_DOCUMENTS`, `WINDOWS_SYSTEM_DLLS`, `TARGETS`), `handoff_spec`, `asset_name`, `binaries`, `data_names`, `member_names`, `cargo_package`, `find_documents`, `resolve_path`, `find_data_files`, `package`, `verify`, `smoke`, `needed_libraries`, `macho_linkage`, `linkage`, `toolchain`, `receive`, `sbom_lists`, `handoff_names`, `digests`, `accept`, `trusted_bases`, `confined_path` and all 12 subcommands (`cargo-package`, `toolchain`, `package`, `verify`, `receive`, `smoke`, `linkage`, `macho-linkage`, `sbom-lists`, `digests`, `assets`, `accept`). |
+| `scripts/binary_release.py` (retired) | `src/binary_release/`, `src/main.rs` (`BinaryRelease`) | Ports constants (`MAX_MEMBERS`, `MAX_MEMBER_BYTES`, `MAX_ARCHIVE_BYTES`, `MAX_DECOMPRESSED_BYTES`, `DOCUMENTS`, `REQUIRED_DOCUMENTS`, `WINDOWS_SYSTEM_DLLS`, `TARGETS`), `handoff_spec`, `asset_name`, `binaries`, `data_names`, `member_names`, `cargo_package`, `find_documents`, `resolve_path`, `find_data_files`, `package`, `verify`, `smoke`, `needed_libraries`, `macho_linkage`, `linkage`, `toolchain`, `receive`, `sbom_lists`, `handoff_names`, `digests`, `accept`, `trusted_bases`, `confined_path` and all 12 subcommands (`cargo-package`, `toolchain`, `package`, `verify`, `receive`, `smoke`, `linkage`, `macho-linkage`, `sbom-lists`, `digests`, `assets`, `accept`). |
 | `scripts/verify_pypi.py` | `src/verify_pypi/`, `src/main.rs` (`VerifyPypi`) | Ports `PYPI`, `INTEGRITY_ACCEPT`, `MAX_RESPONSE_BYTES`, `ATTEMPTS`, `DELAY`, `fetch`/`fetch_with_config`, `certificate_commit`, `verify_attestations`, `verify_publication`/`verify_publication_with` and the `verify-pypi` CLI command. |
-| `.githooks/commit-msg` (retired Python check) | `src/commit_msg/`, `src/pyunicodedata.rs`, `src/main.rs` (`CommitMsg`), `scripts/commit-msg` | Ports `VENDOR`, `DOMAIN`, `AI_NAME`, `CREDIT_VERB`, `BLOCKED_EMAILS`, the 6 line patterns, the prose credit grammar, `comparable`, the comment-marker readings, fences, trailer folding and both identity checks, with the hook's report and exit code. |
+| `.githooks/commit-msg` (retired Python check) | `src/commit_msg/`, `src/pyunicodedata.rs`, `src/main.rs` (`CommitMsg`) | Ports `VENDOR`, `DOMAIN`, `AI_NAME`, `CREDIT_VERB`, `BLOCKED_EMAILS`, the 6 line patterns, the prose credit grammar, `comparable`, the comment-marker readings, fences, trailer folding and both identity checks, with the hook's report and exit code. |
 | `.github/ci/check_gates.py` (retired) | `src/check_gates/`, `src/main.rs` (`CheckGates`) | Ports `job_key`, `without_comment`, `literal_name`, `block`, `matrix_values`, `reported_names`, `start_job`, `parse_jobs`, `job_ids`, `possible_context`, `workflow_modes`, `gate_kept`, `context_sources`, `base_jobs`, `workflow_file`, `base_workflow_paths`, `git` and `main`, with the script's one-line configuration errors. |
 | `scripts/publish_common.sh`, `scripts/publish_archives.sh`, `scripts/publish_binaries.sh` and `scripts/publish_python.sh` | `src/publish/mod.rs`, `src/publish/assets.rs`, `src/publish/flow.rs`, `src/cli_publish.rs`, `src/main.rs` (`PublishCommand`) | Ports asset collection and labelling across all 3 release families, remote tag verification, draft creation, upload, digest/immutability polling, `main-contains` re-check, publication, `gh release verify` / `verify-asset`, draft cleanup on failure and `GITHUB_STEP_SUMMARY` rendering. |
 
@@ -30,7 +28,7 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 | Python tests | Rust tests | Differential parity |
 | --- | --- | --- |
 | `tests/test_repin_issue.py` (retired; its cases ported under their names) | `tests/rust/repin_issue.rs` | `tests/parity/repin_issue.py` (retired; its `24` answers frozen in `tests/rust/data/repin_issue_parity.json`) |
-| `tests/test_binary_release.py` | `tests/rust/binary_release.rs` | `tests/parity/binary_release.py` (`47` inputs compared, `0` unexplained differences) |
+| `tests/test_binary_release.py` (retired) | `tests/rust/binary_release.rs` | `tests/parity/binary_release.py` (retired; `47` inputs compared, `0` unexplained differences) |
 | (none) | `tests/rust/archive_corpus.rs` | `tests/parity/archive_corpus.py` (`440` crafted archives; every one the port accepts extracted alike by `7` readers, `0` mismatches) |
 | `tests/test_verify_pypi.py` (retired; its cases ported under their names) | `tests/rust/verify_pypi.rs` | `tests/parity/verify_pypi.py` (retired; its `24` answers frozen in `tests/rust/data/verify_pypi_parity.json`) |
 | `tests/test_check_gates.py` (retired) and the consumers' gate tests | `tests/rust/check_gates.rs` | `tests/rust/data/check_gates.json` freezes the `202` parity answers (`tests/parity/check_gates.py` retired) |
@@ -39,19 +37,8 @@ pypi_attestations`). Runtime refusals exit `1`; CLI usage errors exit `2`.
 
 The commit-msg port keeps `tests/parity/pyunicodedata_tables.py` as CPython
 regeneration tooling outside the hook path: its `unicodedata` is the reference
-that `src/pyunicodedata.rs` copies. Neither `.githooks/commit-msg` (`scripts/commit-msg`)
+that `src/pyunicodedata.rs` copies. Neither `.githooks/commit-msg`
 nor the release archive carries it.
-
-## Dependency and `deny.toml` changes
-
-- `Cargo.toml`: added `flate2 = "1"` and `crc32fast = "1"` for deterministic
-  USTAR `.tar.gz` and ZIP packaging/verification, plus `ureq = "3"` (with its
-  default `rustls` and `webpki-roots` TLS stack) for `verify-pypi`.
-- `deny.toml`: added `'BSD-3-Clause'`, `'CDLA-Permissive-2.0'`
-  (`# Permissive licence for the webpki root certificate data.`) and `'ISC'`
-  to `licenses.allow` after confirming `cargo deny --locked --config deny.toml
-  check licenses sources advisories` passes with zero advisories or copyleft
-  licences and static `x86_64-unknown-linux-musl` compilation passes on Linux.
 
 ## Intended divergences
 
@@ -62,15 +49,6 @@ nor the release archive carries it.
   (whilst `repin-issue publish` preserves the unprefixed stale-main message) and
   `publish-*` (where the `publish_*.sh` scripts exited `64` on wrong argument
   counts and used `jq`/`diff` diagnostics).
-- **Publish temporary files and `main-contains`**: `publish-archives`,
-  `publish-binaries` and `publish-python` write `create-release.json` inside a
-  private `tempfile::tempdir()` instead of shared `/tmp/*` files, call
-  `gates_github::main_contains` in-process instead of re-sourcing
-  `scripts/gates.sh`, and expose a hidden `--delay-ms` override for fast
-  integration and differential parity testing.
-- **`repin-issue` repository root**: `release-policy repin-issue` acts on the
-  current working directory, matching `check-canaries` and `pin-families`,
-  whereas the retired `scripts/repin_issue.py` defaulted to its script checkout parent.
 - **`verify-pypi` inputs the Python twin handled differently**: a certificate
   holding an empty extension SEQUENCE is skipped (Python refused it as not
   readable; the verifier still chains it to Fulcio); `version` must be the
@@ -191,9 +169,6 @@ Run on Linux with the toolchain `rust-toolchain.toml` pins:
 - `cargo auditable build --locked --release --target x86_64-unknown-linux-musl --bin release-policy`
 - `cargo llvm-cov --locked --lcov --output-path rust.lcov`; Codecov holds the
   patch and the project at 100% of lines
-- `cargo test --locked --test repin_issue` compares the command with the `24` frozen answers of the retired `tests/parity/repin_issue.py`
-- `python3.14 tests/parity/binary_release.py --binary <release-policy>` (`47` inputs compared, `0` unexplained differences)
-- `cargo test --locked --test verify_pypi` compares the command with the `24` frozen answers of the retired `tests/parity/verify_pypi.py` (Unix)
 - `ARCHIVE_CORPUS_DIR=<dir> cargo test --locked --test archive_corpus`, then
   `python3.14 tests/parity/archive_corpus.py <dir>`. The corpus holds the
   archives earlier reviews crafted and one case per header field of a small
@@ -207,8 +182,8 @@ Run on Linux with the toolchain `rust-toolchain.toml` pins:
   accepted and `338` refused. For each accepted archive, Python 3.14.8's
   zipfile or tarfile, bsdtar 3.8.11 (also streaming each ZIP), UnZip 6.00,
   7-Zip 26.06 and GNU tar 1.35 exited 0 and wrote exactly the port's files
-  (`735` extractions, `0` mismatches), and the script accepted it; the script
-  also reads `172` of the refused archives. CI runs the same corpus without
+  (`735` extractions, `0` mismatches); before retirement, `scripts/binary_release.py`
+  accepted the same archives and read `172` of the refused ones. CI runs the same corpus without
   those tools and compares each outcome with
   `tests/rust/data/archive_corpus.txt`, which `ARCHIVE_CORPUS_BLESS=1`
   rewrites.

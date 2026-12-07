@@ -210,6 +210,22 @@ fn setup_tree(dir: &Path) {
     std::fs::write(dir.join("README.md"), "root-readme\n").unwrap();
 }
 
+fn linux_package(root: &Path, execs: &Path, out: &Path) -> std::path::PathBuf {
+    package(
+        execs,
+        "app",
+        LINUX,
+        "my-app",
+        "1.2.3",
+        &root.join("crate"),
+        root,
+        1_700_000_000,
+        out,
+        "assets/cfg.json",
+    )
+    .unwrap()
+}
+
 #[test]
 fn validation_names_documents_and_data_files() {
     assert_eq!(
@@ -471,19 +487,7 @@ fn package_and_verify_roundtrip_and_traps() {
     std::fs::write(execs.join("app.exe"), b"pe").unwrap();
     let out = root.join("dist");
 
-    let tgz = package(
-        &execs,
-        "app",
-        LINUX,
-        "my-app",
-        "1.2.3",
-        &root.join("crate"),
-        root,
-        1_700_000_000,
-        &out,
-        "assets/cfg.json",
-    )
-    .unwrap();
+    let tgz = linux_package(root, &execs, &out);
     assert!(tgz.exists());
     // Refuses overwrite.
     assert!(
@@ -530,124 +534,117 @@ fn package_and_verify_roundtrip_and_traps() {
 
     // Malformed / trapped archives.
     let bad = root.join("bad.zip");
-    build_single_zip(
-        &bad,
-        "app.exe",
-        b"x",
-        (0o100_644) << 16,
-        8,
-        0,
-        &[],
-        false,
-        true,
+    type ZipTrap<'a> = (
+        &'a str,
+        &'a [u8],
+        u32,
+        u16,
+        u16,
+        &'a [u8],
+        bool,
+        bool,
+        &'a str,
     );
-    assert!(
-        verify(&bad, "app", WIN, None, "")
-            .unwrap_err()
-            .contains("ZIP64")
-    );
-
-    build_single_zip(
-        &bad,
-        "app.exe",
-        b"x",
-        (0o100_644) << 16,
-        8,
-        0,
-        &[1, 0, 0, 0],
-        false,
-        false,
-    );
-    assert!(
-        verify(&bad, "app", WIN, None, "")
-            .unwrap_err()
-            .contains("ZIP64")
-    );
-
-    build_single_zip(
-        &bad,
-        "app.exe",
-        b"x",
-        (0o100_644) << 16,
-        8,
-        0,
-        &[],
-        true,
-        false,
-    );
-    assert!(
-        verify(&bad, "app", WIN, None, "")
-            .unwrap_err()
-            .contains("Bad CRC-32")
-    );
-
-    build_single_zip(
-        &bad,
-        "app.exe/",
-        b"",
-        (0o040_755) << 16,
-        0,
-        0,
-        &[],
-        false,
-        false,
-    );
-    assert!(
-        verify(&bad, "app", WIN, None, "")
-            .unwrap_err()
-            .contains("not a regular file")
-    );
-
-    build_single_zip(
-        &bad,
-        "app.exe",
-        b"x",
-        (0o120_777) << 16,
-        0,
-        0,
-        &[],
-        false,
-        false,
-    );
-    assert!(
-        verify(&bad, "app", WIN, None, "")
-            .unwrap_err()
-            .contains("not a regular file")
-    );
-
-    build_single_zip(
-        &bad,
-        "app.exe",
-        b"x",
-        (0o100_644) << 16,
-        99,
-        0,
-        &[],
-        false,
-        false,
-    );
-    assert!(
-        verify(&bad, "app", WIN, None, "")
-            .unwrap_err()
-            .contains("unsupported ZIP compression method")
-    );
-
-    build_single_zip(
-        &bad,
-        "app.exe",
-        b"x",
-        (0o100_644) << 16,
-        8,
-        1,
-        &[],
-        false,
-        false,
-    );
-    assert!(
-        verify(&bad, "app", WIN, None, "")
-            .unwrap_err()
-            .contains("encrypted ZIP")
-    );
+    let zip_traps: &[ZipTrap<'_>] = &[
+        (
+            "app.exe",
+            b"x",
+            (0o100_644) << 16,
+            8,
+            0,
+            &[],
+            false,
+            true,
+            "ZIP64",
+        ),
+        (
+            "app.exe",
+            b"x",
+            (0o100_644) << 16,
+            8,
+            0,
+            &[1, 0, 0, 0],
+            false,
+            false,
+            "ZIP64",
+        ),
+        (
+            "app.exe",
+            b"x",
+            (0o100_644) << 16,
+            8,
+            0,
+            &[],
+            true,
+            false,
+            "Bad CRC-32",
+        ),
+        (
+            "app.exe/",
+            b"",
+            (0o040_755) << 16,
+            0,
+            0,
+            &[],
+            false,
+            false,
+            "not a regular file",
+        ),
+        (
+            "app.exe",
+            b"x",
+            (0o120_777) << 16,
+            0,
+            0,
+            &[],
+            false,
+            false,
+            "not a regular file",
+        ),
+        (
+            "app.exe",
+            b"x",
+            (0o100_644) << 16,
+            99,
+            0,
+            &[],
+            false,
+            false,
+            "unsupported ZIP compression method",
+        ),
+        (
+            "app.exe",
+            b"x",
+            (0o100_644) << 16,
+            8,
+            1,
+            &[],
+            false,
+            false,
+            "encrypted ZIP",
+        ),
+    ];
+    for &(name, data, ext_attr, method, flags, extra, corrupt_crc, zip64_locator, fragment) in
+        zip_traps
+    {
+        build_single_zip(
+            &bad,
+            name,
+            data,
+            ext_attr,
+            method,
+            flags,
+            extra,
+            corrupt_crc,
+            zip64_locator,
+        );
+        assert!(
+            verify(&bad, "app", WIN, None, "")
+                .unwrap_err()
+                .contains(fragment),
+            "{fragment}"
+        );
+    }
 
     std::fs::write(&bad, b"not a zip").unwrap();
     assert!(
@@ -1060,19 +1057,7 @@ fn receive_digests_sbom_accept_and_cli() {
 
     // Build target archives cleanly and test receive on Linux target.
     let build_out = root.join("built");
-    let tgz = package(
-        &execs,
-        "app",
-        LINUX,
-        stem,
-        version,
-        &root.join("crate"),
-        root,
-        1_700_000_000,
-        &build_out,
-        "assets/cfg.json",
-    )
-    .unwrap();
+    let tgz = linux_package(root, &execs, &build_out);
     let tgz_bytes = std::fs::read(&tgz).unwrap();
     let tgz_name = tgz.file_name().unwrap().to_str().unwrap().to_owned();
     let inc_one = root.join("inc_one");
@@ -1988,19 +1973,7 @@ fn receive_and_accept_refuse_what_does_not_match() {
     std::fs::create_dir(&execs).unwrap();
     std::fs::write(execs.join("app"), b"elf").unwrap();
     let (stem, version) = ("my-app", "1.2.3");
-    let tgz = package(
-        &execs,
-        "app",
-        LINUX,
-        stem,
-        version,
-        &root.join("crate"),
-        root,
-        1_700_000_000,
-        &root.join("built"),
-        "assets/cfg.json",
-    )
-    .unwrap();
+    let tgz = linux_package(root, &execs, &root.join("built"));
     let archive = std::fs::read(&tgz).unwrap();
     let name = tgz.file_name().unwrap().to_str().unwrap().to_owned();
     std::fs::write(execs.join("app.exe"), b"exe").unwrap();
@@ -2524,19 +2497,7 @@ fn receive_and_accept_report_inputs_they_cannot_open() {
     std::fs::create_dir(&execs).unwrap();
     std::fs::write(execs.join("app"), b"elf").unwrap();
     let (stem, version) = ("my-app", "1.2.3");
-    let tgz = package(
-        &execs,
-        "app",
-        LINUX,
-        stem,
-        version,
-        &root.join("crate"),
-        root,
-        1_700_000_000,
-        &root.join("built"),
-        "assets/cfg.json",
-    )
-    .unwrap();
+    let tgz = linux_package(root, &execs, &root.join("built"));
     let name = tgz.file_name().unwrap().to_str().unwrap().to_owned();
     let receive_into = |incoming: &Path, dist: &Path| {
         receive(
@@ -2734,4 +2695,127 @@ fn confinement_survives_a_removed_working_directory() {
         confined_path(inside.to_str().unwrap()).unwrap(),
         resolve_path(&inside)
     );
+}
+
+/// Check that llvm-readobj parses the crafted thin and universal Mach-O images alike.
+#[test]
+fn llvm_readobj_reads_the_crafted_mach_o_files_alike() {
+    let Ok(rustc) = std::process::Command::new("rustc").arg("-vV").output() else {
+        return;
+    };
+    let host = String::from_utf8_lossy(&rustc.stdout)
+        .lines()
+        .find_map(|l| l.strip_prefix("host: "))
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let Ok(sysroot) = std::process::Command::new("rustc")
+        .args(["--print", "sysroot"])
+        .output()
+    else {
+        return;
+    };
+    let bin_dir = Path::new(String::from_utf8_lossy(&sysroot.stdout).trim())
+        .join("lib")
+        .join("rustlib")
+        .join(host)
+        .join("bin");
+    let Some(readobj) = ["llvm-readobj", "llvm-readobj.exe"]
+        .into_iter()
+        .map(|name| bin_dir.join(name))
+        .find(|p| p.is_file())
+    else {
+        return;
+    };
+
+    const ARM64: u32 = 0x0100_000C;
+    const X86_64: u32 = 0x0100_0007;
+    const DYLIB_COMMANDS: [(&str, u32); 5] = [
+        ("LC_LOAD_DYLIB", 0xC),
+        ("LC_LOAD_WEAK_DYLIB", 0x8000_0018),
+        ("LC_REEXPORT_DYLIB", 0x8000_001F),
+        ("LC_LAZY_LOAD_DYLIB", 0x20),
+        ("LC_LOAD_UPWARD_DYLIB", 0x8000_0023),
+    ];
+    let system_libs = [
+        "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+        "/System/Library/Frameworks/Security.framework/Versions/A/Security",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libiconv.2.dylib",
+    ];
+    let mut cmds: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut dyld = 12u32.to_le_bytes().to_vec();
+    dyld.extend_from_slice(b"/usr/lib/dyld\0");
+    while !dyld.len().is_multiple_of(8) {
+        dyld.push(0);
+    }
+    cmds.push((0xE, dyld));
+    for lib in system_libs {
+        cmds.push((0xC, macho_str_cmd(lib.as_bytes())));
+    }
+    for (name, kind) in DYLIB_COMMANDS {
+        cmds.push((
+            kind,
+            macho_str_cmd(format!("/usr/lib/lib{name}.dylib").as_bytes()),
+        ));
+    }
+    let cmd_refs: Vec<(u32, &[u8])> = cmds.iter().map(|(k, v)| (*k, v.as_slice())).collect();
+    let executable = macho_binary(ARM64, 2, &cmd_refs);
+
+    let tmp = tempdir();
+    let path = tmp.path().join("example");
+    let read = |bytes: &[u8]| {
+        std::fs::write(&path, bytes).unwrap();
+        let out = std::process::Command::new(&readobj)
+            .args(["--file-headers", "--needed-libs", path.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    let mut from_readobj = needed_libraries(&read(&executable)).unwrap();
+    let mut from_macho = macho_linkage(&executable, MACOS_ARM).unwrap();
+    from_readobj.sort();
+    from_macho.sort();
+    assert_eq!(from_readobj, from_macho);
+
+    let clean = macho_binary(
+        X86_64,
+        2,
+        &[(0xC, &macho_str_cmd(b"/usr/lib/libSystem.B.dylib"))],
+    );
+    let evil = macho_binary(
+        ARM64,
+        2,
+        &[
+            (0xC, &macho_str_cmd(b"/usr/lib/libSystem.B.dylib")),
+            (0xC, &macho_str_cmd(b"@rpath/libevil.dylib")),
+        ],
+    );
+    let mut fat = Vec::new();
+    fat.extend_from_slice(&0xCAFE_BABEu32.to_be_bytes());
+    fat.extend_from_slice(&2u32.to_be_bytes());
+    let mut offset = 4096u32;
+    let mut body = Vec::new();
+    for (cpu, slice) in [(X86_64, &clean), (ARM64, &evil)] {
+        fat.extend_from_slice(&(cpu as i32).to_be_bytes());
+        fat.extend_from_slice(&0i32.to_be_bytes());
+        fat.extend_from_slice(&offset.to_be_bytes());
+        fat.extend_from_slice(&(slice.len() as u32).to_be_bytes());
+        fat.extend_from_slice(&12u32.to_be_bytes());
+        body.extend_from_slice(slice);
+        let pad = (4096 - (slice.len() % 4096)) % 4096;
+        body.extend(std::iter::repeat_n(0u8, pad));
+        offset += (slice.len() + pad) as u32;
+    }
+    fat.resize(4096, 0);
+    fat.extend_from_slice(&body);
+    let universal_out = read(&fat);
+    assert_eq!(universal_out.matches("Format: Mach-O").count(), 2);
+    assert!(universal_out.contains("@rpath/libevil.dylib"));
 }

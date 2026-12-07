@@ -46,10 +46,8 @@
   provenance subject is verified against the bundle before release creation.
   `SHA256SUMS` and `release-manifest.json` do not list it, because the
   attestation covers those files and is created after them. To verify a
-  downloaded asset against the bundle instead of GitHub's attestation API:
-
-      gh attestation verify <file> --bundle <stem>-<version>.intoto.jsonl \
-        --repo <owner>/<repo> --signer-repo ryanduguid/release-policy
+  downloaded asset against the bundle instead of GitHub's attestation API,
+  follow [verify-a-release.md](verify-a-release.md).
 
 - Draft creation and asset upload are bound to the returned numeric release ID.
   A pre-publication failure deletes only that exact current-run draft; a

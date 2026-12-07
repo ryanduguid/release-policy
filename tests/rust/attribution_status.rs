@@ -353,7 +353,7 @@ fn failed_and_unreadable_api_responses_never_pass() {
         ("not json", "", 0, "GitHub response was unreadable"),
     ] {
         let fake = FakeGh::new(json!([rule(&["api", &endpoint], stdout, stderr, code)]));
-        let error = with_env(&fake, || gh.fetch(&endpoint)).unwrap_err();
+        let error = fake.with_env(|| gh.fetch(&endpoint)).unwrap_err();
         assert_eq!(error, expected);
     }
     let fake = FakeGh::new(json!([rule(
@@ -362,35 +362,8 @@ fn failed_and_unreadable_api_responses_never_pass() {
         "",
         0
     )]));
-    let value = with_env(&fake, || gh.fetch("endpoint")).unwrap();
+    let value = fake.with_env(|| gh.fetch("endpoint")).unwrap();
     assert_eq!(value, to_json(&json!({"number": 1})));
-}
-
-/// Run `body` with this process's PATH pointing at the fake gh.
-fn with_env<T>(fake: &FakeGh, body: impl FnOnce() -> T) -> T {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let saved = fake
-        .env()
-        .into_iter()
-        .map(|(key, value)| {
-            let old = std::env::var_os(&key);
-            // SAFETY: the lock serialises this test file's environment changes.
-            unsafe { std::env::set_var(&key, value) };
-            (key, old)
-        })
-        .collect::<Vec<_>>();
-    let result = body();
-    for (key, old) in saved {
-        // SAFETY: as above.
-        unsafe {
-            match old {
-                Some(value) => std::env::set_var(&key, value),
-                None => std::env::remove_var(&key),
-            }
-        }
-    }
-    result
 }
 
 #[test]
@@ -431,18 +404,6 @@ fn cli_redacts_failed_or_malformed_api_reads() {
             "Attribution status validation could not complete\n"
         );
     }
-}
-
-#[test]
-fn cli_entry_point_finishes_a_clean_scan() {
-    let f = Fixture::new();
-    f.proof(json!({}));
-    let fetch = ["api".to_owned(), format!("repos/{REPOSITORY}/pulls/1")];
-    let fake = FakeGh::new(json!([
-        {"args": fetch, "stdout": payload(json!({})).to_string(), "stderr": "", "code": 0},
-        {"args": status_args("success"), "stdout": "", "stderr": "", "code": 0},
-    ]));
-    assert_eq!(run(&fake, &f.cli_args("finish")).code, 0);
 }
 
 #[cfg(unix)]

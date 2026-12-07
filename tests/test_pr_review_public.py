@@ -67,6 +67,10 @@ def central_snapshot():
         return public.capture(URL, POLICY, POLICY_SHA, "scanner", Path("rules"), public_fetch())
 
 
+def dummy_prompts(*_args):
+    return {model: [("system", "context")] for model in review.MODELS}
+
+
 class PublicReviewTests(unittest.TestCase):
     def test_url_accepts_only_bounded_ascii_github_prs(self):
         self.assertEqual(public.parse_url(URL), (REPO, PR))
@@ -162,8 +166,7 @@ class PublicReviewTests(unittest.TestCase):
                     mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic"}):
                 send = mock.Mock(return_value={"input_tokens": 1})
                 with self.assertRaisesRegex(review.ReviewError, "stale"):
-                    agent.review_snapshot(snap, POLICY, send,
-                                          lambda *args: {model: [("system", "context")] for model in review.MODELS})
+                    agent.review_snapshot(snap, POLICY, send, dummy_prompts)
                 live.assert_called_once()
                 # Not even the free token count may carry source before the live identity check.
                 send.assert_not_called()
@@ -284,7 +287,6 @@ class ReceiptTests(unittest.TestCase):
         self.assertNotIn(identifier, json.dumps(data))
         self.assertIsNone(receipts.metadata(completion(review.MODELS[0], id=identifier + " "),
                                            review.MODELS[0], PRICES[review.MODELS[0]])["generation_id_sha256"])
-        prompts = {model: [("system", "context")] for model in review.MODELS}
 
         def paid(url, key, body=None, **kwargs):
             result = clean_result()
@@ -297,13 +299,12 @@ class ReceiptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic"}):
             path = Path(directory) / "receipts.json"
             with self.assertRaisesRegex(review.ReviewError, "raw_generation_id_in_report"):
-                agent.review_snapshot(snapshot(), POLICY, send, lambda *args: prompts,
+                agent.review_snapshot(snapshot(), POLICY, send, dummy_prompts,
                                       lambda text: json.loads(text)["review"], receipt_path=path)
             self.assertNotIn(identifier, path.read_text())
             self.assertFalse(review.read_json(path)["finished"])
 
     def test_malformed_envelope_and_http_errors_retain_observed_unknown_receipt(self):
-        prompts = {model: [("system", "context")] for model in review.MODELS}
         from urllib.error import HTTPError
 
         for envelope in (b"malformed private body", b'{"cost":0,"cost":1}',
@@ -321,7 +322,7 @@ class ReceiptTests(unittest.TestCase):
                     mock.patch.object(review, "build_opener", return_value=opener):
                 path = Path(directory) / "receipts.json"
                 with self.assertRaises(review.ReviewError):
-                    agent.review_snapshot(snapshot(), POLICY, prompt_builder=lambda *args: prompts, receipt_path=path)
+                    agent.review_snapshot(snapshot(), POLICY, prompt_builder=dummy_prompts, receipt_path=path)
                 data = review.read_json(path)
                 self.assertEqual(data["calls"][0]["transport_state"], "response_observed")
                 self.assertIsNone(data["calls"][0]["generation_id_sha256"])
@@ -332,7 +333,6 @@ class ReceiptTests(unittest.TestCase):
                 self.assertEqual(opener.open.call_count, 3)
 
     def test_final_journal_write_failure_vetoes_cli_report(self):
-        prompts = {model: [("system", "context")] for model in review.MODELS}
         original_save = receipts.ReceiptJournal.save
         original_review = agent.review_snapshot
 
@@ -344,7 +344,7 @@ class ReceiptTests(unittest.TestCase):
         send = counted()
 
         def run(snap, policy, *, receipt_path=None):
-            return original_review(snap, policy, send, lambda *args: prompts,
+            return original_review(snap, policy, send, dummy_prompts,
                                    lambda text: clean_result(), receipt_path=receipt_path)
 
         with tempfile.TemporaryDirectory() as directory, \
@@ -425,7 +425,6 @@ class ReceiptTests(unittest.TestCase):
                                            output_tokens=100)["usage"]["thinking_tokens"])
 
     def test_thinking_metadata_never_changes_reservation_acceptance_or_report(self):
-        prompts = {model: [("system", "context")] for model in review.MODELS}
         reports = []
         for value in (None, 0, 100, "private-canary"):
             with tempfile.TemporaryDirectory() as directory, \
@@ -439,7 +438,7 @@ class ReceiptTests(unittest.TestCase):
 
                 send = counted(paid)
 
-                reports.append(agent.review_snapshot(snapshot(), POLICY, send, lambda *args: prompts,
+                reports.append(agent.review_snapshot(snapshot(), POLICY, send, dummy_prompts,
                                                       lambda text: clean_result(), receipt_path=path))
                 data = review.read_json(path)
                 self.assertEqual(data["schema"], "receipt_journal_v5")
@@ -456,12 +455,11 @@ class ReceiptTests(unittest.TestCase):
         response = completion(model, stop_reason="max_tokens",
                               content=[{"type": "text", "text": "private-canary"}], usage=usage)
         send = mock.Mock(side_effect=[{"input_tokens": 1}, {"input_tokens": 1}, response])
-        prompts = {selected: [("system", "context")] for selected in review.MODELS}
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic"}):
             path = Path(directory) / "receipts.json"
             with self.assertRaisesRegex(review.ReviewError, "incomplete_completion"):
-                agent.review_snapshot(snapshot(), POLICY, send, lambda *args: prompts,
+                agent.review_snapshot(snapshot(), POLICY, send, dummy_prompts,
                                       lambda text: clean_result(), receipt_path=path)
             data = review.read_json(path)
             self.assertFalse(data["finished"])
@@ -546,7 +544,6 @@ class ReceiptTests(unittest.TestCase):
             self.assertNotIn("private", path.read_text())
 
     def test_runtime_failure_is_indeterminate_and_never_exposes_exception_data(self):
-        prompts = {model: [("system", "context")] for model in review.MODELS}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic"}):
             path = Path(directory) / "receipts.json"
             send = mock.Mock(side_effect=[{"input_tokens": 1}, {"input_tokens": 1}, completion(review.MODELS[0])])
@@ -559,7 +556,7 @@ class ReceiptTests(unittest.TestCase):
                 raise RuntimeError("private-message private-value private-field-path private-source")
 
             with self.assertRaisesRegex(review.ReviewError, "^invalid_model_output$"):
-                agent.review_snapshot(snapshot(), POLICY, send, lambda *args: prompts, parser, receipt_path=path)
+                agent.review_snapshot(snapshot(), POLICY, send, dummy_prompts, parser, receipt_path=path)
             call = review.read_json(path)["calls"][0]
             self.assertEqual(call["output_state"], "indeterminate")
             self.assertEqual(call["diagnostic_category"], "unexpected_runtime")
@@ -568,7 +565,6 @@ class ReceiptTests(unittest.TestCase):
             self.assertNotIn("private", path.read_text())
 
     def test_native_value_error_is_runtime_and_typed_rejection_is_invalid(self):
-        prompts = {model: [("system", "context")] for model in review.MODELS}
         for rejected_model in review.MODELS:
             for error, state, category in ((ValueError("private-value"), "indeterminate", "unexpected_runtime"),
                                            (SchemaRejection("private-field-path"), "invalid", "strict_schema")):
@@ -593,7 +589,7 @@ class ReceiptTests(unittest.TestCase):
                     with mock.patch.dict(sys.modules, {"pr_agent.algo.output_models": native,
                                                        "pydantic": SimpleNamespace(ValidationError=SchemaRejection)}), \
                             self.assertRaises(review.ReviewError) as caught:
-                        agent.review_snapshot(snapshot(), POLICY, send, lambda *args: prompts, receipt_path=path)
+                        agent.review_snapshot(snapshot(), POLICY, send, dummy_prompts, receipt_path=path)
                     self.assertNotIn("private", str(caught.exception))
                     journal = review.read_json(path)
                     self.assertFalse(journal["finished"])
@@ -619,13 +615,12 @@ class ReceiptTests(unittest.TestCase):
             post.assert_not_called()
 
     def test_unknown_transport_duplicate_ids_and_disk_failure_stop_later_calls(self):
-        prompts = {model: [("system", "context")] for model in review.MODELS}
         count = {"input_tokens": 1}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "receipts.json"
             send = mock.Mock(side_effect=[count, count, OSError("private")])
             with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic"}), self.assertRaises(OSError):
-                agent.review_snapshot(snapshot(), POLICY, send, lambda *args: prompts, receipt_path=path)
+                agent.review_snapshot(snapshot(), POLICY, send, dummy_prompts, receipt_path=path)
             data = review.read_json(path)
             self.assertEqual(data["calls"][0]["transport_state"], "request_intended")
             self.assertIsNone(data["calls"][0]["generation_id_sha256"])
@@ -637,13 +632,13 @@ class ReceiptTests(unittest.TestCase):
                                               completion(review.MODELS[1], id=identifier)])
                 with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic"}), \
                         self.assertRaisesRegex(review.ReviewError, "unusable_or_duplicate_generation_id"):
-                    agent.review_snapshot(snapshot(), POLICY, send, lambda *args: prompts,
+                    agent.review_snapshot(snapshot(), POLICY, send, dummy_prompts,
                                           lambda text: clean_result(), receipt_path=path)
             send = mock.Mock(return_value=count)
             with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic"}), \
                     mock.patch.object(receipts.os, "replace", side_effect=OSError("disk failure")), \
                     self.assertRaises(OSError):
-                agent.review_snapshot(snapshot(), POLICY, send, lambda *args: prompts, receipt_path=path)
+                agent.review_snapshot(snapshot(), POLICY, send, dummy_prompts, receipt_path=path)
             # Only the free counts ran before the journal failed; no paid call followed.
             self.assertEqual([call.args[0] for call in send.call_args_list],
                              [review.ANTHROPIC_API + "messages/count_tokens"] * 2)

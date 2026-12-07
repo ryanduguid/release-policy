@@ -40,13 +40,9 @@ pub fn run(root: &Path, program: &str, args: &[&str]) -> Result<Output> {
 pub fn checked(root: &Path, program: &str, args: &[&str]) -> Result<Output> {
     let out = run(root, program, args)?;
     if !out.status.success() {
-        let command = std::iter::once(program)
-            .chain(args.iter().copied())
-            .map(py::repr_str)
-            .collect::<Vec<_>>()
-            .join(", ");
+        let command = repr_list(std::iter::once(program).chain(args.iter().copied()));
         return Err(format!(
-            "Command '[{command}]' returned non-zero exit status {}.",
+            "Command '{command}' returned non-zero exit status {}.",
             out.status.code().unwrap_or(1)
         ));
     }
@@ -332,111 +328,39 @@ pub fn repr_list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
     )
 }
 
-/// Python JSON separators, escaping and float rendering.
-pub fn dumps(
-    value: &serde_json::Value,
-    pretty: bool,
-    sorted: bool,
-    ascii: bool,
-    compact: bool,
-) -> String {
-    fn quote(s: &str, ascii: bool) -> String {
-        let mut out = String::from("\"");
-        for c in s.chars() {
-            match c {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                '\x08' => out.push_str("\\b"),
-                '\x0c' => out.push_str("\\f"),
-                c if c < ' ' || (ascii && !c.is_ascii()) => {
-                    use std::fmt::Write;
-                    for u in c.encode_utf16(&mut [0; 2]) {
-                        let _ = write!(out, "\\u{u:04x}");
-                    }
-                }
-                c => out.push(c),
-            }
-        }
-        out.push('"');
+/// Python JSON separators, sorted keys and ASCII escaping.
+pub fn dumps(value: &serde_json::Value) -> String {
+    fn quote(s: &str) -> String {
+        let mut out = String::with_capacity(s.len() + 2);
+        crate::pyjson::dump_str(s, true, &mut out);
         out
     }
-    fn render(
-        v: &serde_json::Value,
-        depth: usize,
-        pretty: bool,
-        sorted: bool,
-        ascii: bool,
-        compact: bool,
-    ) -> String {
-        use serde_json::Value;
-        let sep = if compact { ":" } else { ": " };
-        let comma = if compact || pretty { "," } else { ", " };
-        match v {
-            Value::Null => "null".into(),
-            Value::Bool(b) => b.to_string(),
-            Value::String(s) => quote(s, ascii),
-            Value::Number(n) => {
-                let s = n.to_string();
-                if s.contains(['.', 'e', 'E']) {
-                    py::float_repr(s.parse().unwrap_or(f64::INFINITY))
-                } else {
-                    s
-                }
-            }
-            Value::Array(a) => {
-                if a.is_empty() {
-                    return "[]".into();
-                }
-                let parts = a
-                    .iter()
-                    .map(|x| render(x, depth + 1, pretty, sorted, ascii, compact))
-                    .collect::<Vec<_>>();
-                if pretty {
-                    format!(
-                        "[\n{}{}\n{}]",
-                        "  ".repeat(depth + 1),
-                        parts.join(&format!(",\n{}", "  ".repeat(depth + 1))),
-                        "  ".repeat(depth)
-                    )
-                } else {
-                    format!("[{}]", parts.join(comma))
-                }
-            }
-            Value::Object(m) => {
-                if m.is_empty() {
-                    return "{}".into();
-                }
-                let mut pairs = m.iter().collect::<Vec<_>>();
-                if sorted {
-                    pairs.sort_by(|a, b| a.0.cmp(b.0));
-                }
-                let parts = pairs
-                    .into_iter()
-                    .map(|(k, v)| {
-                        format!(
-                            "{}{sep}{}",
-                            quote(k, ascii),
-                            render(v, depth + 1, pretty, sorted, ascii, compact)
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                if pretty {
-                    format!(
-                        "{{\n{}{}\n{}}}",
-                        "  ".repeat(depth + 1),
-                        parts.join(&format!(",\n{}", "  ".repeat(depth + 1))),
-                        "  ".repeat(depth)
-                    )
-                } else {
-                    format!("{{{}}}", parts.join(comma))
-                }
+    use serde_json::Value;
+    match value {
+        Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::String(s) => quote(s),
+        Value::Number(n) => {
+            let s = n.to_string();
+            if s.contains(['.', 'e', 'E']) {
+                py::float_repr(s.parse().unwrap_or(f64::INFINITY))
+            } else {
+                s
             }
         }
+        Value::Array(a) => {
+            format!("[{}]", a.iter().map(dumps).collect::<Vec<_>>().join(", "))
+        }
+        Value::Object(m) => {
+            let mut pairs = m.iter().collect::<Vec<_>>();
+            pairs.sort_by(|a, b| a.0.cmp(b.0));
+            let parts = pairs
+                .into_iter()
+                .map(|(k, v)| format!("{}: {}", quote(k), dumps(v)))
+                .collect::<Vec<_>>();
+            format!("{{{}}}", parts.join(", "))
+        }
     }
-    render(value, 0, pretty, sorted, ascii, compact)
 }
 
 fn drain<R: std::io::Read + Send + 'static>(mut pipe: R) -> std::sync::mpsc::Receiver<Vec<u8>> {
@@ -754,10 +678,8 @@ exit $child.ExitCode
     }
 
     #[test]
-    fn dumps_renders_python_separators_escapes_and_orderings() {
+    fn dumps_renders_sorted_ascii_python_json() {
         let specials = "q\u{22}\u{5c}\u{8}\u{c}\u{a}\u{d}\u{9}\u{1}\u{e9}";
-        let rendered =
-            "q\u{5c}\u{22}\u{5c}\u{5c}\u{5c}b\u{5c}f\u{5c}n\u{5c}r\u{5c}t\u{5c}u0001\u{e9}";
         let rendered_ascii =
             "q\u{5c}\u{22}\u{5c}\u{5c}\u{5c}b\u{5c}f\u{5c}n\u{5c}r\u{5c}t\u{5c}u0001\u{5c}u00e9";
         let value = json!({
@@ -765,44 +687,16 @@ exit $child.ExitCode
             "a": 1,
         });
         assert_eq!(
-            dumps(&value, false, false, false, false),
+            dumps(&value),
             format!(
-                "{{\u{22}b\u{22}: [1, 2.0, \u{22}{rendered}\u{22}, [], {{}}], \u{22}a\u{22}: 1}}"
+                "{{\u{22}a\u{22}: 1, \u{22}b\u{22}: [1, 2.0, \u{22}{rendered_ascii}\u{22}, [], {{}}]}}"
             )
-        );
-        assert_eq!(
-            dumps(&value, false, false, false, true),
-            format!("{{\u{22}b\u{22}:[1,2.0,\u{22}{rendered}\u{22},[],{{}}],\u{22}a\u{22}:1}}")
-        );
-        assert_eq!(
-            dumps(&value, false, true, false, false),
-            format!(
-                "{{\u{22}a\u{22}: 1, \u{22}b\u{22}: [1, 2.0, \u{22}{rendered}\u{22}, [], {{}}]}}"
-            )
-        );
-        assert_eq!(
-            dumps(&value, false, false, true, false),
-            format!(
-                "{{\u{22}b\u{22}: [1, 2.0, \u{22}{rendered_ascii}\u{22}, [], {{}}], \u{22}a\u{22}: 1}}"
-            )
-        );
-    }
-
-    #[test]
-    fn dumps_indents_nested_containers_like_python() {
-        let value = json!({"a": [1, 2]});
-        assert_eq!(
-            dumps(&value, true, false, false, false),
-            "{\n  \"a\": [\n    1,\n    2\n  ]\n}"
         );
     }
 
     #[test]
     fn dumps_writes_null_and_booleans_as_json_literals() {
         let value = json!([null, true, false]);
-        assert_eq!(
-            dumps(&value, false, false, false, false),
-            "[null, true, false]"
-        );
+        assert_eq!(dumps(&value), "[null, true, false]");
     }
 }

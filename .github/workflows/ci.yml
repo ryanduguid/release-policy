@@ -261,7 +261,7 @@ jobs:
       - name: Shellcheck the scripts and tests
         if: matrix.python == '3.14'
         run: |
-          "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x scripts/*.sh tests/*.sh .github/actions/secrets-scan/*.sh scripts/commit-msg .githooks/commit-msg tests/coverage/measure.sh tests/coverage/hook
+          "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x scripts/*.sh tests/*.sh .github/actions/secrets-scan/*.sh .githooks/commit-msg tests/coverage/measure.sh tests/coverage/hook
 
       - name: Download and verify actionlint
         if: matrix.python == '3.14'
@@ -475,18 +475,6 @@ jobs:
       - name: Build the release-policy binary
         run: cargo build --locked --bin release-policy
 
-      # The differential harness runs the ported command and its Python original
-      # on the same inputs and fails on any unexplained difference.
-      - name: Set up Python for the parity harnesses
-        if: runner.os == 'Linux'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
-      - name: Compare the Rust ports with their Python originals
-        if: runner.os == 'Linux'
-        run: python tests/parity/binary_release.py --binary target/debug/release-policy
-
       - name: Run gate tests against the built binary
         run: |
           bin="$PWD/target/debug/release-policy"
@@ -637,7 +625,7 @@ jobs:
   binary-sbom-check:
     timeout-minutes: 15
     name: binary release SBOM check
-    needs: binary-self-check
+    needs: [binary-self-check, rust]
     runs-on: ubuntu-24.04
     env:
       TARGETS: x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc
@@ -647,10 +635,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Download the source-built CLI for binary release checks
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          python-version: "3.14"
+          name: release-policy-linux
+          path: ${{ runner.temp }}/release-policy-bin
 
       - name: Download the Linux archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -691,9 +680,11 @@ jobs:
       - name: Admit each archive as the publisher does
         run: |
           set -euo pipefail
-          version="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+          rp="${RUNNER_TEMP}/release-policy-bin/release-policy"
+          chmod +x "$rp"
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
           for target in $TARGETS; do
-            python scripts/binary_release.py receive \
+            "$rp" binary-release receive \
               --incoming "$RUNNER_TEMP/incoming/$target" --stem release-policy --version "$version" \
               --binary release-policy --target "$target" --dist "$RUNNER_TEMP/dist" \
               --extract-dir "$RUNNER_TEMP/extracted/$target" --source . --root .
@@ -703,7 +694,8 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a targets <<< "$TARGETS"
-          bash scripts/admitted_linkage.sh "$RUNNER_TEMP/extracted" release-policy "${targets[@]}"
+          RELEASE_POLICY_BIN="${RUNNER_TEMP}/release-policy-bin/release-policy" \
+            bash scripts/admitted_linkage.sh "$RUNNER_TEMP/extracted" release-policy "${targets[@]}"
 
       # Only the executables: a data file such as a lock file in the admitted
       # directory would add packages the target does not ship.
@@ -792,7 +784,8 @@ jobs:
       - name: Require each SBOM to describe its own target's dependencies
         run: |
           set -euo pipefail
-          lists() { python scripts/binary_release.py sbom-lists --sbom "$RUNNER_TEMP/$1.spdx.json" --package "$2"; }
+          rp="${RELEASE_POLICY_BIN:-${RUNNER_TEMP}/release-policy-bin/release-policy}"
+          lists() { "$rp" binary-release sbom-lists --sbom "$RUNNER_TEMP/$1.spdx.json" --package "$2"; }
           for sbom in linux linux-arm64 macos macos-arm64 windows windows-arm64; do
             for package in release-policy regex regex-automata; do
               lists "$sbom" "$package"

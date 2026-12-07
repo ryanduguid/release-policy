@@ -9,9 +9,9 @@
 # admit job admitted, which the publisher admits again and requires to be the
 # same, with llvm-readobj from a toolchain pinned here rather than by the
 # consumer, and from outside the consumer tree. A macOS executable goes
-# through `binary_release.py macho-linkage` instead, which reads its load
-# commands directly. EXTRACTED_ROOT holds one
-# directory for each TARGET; BINARY names the executables, separated by spaces.
+# through `release-policy binary-release macho-linkage` instead, which reads
+# its load commands directly. EXTRACTED_ROOT holds one directory for each TARGET;
+# BINARY names the executables, separated by spaces.
 set -euo pipefail
 
 if [[ "$#" -lt 3 ]]; then
@@ -22,8 +22,10 @@ fi
 extracted="$1"
 read -r -a names <<< "$2"
 shift 2
-PYTHON="${PYTHON:-python3}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/gates.sh
+. "$here/gates.sh"
+rp="$(release_policy_bin)"
 toolchain=1.99.1
 work="$(mktemp -d)"
 
@@ -44,13 +46,13 @@ for target in "$@"; do
   for name in "${names[@]}"; do
     executable="$extracted/$target/$name$suffix"
     if [[ "$target" == *-apple-darwin ]]; then
-      "$PYTHON" "$here/binary_release.py" macho-linkage --executable "$executable" \
+      "$rp" binary-release macho-linkage --executable "$executable" \
         --target "$target"
       continue
     fi
     "$readobj" --file-headers --needed-libs ${headers[@]+"${headers[@]}"} "$executable" \
       > "$work/readobj.txt"
-    "$PYTHON" "$here/binary_release.py" linkage --readobj-output "$work/readobj.txt" \
+    "$rp" binary-release linkage --readobj-output "$work/readobj.txt" \
       --target "$target"
   done
 done

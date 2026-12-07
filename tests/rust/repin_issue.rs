@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use support::{FakeGh, Repo, cli, rule, tempdir};
 
 const PIN_MARKER: &str = "uses: ryanduguid/release-policy/.github/actions/no-ai-attribution@";
@@ -296,7 +295,7 @@ fn issue_body_and_publish_cover_create_update_skip_and_errors() {
     );
     let (patch_cmd, patch_body) = patched_payload.unwrap();
     assert_eq!(patch_cmd, "api --method PATCH repos/o/r/issues/7 --input -");
-    let expected_json = dumps(&serde_json::json!({"body": body}), false, true, true, false);
+    let expected_json = dumps(&serde_json::json!({"body": body}));
     assert_eq!(patch_body, expected_json);
 }
 
@@ -390,24 +389,28 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
     assert_eq!(out_cur.code, 0);
     assert_eq!(out_cur.stdout, "attribution pin is current\n");
 
-    // Publish refuses stale main WITHOUT calling gh.
     let gh = FakeGh::new(json!([]));
-    let out_stale = gh.run(
-        repo.root(),
-        &[
-            "repin-issue",
-            "publish",
-            "--repository",
-            "o/r",
-            "--target",
-            &changed,
-            "--patch",
-            "out.patch",
-            "--current",
-            &cur,
-        ],
-        "",
-    );
+    let publish_cmd = |target: &str, patch: &str, current: &str| {
+        gh.run(
+            repo.root(),
+            &[
+                "repin-issue",
+                "publish",
+                "--repository",
+                "o/r",
+                "--target",
+                target,
+                "--patch",
+                patch,
+                "--current",
+                current,
+            ],
+            "",
+        )
+    };
+
+    // Publish refuses stale main WITHOUT calling gh.
+    let out_stale = publish_cmd(&changed, "out.patch", &cur);
     assert_eq!(out_stale.code, 1);
     assert!(out_stale.stdout.is_empty());
     assert_eq!(
@@ -453,22 +456,7 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
             0
         ),
     ]));
-    let out_pub = gh.run(
-        repo.root(),
-        &[
-            "repin-issue",
-            "publish",
-            "--repository",
-            "o/r",
-            "--target",
-            &cur,
-            "--patch",
-            "crlf.patch",
-            "--current",
-            &cur,
-        ],
-        "",
-    );
+    let out_pub = publish_cmd(&cur, "crlf.patch", &cur);
     assert_eq!(out_pub.code, 0, "stderr: {}", out_pub.stderr);
     assert_eq!(out_pub.stdout, "opened #12\n");
     assert_eq!(gh.calls().len(), 2);
@@ -480,22 +468,7 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
         "boom\n",
         1
     )]));
-    let out_err = gh.run(
-        repo.root(),
-        &[
-            "repin-issue",
-            "publish",
-            "--repository",
-            "o/r",
-            "--target",
-            &cur,
-            "--patch",
-            "crlf.patch",
-            "--current",
-            &cur,
-        ],
-        "",
-    );
+    let out_err = publish_cmd(&cur, "crlf.patch", &cur);
     assert_eq!(out_err.code, 1);
     assert_eq!(out_err.stderr, "release-policy: boom\n");
 
@@ -508,22 +481,7 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
     )]));
     let _ = system_gh;
     let gh_path = gh.bin();
-    let empty_err_out = gh.run(
-        repo.root(),
-        &[
-            "repin-issue",
-            "publish",
-            "--repository",
-            "o/r",
-            "--target",
-            &cur,
-            "--patch",
-            "crlf.patch",
-            "--current",
-            &cur,
-        ],
-        "",
-    );
+    let empty_err_out = publish_cmd(&cur, "crlf.patch", &cur);
     assert_eq!(empty_err_out.code, 1);
     assert_eq!(
         empty_err_out.stderr,
@@ -587,22 +545,7 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
             1,
         ),
     ]));
-    let out_broken = gh.run(
-        repo.root(),
-        &[
-            "repin-issue",
-            "publish",
-            "--repository",
-            "o/r",
-            "--target",
-            &dot_cur,
-            "--patch",
-            "big.patch",
-            "--current",
-            &dot_cur,
-        ],
-        "",
-    );
+    let out_broken = publish_cmd(&dot_cur, "big.patch", &dot_cur);
     assert_eq!(out_broken.code, 1);
     assert_eq!(out_broken.stderr, "release-policy: early exit\n");
 }
@@ -1077,32 +1020,8 @@ fn the_script_runs_as_a_command() {
 // date, so the fixture checkouts have the SHAs the answers name.
 
 const PARITY: &str = include_str!("data/repin_issue_parity.json");
-const FIXED_DATE: &str = "2026-01-01T00:00:00+0000";
 
-fn dated_git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_AUTHOR_DATE", FIXED_DATE)
-        .env("GIT_COMMITTER_DATE", FIXED_DATE)
-        .env_remove("GIT_AUTHOR_NAME")
-        .env_remove("GIT_AUTHOR_EMAIL")
-        .env_remove("GIT_COMMITTER_NAME")
-        .env_remove("GIT_COMMITTER_EMAIL")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env(
-            "GIT_CONFIG_GLOBAL",
-            if cfg!(windows) { "NUL" } else { "/dev/null" },
-        )
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
-}
+use support::dated_git;
 
 fn put(root: &Path, relative: &str, data: &str) {
     let path = root.join(relative);

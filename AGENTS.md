@@ -11,15 +11,12 @@ between source review, recorded canary evidence and a verified release. Read
 `canaries.json` when making a claim about a completed consumer run.
 
 The Rust CLI (`src/`, [docs/rust-cli.md](docs/rust-cli.md)) must keep the
-ported scripts' exact behaviour; change both together. `release-python.yml`,
-`publish-archives.yml`, `release-binary.yml` and `scripts/gates.sh` call the
-published `v0.10.0` binary for `python-release`, `gates`, `build-release-archives`,
-`build-skill-bundle` and `publish-*`. `attribution-repin.yml` uses the same binary
-for both `repin-issue` commands. The shared skill workflows and pin-lag also use
-the published binary; [ci.yml](.github/workflows/ci.yml)'s `rust` and `ci-gates`
-checks run the source-built binary, whilst `.github/ci/check_gates.py` and
-`scripts/build_skill_bundle.py` are retired. Retain the remaining Python scripts
-for parity checks and consumers on older pins.
+ported scripts' exact behaviour; change both together. Workflows call the
+published `v0.10.0` binary (main's workflows also invoke `binary-release`,
+`build-skill-bundle`, `publish-*` and source-built CI checks, retiring
+`.github/ci/check_gates.py`, `scripts/build_skill_bundle.py`,
+`scripts/binary_release.py` and `scripts/commit-msg`); retain the remaining
+Python scripts for parity checks and consumers on older pins.
 
 Before handoff, run the applicable checks from CONTRIBUTING.md and
 [ci.yml](.github/workflows/ci.yml). Use fabricated evidence in tests. A passing

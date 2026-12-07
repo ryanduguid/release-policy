@@ -30,9 +30,6 @@ ureq = "3"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
-[dev-dependencies]
-num-bigint = "0.5.1"
-
 # A stand-in `gh` for the integration tests and the differential harness.
 [[bin]]
 name = "fake-gh"

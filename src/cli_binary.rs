@@ -194,18 +194,16 @@ fn exec_binary_release(command: BinaryReleaseCommand) -> i32 {
 }
 
 fn run_binary_package(a: BinaryPackageArgs) -> Result<String> {
-    if a.epoch.is_empty() || !a.epoch.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!(
-            "epoch is not a Unix time: {}",
-            release_policy::py::repr_str(&a.epoch)
-        ));
-    }
-    let epoch: u64 = a.epoch.parse().map_err(|_| {
+    let invalid = || {
         format!(
             "epoch is not a Unix time: {}",
             release_policy::py::repr_str(&a.epoch)
         )
-    })?;
+    };
+    if a.epoch.is_empty() || !a.epoch.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    let epoch: u64 = a.epoch.parse().map_err(|_| invalid())?;
     let path = binary_release::package(
         &confined_path(&a.executables)?,
         &a.binary,

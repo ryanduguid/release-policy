@@ -138,9 +138,7 @@ pub fn receive(
     let expected_digest = read_incoming_digest(&entries[&digest_name], archive, &name)?;
 
     let mut tagged = find_documents(source, root)?;
-    for (k, v) in find_data_files(source, data_files)? {
-        tagged.insert(k, v);
-    }
+    tagged.extend(find_data_files(source, data_files)?);
     std::fs::create_dir_all(dist)
         .map_err(|e| py::oserror_str(&e, &dist.to_string_lossy(), OsStyle::Native))?;
     let admitted = dist.join(&name);

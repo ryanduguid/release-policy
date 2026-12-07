@@ -10,7 +10,7 @@
 mod support;
 
 use serde_json::{Value, json};
-use support::FakeGh;
+use support::{FakeGh, rule as answer};
 
 const VERSION: &str = "X-GitHub-Api-Version: 2026-03-10";
 const REPO: &str = "ryanduguid/example";
@@ -19,11 +19,6 @@ const MAIN: &str = "2222222222222222222222222222222222222222";
 const CALLER: &str = ".github/workflows/release.yml";
 const WORKFLOW_REF: &str = "ryanduguid/example/.github/workflows/release.yml@refs/tags/v1.2.3";
 const TOKEN: &str = "ghp_canary0000000000000000000000000000";
-
-/// One fake `gh` answer.
-fn answer(args: &[&str], stdout: &str, stderr: &str, code: i32) -> Value {
-    json!({"args": args, "stdout": stdout, "stderr": stderr, "code": code})
-}
 
 /// `gates <gate>` with `env` against a fake `gh` answering `rules`: the
 /// binary gives `expected` (status, stdout, stderr) and never prints the

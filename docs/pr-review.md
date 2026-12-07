@@ -496,8 +496,8 @@ cost and latency for each model. Repeat serious defects and controls. Do not
 use Claude, Codex or an LLM judge. The benchmark must determine whether either
 model earns a lead role. No model accuracy result
 has been established. Complete live model and event checks before activation.
-Record confirmed true, confirmed false, indeterminate and unassessed findings
-separately, with evidence and immutable case/report identities. Known misses
+Record confirmed true findings separately, with evidence and immutable
+case/report identities. Known misses
 are not recall unless a human has established the full relevant defect set.
 
 To measure each reviewer's contribution, have a person assign stable defect

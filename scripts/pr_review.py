@@ -710,7 +710,6 @@ def main(argv: list[str] | None = None) -> int:
             summary = os.environ.get("GITHUB_STEP_SUMMARY")
             publish(snapshot, report, policy, args.policy_sha, github, github, args.jobs_ok,
                     summary_path=Path(summary) if summary else None)
-            return 0
         return 0
     except Exception as error:
         code = str(error) if isinstance(error, ReviewError) else "invalid_input_or_runtime"

@@ -228,6 +228,65 @@ impl FakeGh {
             .collect::<Vec<_>>();
         cli_env(cwd, args, stdin, &env)
     }
+
+    /// Run `body` with this process's PATH pointing at the fake `gh`.
+    pub fn with_env<T>(&self, body: impl FnOnce() -> T) -> T {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = self
+            .env()
+            .into_iter()
+            .map(|(key, value)| {
+                let old = std::env::var_os(&key);
+                // SAFETY: the lock serialises this test target's environment changes.
+                unsafe { std::env::set_var(&key, value) };
+                (key, old)
+            })
+            .collect::<Vec<_>>();
+        let result = body();
+        for (key, old) in saved {
+            // SAFETY: as above.
+            unsafe {
+                match old {
+                    Some(value) => std::env::set_var(&key, value),
+                    None => std::env::remove_var(&key),
+                }
+            }
+        }
+        result
+    }
+}
+
+/// Run `git` with a fixed author and committer date and no system or global configuration.
+pub fn dated_git(dir: &Path, args: &[&str]) -> String {
+    const FIXED_DATE: &str = "2026-01-01T00:00:00+0000";
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_DATE", FIXED_DATE)
+        .env("GIT_COMMITTER_DATE", FIXED_DATE)
+        .env_remove("GIT_AUTHOR_NAME")
+        .env_remove("GIT_AUTHOR_EMAIL")
+        .env_remove("GIT_COMMITTER_NAME")
+        .env_remove("GIT_COMMITTER_EMAIL")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+pub fn refused<T: std::fmt::Debug>(result: Result<T, String>, fragment: &str) {
+    let error = result.unwrap_err();
+    assert!(error.contains(fragment), "{error:?} lacks {fragment:?}");
 }
 
 /// Block until `path` can be executed.
