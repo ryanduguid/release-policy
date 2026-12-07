@@ -52,6 +52,9 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_reviews.py` (retired) | `release-policy check-reviews` |
 | `scripts/gates.sh` gate functions (removed, see below) | `release-policy gates` |
 | `scripts/pin_families.py` (retired) | `release-policy pin-families` |
+| `scripts/publish_archives.sh` | `release-policy publish-archives` |
+| `scripts/publish_binaries.sh` | `release-policy publish-binaries` |
+| `scripts/publish_python.sh` | `release-policy publish-python` |
 | `scripts/python_release.py` (retired) | `release-policy python-release` |
 | `scripts/repin_issue.py` (retired) | `release-policy repin-issue` |
 | `scripts/required_checks.py` (retired) | `release-policy required-checks` |
@@ -97,7 +100,10 @@ API responses in Rust and hands signature verification to the Python
 
 The PR-review scripts (`scripts/pr_review*.py`) keep the PR-Agent engine
 adapter and virtual environment in Python; see [PORTING.md](../PORTING.md) for
-the Wave 2 portability notes. The shell scripts stay shell.
+the Wave 2 portability notes. `scripts/publish_archives.sh`,
+`scripts/publish_binaries.sh` and `scripts/publish_python.sh` (with
+`scripts/publish_common.sh`) keep the workflow callers until a release publishes
+the matching `publish-*` Rust commands; the remaining shell scripts stay shell.
 
 ## The gate check
 
@@ -429,6 +435,22 @@ unchanged except where a difference below says otherwise.
     printed its redirection error.
 - A TOML integer outside the 64-bit range or a float that overflows to
   infinity makes `pyproject.toml` invalid; `tomllib` accepted both.
+- `publish-archives`, `publish-binaries` and `publish-python` take the same 6
+  positional arguments as the shell scripts (`TAG EXPECTED_COMMIT STEM VERSION
+  SOURCE_PATH SOURCE_DIRECTORY`), read `GITHUB_REPOSITORY`, `GITHUB_SHA`,
+  `GITHUB_WORKFLOW_REF`, `GITHUB_WORKSPACE` and `GITHUB_STEP_SUMMARY`, and run
+  the same `git` and `gh` sequence with matching draft cleanup (`refusing
+  cleanup because the exact current draft identity was not proven`), CRLF-only
+  release-note equivalence and job-summary warnings (`could not write the job
+  summary`). Differences: CLI usage errors exit `2` through `clap` (the scripts
+  exited `64`), runtime refusals exit `1` with one `release-policy: ...` line
+  on stderr and empty stdout (whereas `diff -u` in the shell scripts wrote
+  unified diffs to stdout on asset-digest or release-note mismatches),
+  `create-release.json` is written inside a private per-run temporary directory
+  rather than fixed `/tmp/*` paths, the main-branch check calls
+  `gates_github::main_contains` in-process instead of re-sourcing
+  `scripts/gates.sh`, and a hidden `--delay-ms` override lets tests avoid 5 s
+  retry waits.
 - A pattern passed to the library's `egress::scan_text` in place of the
   default set, which `check-egress` always uses, ignores case by Unicode
   simple case folding rather than `re.IGNORECASE`'s rules: an `i` there does
