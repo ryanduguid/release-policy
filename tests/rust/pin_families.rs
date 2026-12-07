@@ -186,7 +186,7 @@ fn imported_policy_helpers_move_the_families_that_execute_them() {
     let (repo, _) = fixture();
     repo.write(
         "scripts/python_release.py",
-        "from git_revision import resolve_commit\n",
+        "import json\nfrom git_revision import resolve_commit\n",
     );
     repo.write(
         "scripts/git_revision.py",
