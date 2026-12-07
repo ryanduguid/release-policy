@@ -88,7 +88,7 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<std::ffi::OsString>,
     },
-    /// Check an aggregate gate job's needs, their results and removed jobs (.github/ci/check_gates.py)
+    /// Check an aggregate gate job's needs, their results and removed jobs (retired .github/ci/check_gates.py)
     #[command(name = "check-gates", alias = "check_gates", disable_help_flag = true)]
     CheckGates {
         /// WORKFLOW GATE [--exempt JOB ...] [--no-results], read as the script read them
