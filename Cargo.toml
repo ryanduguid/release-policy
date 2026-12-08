@@ -28,7 +28,7 @@ ureq = "3"
 
 # init compares file IDs, which std exposes on Windows only unstably.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem"] }
 
 # A stand-in `gh` for the integration tests and the differential harness.
 [[bin]]
