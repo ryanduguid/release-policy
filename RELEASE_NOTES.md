@@ -1,3 +1,17 @@
+# v0.11.0
+
+Released 10 December 2026.
+
+No workflow input, job name or output changed since `v0.10.0`. Callers on older pins upgrading past the retired `.github/ci/check_gates.py`, `scripts/build_skill_bundle.py`, `scripts/binary_release.py`, `scripts/commit-msg` or `scripts/publish_*.sh` scripts must run the corresponding `release-policy` subcommand instead (`docs/rust-cli.md`), and hook installations must copy `.githooks/commit-msg`.
+
+Changes:
+
+- Cut `scripts/gates.sh` (pinning `v0.10.0` with all 6 archive and executable SHA-256 digests) and the release workflows (`.github/workflows/publish-archives.yml`, `.github/workflows/release-binary.yml` and `.github/workflows/release-python.yml`) plus `scripts/build_binary.sh` and `scripts/admitted_linkage.sh` over to the native `publish-archives`, `publish-binaries`, `publish-python`, `build-skill-bundle` and `binary-release` subcommands. Extracted `scripts/install_pr_review_scanner.sh` for `.github/workflows/pr-review.yml`. (#388, #389, #390)
+- Switched self-CI (`.github/workflows/ci.yml`) to test and gate against the source-built `release-policy` binary (expanding `tests/rust/skill_bundle.rs` to 10 test groups) and simplified Rust, Python, shell, workflow and documentation code across the repository. Precompiled `--exclude` globs once per run in `src/egress.rs` and cached `wheel_stem`'s separator regex in `src/release.rs`. (#389, #390)
+- Retired the superseded scripts, tests and parity harnesses replaced by the Rust binary: `.github/ci/check_gates.py`, `scripts/build_skill_bundle.py`, `scripts/binary_release.py`, `scripts/commit-msg`, `scripts/publish_archives.sh`, `scripts/publish_binaries.sh`, `scripts/publish_common.sh`, `scripts/publish_python.sh`, `tests/parity/{check_gates,skill_bundle,binary_release}.py`, `tests/test_{check_gates,binary_release}.py` and `tests/test_publish_releases.sh`. (#388, #389, #390)
+- Updated `canaries.json` with verified release evidence for `archive` (`accounting-excel-toolkit/v1.0.2`, run `47760153581`, policy `e645c9aec7653b7d01ced6a3745d4ec4452565f2`), `python` (`aus-accounting-mcp/v0.14.2`, run `47945205123`, policy `e645c9aec7653b7d01ced6a3745d4ec4452565f2`) and `binary` (`v0.10.0`, run `47750399058`, policy `a539c2d9a34ceacee1fb5e84915c3bc426d542e8`). (#388, #391)
+- Updated pinned workflow actions (`github/codeql-action` to `v4.39.5` and `taiki-e/install-action` to `v2.90.11`) and Rust dependencies (`sha2` `0.11.3`, `toml` `1.2.3+spec-1.1.0`, `jiff` `1.0.3`, `windows-sys` `0.101.0`, `clap` `4.6.10` and `serde`, `serde_core` and `serde_derive` `1.0.230` replacing yanked `1.0.229`, syncing `fuzz/Cargo.lock`). (#392 to #398)
+
 # v0.10.0
 
 Released 7 December 2026.
