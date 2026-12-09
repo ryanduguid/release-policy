@@ -58,17 +58,15 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
-[`v0.10.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.10.0)
-is the latest release (7 December 2026), with the same 6 executables, SBOMs,
-provenance attestations and `SHA256SUMS`. It adds the `publish-archives`,
-`publish-binaries` and `publish-python` subcommands, switches the workflows to
-call `gates` directly and retires the superseded Python policy scripts. Main's
-workflows now call `publish-*`, `build-skill-bundle` and `binary-release` directly, use the
-source-built binary in CI and retire `.github/ci/check_gates.py`,
-`scripts/build_skill_bundle.py`, `scripts/binary_release.py` and
-`scripts/commit-msg`.
+[`v0.11.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.11.0)
+is the latest release (10 December 2026), with the same 6 executables, SBOMs,
+provenance attestations and `SHA256SUMS`. Its release workflows cut over to
+calling `publish-*`, `build-skill-bundle` and `binary-release` directly, self-CI
+runs the source-built binary and the superseded `scripts/publish_*.sh`,
+`.github/ci/check_gates.py`, `scripts/build_skill_bundle.py`,
+`scripts/binary_release.py` and `scripts/commit-msg` helpers are retired.
 
-Earlier releases from `v0.6.0` to `v0.9.0` are recorded in
+Earlier releases from `v0.6.0` to `v0.10.0` are recorded in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)
