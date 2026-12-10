@@ -210,20 +210,12 @@ jobs:
         env:
           SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
         shell: bash
-        working-directory: ${{ steps.inputs.outputs.source-path }}
         run: |
           set -euo pipefail
-          if [[ -f uv.lock && ! -L uv.lock ]]; then
-            consumer_lock="$PWD/uv.lock"
-          elif [[ "$SOURCE_DIRECTORY" != "." ]] \
-            && [[ -f "$GITHUB_WORKSPACE/source/pyproject.toml" ]] \
-            && grep -Eq '^[[:space:]]*\[tool\.uv\.workspace\][[:space:]]*(#.*)?$' "$GITHUB_WORKSPACE/source/pyproject.toml" \
-            && [[ -f "$GITHUB_WORKSPACE/source/uv.lock" && ! -L "$GITHUB_WORKSPACE/source/uv.lock" ]]; then
-            consumer_lock="$GITHUB_WORKSPACE/source/uv.lock"
-          else
-            echo "no uv.lock found for component '$SOURCE_DIRECTORY'" >&2
-            exit 1
-          fi
+          consumer_lock="$(
+            bash "$GITHUB_WORKSPACE/policy/scripts/audit_python_deps.sh" \
+              --resolve-uv-lock "$GITHUB_WORKSPACE/source" "$SOURCE_DIRECTORY"
+          )"
           OSV_SCANNER_BIN="$RUNNER_TEMP/osv-scanner/osv-scanner" \
             bash "$GITHUB_WORKSPACE/policy/scripts/audit_python_deps.sh" \
               "$consumer_lock" \
@@ -355,33 +347,6 @@ jobs:
           mapfile -t entries < <(find dist -mindepth 1 | LC_ALL=C sort)
           test "${#entries[@]}" -eq 2
 
-      - name: Check wheel and source distribution metadata and contents
-        env:
-          STEM: ${{ steps.release.outputs.stem }}
-          VERSION: ${{ steps.release.outputs.version }}
-        shell: bash
-        working-directory: ${{ steps.inputs.outputs.source-path }}
-        run: |
-          set -euo pipefail
-          whl="dist/$STEM-$VERSION-py3-none-any.whl"
-          sdist="dist/$STEM-$VERSION.tar.gz"
-          test -f "$whl"
-          test ! -L "$whl"
-          test -f "$sdist"
-          test ! -L "$sdist"
-          check_venv="$(mktemp -d "${RUNNER_TEMP:?}/python-check-XXXXXX")"
-          trap 'rm -rf -- "$check_venv"' EXIT
-          env -u PYTHONPATH -u PYTHONHOME -u PIP_CONFIG_FILE -u PIP_INDEX_URL -u PIP_EXTRA_INDEX_URL -u PIP_FIND_LINKS \
-            python3 -I -m venv "$check_venv"
-          env -u PYTHONPATH -u PYTHONHOME -u PIP_CONFIG_FILE -u PIP_INDEX_URL -u PIP_EXTRA_INDEX_URL -u PIP_FIND_LINKS \
-            "$check_venv/bin/python" -I -m pip install \
-              --no-cache-dir --isolated --require-hashes --only-binary :all: \
-              --requirement "$GITHUB_WORKSPACE/policy/requirements-python-check.txt"
-          env -u PYTHONPATH -u PYTHONHOME \
-            "$check_venv/bin/twine" check --strict "$whl" "$sdist"
-          env -u PYTHONPATH -u PYTHONHOME \
-            "$check_venv/bin/check-wheel-contents" --no-config "$whl"
-
       - name: Upload the raw distribution for candidate verification
         id: raw
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -430,6 +395,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: policy
           persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
 
       - name: Require an immutable policy pin
         env:
@@ -553,6 +523,32 @@ jobs:
           cand_listing="$(find candidate -mindepth 1 | LC_ALL=C sort)"
           mapfile -t entries <<< "$cand_listing"
           test "${#entries[@]}" -eq 2
+
+      - name: Check wheel and source distribution metadata and contents
+        env:
+          STEM: ${{ steps.release.outputs.stem }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          whl="candidate/$STEM-$VERSION-py3-none-any.whl"
+          sdist="candidate/$STEM-$VERSION.tar.gz"
+          test -f "$whl"
+          test ! -L "$whl"
+          test -f "$sdist"
+          test ! -L "$sdist"
+          check_venv="$(mktemp -d "${RUNNER_TEMP:?}/python-check-XXXXXX")"
+          trap 'rm -rf -- "$check_venv"' EXIT
+          env -u PYTHONPATH -u PYTHONHOME -u PIP_CONFIG_FILE -u PIP_INDEX_URL -u PIP_EXTRA_INDEX_URL -u PIP_FIND_LINKS \
+            python3 -I -m venv "$check_venv"
+          env -u PYTHONPATH -u PYTHONHOME -u PIP_CONFIG_FILE -u PIP_INDEX_URL -u PIP_EXTRA_INDEX_URL -u PIP_FIND_LINKS \
+            "$check_venv/bin/python" -I -m pip install \
+              --no-cache-dir --isolated --require-hashes --only-binary :all: \
+              --requirement "$GITHUB_WORKSPACE/policy/requirements-python-check.txt"
+          env -u PYTHONPATH -u PYTHONHOME \
+            "$check_venv/bin/twine" check --strict "$whl" "$sdist"
+          env -u PYTHONPATH -u PYTHONHOME \
+            "$check_venv/bin/check-wheel-contents" --no-config "$whl"
 
       - name: Generate SPDX SBOM for the wheel
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4

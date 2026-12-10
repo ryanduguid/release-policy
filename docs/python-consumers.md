@@ -114,7 +114,8 @@ executes consumer code. Arbitrary version commands are not supported.
 Before installing or running the consumer's locked test suite, the `test` job
 audits the consumer's `uv.lock` and the policy's `requirements-python-check.txt`
 against live OSV vulnerability data using SHA256-pinned OSV-Scanner with no
-vulnerability exclusions or consumer configuration. After building the wheel and
-source distribution in the unprivileged `build` job, the workflow validates both
-artefacts with `twine check --strict` and `check-wheel-contents --no-config`
-from an isolated temporary virtual environment outside the consumer tree.
+vulnerability exclusions or consumer configuration. After verifying the raw
+distribution artefact on a fresh runner that executes no consumer code, the
+`candidate` job validates both artefacts with `twine check --strict` and
+`check-wheel-contents --no-config` from an isolated temporary virtual
+environment before SBOM and candidate inventory generation.

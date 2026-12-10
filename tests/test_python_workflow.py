@@ -75,7 +75,6 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         )[1].split("\n      - name:", 1)[0]
         self.assertIn("unset RELEASE_POLICY_BIN", candidate_step)
         self.assertIn("python-release verify-candidate", publish)
-        self.assertNotIn("actions/setup-python", candidate)
         self.assertNotIn("actions/setup-python", publish)
         self.assertIn("gh attestation verify", guide)
         pypi_permissions = guide.split("\n      pypi:", 1)[1].split("        steps:", 1)[0]
@@ -220,7 +219,6 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             "python -m build",
             "pytest",
             "astral-sh/setup-uv",
-            "actions/setup-python",
         ):
             self.assertNotIn(forbidden, candidate)
 
@@ -329,6 +327,9 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             "release_policy_bin",
             "python-release",
             "anchore/sbom-action",
+            "twine",
+            "check-wheel-contents",
+            "requirements-python-check.txt",
         ):
             self.assertNotIn(forbidden_post_build, build_tail)
 
@@ -618,8 +619,10 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
     def test_supply_chain_audit_and_wheel_inspection_gates(self) -> None:
         test = job_block(self.workflow, "test")
         build = job_block(self.workflow, "build")
+        candidate = job_block(self.workflow, "candidate")
 
-        # Consumer and checker lockfiles are audited BEFORE installing/running consumer tests.
+        # Consumer and checker lockfiles are audited BEFORE installing/running consumer tests,
+        # resolving the effective workspace uv.lock via --resolve-uv-lock.
         self.assertLess(
             test.index("Install the pinned OSV-Scanner"),
             test.index("Audit consumer and checker Python dependencies"),
@@ -630,22 +633,26 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         )
         self.assertIn("install_osv_scanner.sh", test)
         self.assertIn("audit_python_deps.sh", test)
+        self.assertIn("--resolve-uv-lock", test)
         self.assertIn("policy/requirements-python-check.txt", test)
 
-        # Twine strict and check-wheel-contents --no-config run in build after
-        # artefact verification and before raw upload, from an isolated venv.
+        # Twine strict and check-wheel-contents --no-config run on the fresh
+        # candidate runner (never in the untrusted build job), after raw
+        # artefact validation and before SBOM generation.
+        for forbidden_in_build in ("twine", "check-wheel-contents", "requirements-python-check.txt"):
+            self.assertNotIn(forbidden_in_build, build)
         self.assertLess(
-            build.index("Verify only expected wheel and source distribution were built"),
-            build.index("Check wheel and source distribution metadata and contents"),
+            candidate.index("Require only the exact built wheel and source distribution"),
+            candidate.index("Check wheel and source distribution metadata and contents"),
         )
         self.assertLess(
-            build.index("Check wheel and source distribution metadata and contents"),
-            build.index("Upload the raw distribution for candidate verification"),
+            candidate.index("Check wheel and source distribution metadata and contents"),
+            candidate.index("Generate SPDX SBOM for the wheel"),
         )
-        self.assertIn("--require-hashes --only-binary :all:", build)
-        self.assertIn("policy/requirements-python-check.txt", build)
-        self.assertIn('twine" check --strict "$whl" "$sdist"', build)
-        self.assertIn('check-wheel-contents" --no-config "$whl"', build)
+        self.assertIn("--require-hashes --only-binary :all:", candidate)
+        self.assertIn("policy/requirements-python-check.txt", candidate)
+        self.assertIn('twine" check --strict "$whl" "$sdist"', candidate)
+        self.assertIn('check-wheel-contents" --no-config "$whl"', candidate)
 
         # CI python-audit job is read-only and wired into ci-gates.
         ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

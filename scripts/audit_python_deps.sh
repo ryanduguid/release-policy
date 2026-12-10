@@ -11,6 +11,107 @@
 # failure so one run reports every problem.
 set -euo pipefail
 
+if [[ "${1:-}" == "--resolve-uv-lock" ]]; then
+  if [[ "$#" -ne 3 ]]; then
+    echo "usage: audit_python_deps.sh --resolve-uv-lock REPO_ROOT SOURCE_DIRECTORY" >&2
+    exit 64
+  fi
+  repo_root="$2"
+  source_dir="$3"
+  if command -v cygpath >/dev/null 2>&1; then
+    repo_root="$(cygpath -w "$repo_root")"
+  fi
+  python_bin="${PYTHON:-python3}"
+  command -v "$python_bin" >/dev/null 2>&1 || python_bin=python
+  "$python_bin" - "$repo_root" "$source_dir" <<'PY'
+from __future__ import annotations
+
+import sys
+import tomllib
+from pathlib import Path
+
+
+def fail(message: str) -> None:
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def is_regular_file(path: Path) -> bool:
+    return path.exists() and path.is_file() and not path.is_symlink()
+
+
+def matches_any(root: Path, target: Path, patterns: list[str]) -> bool:
+    target_resolved = target.resolve()
+    for pattern in patterns:
+        if not isinstance(pattern, str):
+            fail(f"invalid workspace glob pattern in {root / 'pyproject.toml'}")
+        for matched in root.glob(pattern):
+            if matched.resolve() == target_resolved:
+                return True
+    return False
+
+
+repo_root = Path(sys.argv[1]).resolve()
+source_dir = sys.argv[2]
+component = repo_root if source_dir == "." else (repo_root / source_dir).resolve()
+try:
+    component.relative_to(repo_root)
+except ValueError:
+    fail(f"component directory escapes repository root: {source_dir}")
+if not component.is_dir():
+    fail(f"component directory does not exist: {source_dir}")
+
+# Walk strict ancestors from nearest parent up to repo_root to detect uv workspaces.
+ancestors: list[Path] = []
+cur = component
+while cur != repo_root:
+    cur = cur.parent
+    ancestors.append(cur)
+
+workspace_root: Path | None = None
+for anc in ancestors:
+    pyproject = anc / "pyproject.toml"
+    if pyproject.is_symlink():
+        fail(f"refusing symlinked pyproject.toml: {pyproject}")
+    if not pyproject.is_file():
+        continue
+    try:
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        fail(f"failed to parse {pyproject}: {exc}")
+    workspace = data.get("tool", {}).get("uv", {}).get("workspace")
+    if isinstance(workspace, dict):
+        members = workspace.get("members", [])
+        exclude = workspace.get("exclude", [])
+        if not isinstance(members, list) or not isinstance(exclude, list):
+            fail(f"malformed [tool.uv.workspace] in {pyproject}")
+        if matches_any(anc, component, exclude):
+            continue
+        if matches_any(anc, component, members):
+            workspace_root = anc
+            break
+        fail(
+            f"ambiguous uv workspace layout: component '{source_dir}' is under "
+            f"workspace root '{anc.relative_to(repo_root).as_posix()}' but is "
+            "neither listed in members nor exclude"
+        )
+
+if workspace_root is not None:
+    # A workspace member always uses the workspace root's shared uv.lock,
+    # never an incidental or decoy member-local uv.lock.
+    lock = workspace_root / "uv.lock"
+    if not is_regular_file(lock):
+        fail(f"missing or non-regular workspace uv.lock: {lock}")
+    print(lock.as_posix())
+else:
+    lock = component / "uv.lock"
+    if not is_regular_file(lock):
+        fail(f"no regular uv.lock found for component '{source_dir}'")
+    print(lock.as_posix())
+PY
+  exit $?
+fi
+
 if [[ "$#" -lt 1 ]]; then
   echo "usage: audit_python_deps.sh LOCKFILE..." >&2
   exit 64

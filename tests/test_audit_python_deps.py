@@ -422,5 +422,142 @@ class RealOsvScannerTests(unittest.TestCase):
         self.assertNotEqual(vuln.returncode, 0)
 
 
+class WorkspaceLockResolutionTests(unittest.TestCase):
+    """Fail-closed uv workspace lockfile resolution used by release-python.yml."""
+
+    def setUp(self) -> None:
+        self.bash = _find_bash()
+        if self.bash is None:
+            self.skipTest("bash is required")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def _resolve(self, repo_root: Path, source_dir: str) -> subprocess.CompletedProcess[str]:
+        assert self.bash is not None
+        return subprocess.run(  # nosec B603
+            [
+                self.bash,
+                _to_posix(AUDIT_SCRIPT),
+                "--resolve-uv-lock",
+                _to_posix(repo_root),
+                source_dir,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_workspace_member_audits_root_lockfile_ignoring_decoy_clean_member_lock(self) -> None:
+        assert self.bash is not None
+        repo = self.root / "ws-repo"
+        member = repo / "packages" / "demo-member"
+        member.mkdir(parents=True)
+        (repo / "pyproject.toml").write_text(
+            '[tool.uv.workspace]\nmembers = ["packages/*"]\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        root_lock = repo / "uv.lock"
+        root_lock.write_text(
+            'version = 1\n\n[[package]]\nname = "vulnerable-pkg"\nversion = "0.1.0"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        # Decoy clean lockfile inside the workspace member must NOT shadow the workspace root.
+        member_lock = member / "uv.lock"
+        member_lock.write_text(
+            'version = 1\n\n[[package]]\nname = "clean-pkg"\nversion = "1.0.0"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        resolved = self._resolve(repo, "packages/demo-member")
+        self.assertEqual(resolved.returncode, 0, resolved.stderr)
+        selected = Path(resolved.stdout.strip()).resolve()
+        self.assertEqual(selected, root_lock.resolve())
+        self.assertNotEqual(selected, member_lock.resolve())
+
+        # Audit the resolved lockfile with a scanner that fails on vulnerable-pkg and passes on clean-pkg.
+        seen = self.root / "audited.log"
+        scanner = _write_executable(
+            self.root / "ws-fake-scanner",
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            f'printf "%s\\n" "$*" > "{_to_posix(seen)}"\n'
+            'target=""\n'
+            'while [[ $# -gt 0 ]]; do\n'
+            '  if [[ "$1" == "-L" ]]; then target="${2#uv.lock:}"; shift 2; else shift; fi\n'
+            "done\n"
+            'if grep -q "vulnerable-pkg" "$target"; then\n'
+            '  echo "Scanned lockfile and found 1 package"\n'
+            '  echo "Total 1 package affected by 1 known vulnerability"\n'
+            "  exit 1\n"
+            "fi\n"
+            'echo "Scanned lockfile and found 1 package"\n'
+            "exit 0\n",
+        )
+        audit = subprocess.run(  # nosec B603
+            [self.bash, _to_posix(AUDIT_SCRIPT), resolved.stdout.strip()],
+            env={
+                **os.environ,
+                "OSV_SCANNER_BIN": _to_posix(scanner),
+                "OSV_AUDIT_MAX_ATTEMPTS": "1",
+                "OSV_AUDIT_RETRY_DELAY": "0",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(audit.returncode, 0)
+        self.assertIn("vulnerable-pkg", root_lock.read_text(encoding="utf-8"))
+        self.assertNotIn("packages/demo-member/uv.lock", seen.read_text(encoding="utf-8"))
+
+    def test_resolves_fixture_demo_workspace_and_root_and_excluded_and_rejects_ambiguous(self) -> None:
+        # Real repository fixture workspace.
+        demo_ws = ROOT / "fixtures" / "demo-workspace"
+        res_fixture = self._resolve(demo_ws, "packages/demo-member")
+        self.assertEqual(res_fixture.returncode, 0, res_fixture.stderr)
+        self.assertEqual(Path(res_fixture.stdout.strip()).resolve(), (demo_ws / "uv.lock").resolve())
+
+        # Root standalone package.
+        demo_pkg = ROOT / "fixtures" / "demo-pkg"
+        res_root = self._resolve(demo_pkg, ".")
+        self.assertEqual(res_root.returncode, 0, res_root.stderr)
+        self.assertEqual(Path(res_root.stdout.strip()).resolve(), (demo_pkg / "uv.lock").resolve())
+
+        # Workspace with excluded member and unlisted (ambiguous) member.
+        repo = self.root / "mixed-ws"
+        excluded = repo / "packages" / "standalone"
+        ambiguous = repo / "other" / "unlisted"
+        excluded.mkdir(parents=True)
+        ambiguous.mkdir(parents=True)
+        (repo / "pyproject.toml").write_text(
+            '[tool.uv.workspace]\nmembers = ["packages/*"]\nexclude = ["packages/standalone"]\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8", newline="\n")
+        (excluded / "uv.lock").write_text("version = 1\n", encoding="utf-8", newline="\n")
+        (ambiguous / "uv.lock").write_text("version = 1\n", encoding="utf-8", newline="\n")
+
+        res_excluded = self._resolve(repo, "packages/standalone")
+        self.assertEqual(res_excluded.returncode, 0, res_excluded.stderr)
+        self.assertEqual(Path(res_excluded.stdout.strip()).resolve(), (excluded / "uv.lock").resolve())
+
+        res_ambiguous = self._resolve(repo, "other/unlisted")
+        self.assertNotEqual(res_ambiguous.returncode, 0)
+        self.assertIn("ambiguous uv workspace layout", res_ambiguous.stderr)
+
+        # Standalone nested package with no workspace root must NOT silently fall back to repo root uv.lock.
+        plain = self.root / "plain-repo"
+        nested = plain / "packages" / "sub"
+        nested.mkdir(parents=True)
+        (plain / "pyproject.toml").write_text('[project]\nname = "root"\n', encoding="utf-8", newline="\n")
+        (plain / "uv.lock").write_text("version = 1\n", encoding="utf-8", newline="\n")
+        res_fallback = self._resolve(plain, "packages/sub")
+        self.assertNotEqual(res_fallback.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
