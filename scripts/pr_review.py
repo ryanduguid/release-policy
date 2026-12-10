@@ -159,19 +159,17 @@ def _apply_spans(text: str, spans: list[tuple[int, int]], safe_len: int) -> str:
 
 
 def _content_length_ok(headers: Any, actual_bytes: int) -> bool:
-    """Verify Content-Length framing against RFC 9110 decimal-digit grammar."""
+    """Verify a single RFC 9110 decimal-digit Content-Length matches actual_bytes."""
     get_all = getattr(headers, "get_all", None)
     raw_values = get_all("Content-Length") if get_all is not None else None
     if not raw_values:
         return True
-    parsed: set[int] = set()
-    for header in raw_values:
-        for part in header.split(","):
-            token = part.strip(" \t")
-            if not _DECIMAL_DIGITS.fullmatch(token):
-                return False
-            parsed.add(int(token))
-    return len(parsed) == 1 and actual_bytes >= next(iter(parsed))
+    if len(raw_values) != 1:
+        return False
+    token = raw_values[0].strip(" \t")
+    if len(token) > 18 or not _DECIMAL_DIGITS.fullmatch(token):
+        return False
+    return actual_bytes == int(token)
 
 
 def _sanitised_api_error(error: HTTPError, key: str) -> str:
