@@ -178,6 +178,43 @@ fn validate_config_paths(
     Ok(())
 }
 
+struct OptionalConfig {
+    required_paths: Vec<String>,
+    index_exempt_directories: Vec<String>,
+    section_exemptions: Vec<String>,
+    required_sections: Vec<String>,
+    baseline: Option<String>,
+    coverage: Vec<MappingRule>,
+    change_rules: Vec<MappingRule>,
+}
+
+fn parse_optional_config(
+    repo_root: &Path,
+    obj: &serde_json::Map<String, Value>,
+) -> Result<OptionalConfig> {
+    Ok(OptionalConfig {
+        required_paths: parse_strings(obj.get("required_paths"), "required_paths", &[])?,
+        index_exempt_directories: parse_strings(
+            obj.get("index_exempt_directories"),
+            "index_exempt_directories",
+            DEFAULT_EXEMPT_DIRS,
+        )?,
+        section_exemptions: parse_strings(
+            obj.get("section_exemptions"),
+            "section_exemptions",
+            &[],
+        )?,
+        required_sections: parse_strings(
+            obj.get("required_sections"),
+            "required_sections",
+            DEFAULT_REQUIRED_SECTIONS,
+        )?,
+        baseline: parse_baseline_field(repo_root, obj)?,
+        coverage: parse_mapping_rules(obj.get("coverage"), "coverage")?,
+        change_rules: parse_mapping_rules(obj.get("change_rules"), "change_rules")?,
+    })
+}
+
 pub fn load_config(repo_root: &Path, config_path: &str) -> Result<Config> {
     let resolved = resolve_within_repo(repo_root, config_path, "config")?;
     let raw = load_json_strict(
@@ -196,14 +233,13 @@ pub fn load_config(repo_root: &Path, config_path: &str) -> Result<Config> {
         ));
     }
     let (profile, docs_root, root_index, folder_index) = parse_required_fields(obj)?;
-    let baseline = parse_baseline_field(repo_root, obj)?;
-    let required_paths = parse_strings(obj.get("required_paths"), "required_paths", &[])?;
+    let opt = parse_optional_config(repo_root, obj)?;
     validate_config_paths(
         repo_root,
         &docs_root,
         &root_index,
         &folder_index,
-        &required_paths,
+        &opt.required_paths,
     )?;
     Ok(Config {
         version: 1,
@@ -211,25 +247,13 @@ pub fn load_config(repo_root: &Path, config_path: &str) -> Result<Config> {
         docs_root,
         root_index,
         folder_index,
-        required_paths,
-        index_exempt_directories: parse_strings(
-            obj.get("index_exempt_directories"),
-            "index_exempt_directories",
-            DEFAULT_EXEMPT_DIRS,
-        )?,
-        section_exemptions: parse_strings(
-            obj.get("section_exemptions"),
-            "section_exemptions",
-            &[],
-        )?,
-        required_sections: parse_strings(
-            obj.get("required_sections"),
-            "required_sections",
-            DEFAULT_REQUIRED_SECTIONS,
-        )?,
-        baseline,
-        coverage: parse_mapping_rules(obj.get("coverage"), "coverage")?,
-        change_rules: parse_mapping_rules(obj.get("change_rules"), "change_rules")?,
+        required_paths: opt.required_paths,
+        index_exempt_directories: opt.index_exempt_directories,
+        section_exemptions: opt.section_exemptions,
+        required_sections: opt.required_sections,
+        baseline: opt.baseline,
+        coverage: opt.coverage,
+        change_rules: opt.change_rules,
     })
 }
 

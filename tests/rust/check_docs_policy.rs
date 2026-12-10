@@ -118,6 +118,7 @@ fn glob_and_markdown_parsing() {
     assert!(glob_match("a/b/c.md", "a/**/c.md"));
     assert!(glob_match("a/c.md", "a/**/c.md"));
     assert!(glob_match("a/x/y/z/c.md", "a/**/**/c.md"));
+    assert!(!glob_match("a/x/y/z/d.md", "a/**/**/c.md"));
     assert!(glob_match("foo.md", "f?o.*"));
     assert!(glob_match("abcd", "a*d*"));
     assert!(glob_match("abcbd", "a*b*d"));
@@ -126,7 +127,7 @@ fn glob_and_markdown_parsing() {
     assert!(!glob_match("abc", "ab"));
 
     let md = "# Real Heading ###\n\
-              ```md\n## Fake\n[x](y.md)\n```\n\
+              ```md\n## Fake\n    ```\n[x](y.md)\n```\n\
                  ~~~\n## Fake Tilde\n   ~~~~  \n\
               `[no](a.md)` `a```b` ``a```b`` unclosed ``tick\n\
               [angle](<sub/a%20b.md>) [dq](b.md \"Title\") [sq](c.md 'T') [badhex](%ZZ.md)\n";
@@ -184,7 +185,7 @@ fn findings_baseline_stale_and_git_modes_match_python() {
     let root = repo.root().to_string_lossy().into_owned();
     repo.write(
         "docs/orphan.md",
-        "# Orphan\n[bad](missing.md)\n[esc](../../out.md)\n[abs](/abs.md)\n",
+        "# Orphan\n[bad](missing.md)\n[esc](../../out.md)\n[abs](/abs.md)\n[pct](%41%6a%20%ZZ.md)\n",
     );
     repo.write("docs/no_index/child.md", "# Child\n");
     repo.write("docs/unlinked_dir/INDEX.md", "# Dir\n");
@@ -203,6 +204,9 @@ fn findings_baseline_stale_and_git_modes_match_python() {
 
     let (code, out, _) = assert_parity(&["--repo", &root]);
     assert_eq!(code, 1);
+    let (jcode, jout, _) = assert_parity(&["--repo", &root, "--json"]);
+    assert_eq!(jcode, 1);
+    assert!(jout.contains("\"passed\": false"));
     assert!(out.contains("unindexed-document: docs/orphan.md"));
     assert!(out.contains("missing-index: docs/no_index/INDEX.md"));
     assert!(out.contains("unindexed-folder: docs/unlinked_dir"));
@@ -238,6 +242,9 @@ fn findings_baseline_stale_and_git_modes_match_python() {
     repo.write("docs/extra.md", valid_doc("Extra", ""));
     let (code, out, _) = assert_parity(&["--repo", &root]);
     assert_eq!(code, 1);
+    let (jcode, jout, _) = assert_parity(&["--repo", &root, "--json"]);
+    assert_eq!(jcode, 1);
+    assert!(jout.contains("\"passed\": false"));
     assert!(out.contains("1 new finding(s), "));
     assert!(out.contains("baselined"));
     std::fs::remove_file(repo.path("docs/extra.md")).unwrap();
@@ -316,6 +323,9 @@ fn missing_docs_root_and_validation_errors() {
     repo.write("docs-standard.json", cfg.to_string());
     let (code, out, _) = assert_parity(&["--repo", &root]);
     assert_eq!(code, 1);
+    let (jcode, jout, _) = assert_parity(&["--repo", &root, "--json"]);
+    assert_eq!(jcode, 1);
+    assert!(jout.contains("\"passed\": false"));
     assert!(out.contains("missing-docs-root: docs"));
     assert!(out.contains("missing-required-path: README.md"));
 
@@ -370,6 +380,24 @@ fn missing_docs_root_and_validation_errors() {
     let (code, _, err) = assert_parity(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("required_paths must contain non-empty strings"));
+
+    let mut bad_req_type = base_config();
+    bad_req_type["required_paths"] = json!("not-a-list");
+    repo.write("docs-standard.json", bad_req_type.to_string());
+    let (code, _, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("required_paths must contain non-empty strings"));
+
+    // Non-git directory fails --working-tree cleanly with exit 2
+    let non_git = tempfile::tempdir().unwrap();
+    let ng_root = non_git.path().to_string_lossy().into_owned();
+    std::fs::write(
+        non_git.path().join("docs-standard.json"),
+        base_config().to_string(),
+    )
+    .unwrap();
+    let (code, _, _) = assert_parity(&["--repo", &ng_root, "--working-tree"]);
+    assert_eq!(code, 2);
 
     for (cov, expected) in [
         (json!("nope"), "coverage must be an array"),
