@@ -4,7 +4,7 @@
 //! Glob matching, Markdown parsing and local link target resolution for `check-docs-policy`.
 
 use crate::Result;
-use crate::check_docs_policy::canonical_path;
+use crate::check_docs_policy_io::canonical_path;
 use regex::Regex;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};

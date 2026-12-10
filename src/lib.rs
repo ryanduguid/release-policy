@@ -8,6 +8,7 @@ pub mod binary_release;
 pub mod check_canaries;
 pub mod check_docs_policy;
 mod check_docs_policy_audit;
+mod check_docs_policy_io;
 mod check_docs_policy_md;
 pub mod check_gates;
 pub mod check_reviews;

@@ -21,16 +21,13 @@ from urllib.parse import unquote
 SCHEMA = "release-policy.documentation-check.v1"
 DEFAULT_EXEMPT_DIRS = ("stubs",)
 DEFAULT_REQUIRED_SECTIONS = ("Purpose", "Overview", "Related docs", "Notes")
-IGNORED_WALK_DIRS = frozenset(
-    {".git", ".worktrees", ".workingtrees", "node_modules", "__pycache__", "target", ".venv", "venv", "dist", "build"}
-)
-CONFIG_KEYS = frozenset(
-    {
-        "version", "profile", "docs_root", "root_index", "folder_index", "required_paths",
-        "index_exempt_directories", "section_exemptions", "required_sections", "baseline",
-        "coverage", "change_rules",
-    }
-)
+IGNORED_WALK_DIRS = frozenset({
+    ".git", ".worktrees", ".workingtrees", "node_modules", "__pycache__", "target", ".venv", "venv", "dist", "build",
+})
+CONFIG_KEYS = frozenset({
+    "version", "profile", "docs_root", "root_index", "folder_index", "required_paths",
+    "index_exempt_directories", "section_exemptions", "required_sections", "baseline", "coverage", "change_rules",
+})
 MAPPING_RULE_KEYS = frozenset({"paths", "docs"})
 BASELINE_KEYS = frozenset({"version", "findings"})
 FINDING_KEYS = frozenset({"code", "path", "message"})
@@ -170,21 +167,12 @@ def load_config(repo_root: Path, config_path: str) -> Config:
     for req in required_paths:
         _resolve_within_repo(repo_root, req, "required_paths")
     return Config(
-        version=version,
-        profile=raw["profile"],
-        docs_root=raw["docs_root"],
-        root_index=raw["root_index"],
-        folder_index=raw["folder_index"],
-        required_paths=required_paths,
-        index_exempt_directories=_strings(
-            raw.get("index_exempt_directories"), "index_exempt_directories", DEFAULT_EXEMPT_DIRS
-        ),
+        version=version, profile=raw["profile"], docs_root=raw["docs_root"],
+        root_index=raw["root_index"], folder_index=raw["folder_index"], required_paths=required_paths,
+        index_exempt_directories=_strings(raw.get("index_exempt_directories"), "index_exempt_directories", DEFAULT_EXEMPT_DIRS),
         section_exemptions=_strings(raw.get("section_exemptions"), "section_exemptions"),
-        required_sections=_strings(
-            raw.get("required_sections"), "required_sections", DEFAULT_REQUIRED_SECTIONS
-        ),
-        baseline=baseline,
-        coverage=_mapping_rules(raw.get("coverage"), "coverage"),
+        required_sections=_strings(raw.get("required_sections"), "required_sections", DEFAULT_REQUIRED_SECTIONS),
+        baseline=baseline, coverage=_mapping_rules(raw.get("coverage"), "coverage"),
         change_rules=_mapping_rules(raw.get("change_rules"), "change_rules"),
     )
 
@@ -218,11 +206,7 @@ def glob_match(path: str, pattern: str) -> bool:
             return pi == len(path_segs)
         if pat_segs[qi] == "**":
             return _match(pi, qi + 1) or (pi < len(path_segs) and _match(pi + 1, qi))
-        return (
-            pi < len(path_segs)
-            and _segment_match(path_segs[pi], pat_segs[qi])
-            and _match(pi + 1, qi + 1)
-        )
+        return pi < len(path_segs) and _segment_match(path_segs[pi], pat_segs[qi]) and _match(pi + 1, qi + 1)
 
     return _match(0, 0)
 
@@ -317,11 +301,7 @@ def all_repo_paths(repo_root: Path) -> list[str]:
 
 
 def audit_required_paths(repo_root: Path, config: Config) -> list[Finding]:
-    return [
-        Finding("missing-required-path", path, "required documentation surface is missing")
-        for path in config.required_paths
-        if not (repo_root / path).exists()
-    ]
+    return [Finding("missing-required-path", p, "required documentation surface is missing") for p in config.required_paths if not (repo_root / p).exists()]
 
 
 def _expected_index(repo_root: Path, directory: Path, config: Config) -> Path:

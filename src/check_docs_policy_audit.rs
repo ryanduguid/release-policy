@@ -3,7 +3,8 @@
 
 //! Repository audit rules for `check-docs-policy`.
 
-use crate::check_docs_policy::{Config, Finding, MappingRule, canonical_path, to_posix_rel};
+use crate::check_docs_policy::{Config, Finding, MappingRule};
+use crate::check_docs_policy_io::{canonical_path, to_posix_rel};
 use crate::check_docs_policy_md::{local_target, matches_any, normalize_heading, parse_markdown};
 use crate::{Result, common::run, git_revision::resolve_commit};
 use std::collections::{BTreeSet, HashMap};
@@ -118,6 +119,48 @@ fn collect_linked_paths(
     Ok(linked)
 }
 
+fn audit_index_child(
+    repo_root: &Path,
+    child: &Path,
+    name_str: &str,
+    index_canon: &Path,
+    index_rel: &str,
+    linked: &BTreeSet<String>,
+    config: &Config,
+) -> Result<Option<Finding>> {
+    let child_rel = to_posix_rel(child, repo_root)?;
+    if child.is_file()
+        && child
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+        && canonical_path(child)? != index_canon
+    {
+        if !linked.contains(&child_rel) {
+            return Ok(Some(Finding {
+                code: "unindexed-document".into(),
+                path: child_rel,
+                message: format!("not linked from {index_rel}"),
+            }));
+        }
+    } else if child.is_dir()
+        && !config
+            .index_exempt_directories
+            .iter()
+            .any(|d| d == name_str)
+    {
+        let child_index = expected_index(repo_root, child, config)?;
+        if !linked.contains(&to_posix_rel(&child_index, repo_root)?) {
+            return Ok(Some(Finding {
+                code: "unindexed-folder".into(),
+                path: child_rel,
+                message: format!("folder index not linked from {index_rel}"),
+            }));
+        }
+    }
+    Ok(None)
+}
+
 fn audit_one_index(
     repo_root: &Path,
     directory: &Path,
@@ -141,36 +184,16 @@ fn audit_one_index(
         if name_str.starts_with('.') {
             continue;
         }
-        let child = entry.path();
-        let child_rel = to_posix_rel(&child, repo_root)?;
-        if child.is_file()
-            && child
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-            && canonical_path(&child)? != index_canon
-        {
-            if !linked.contains(&child_rel) {
-                findings.push(Finding {
-                    code: "unindexed-document".into(),
-                    path: child_rel,
-                    message: format!("not linked from {index_rel}"),
-                });
-            }
-        } else if child.is_dir()
-            && !config
-                .index_exempt_directories
-                .iter()
-                .any(|d| d == &name_str)
-        {
-            let child_index = expected_index(repo_root, &child, config)?;
-            if !linked.contains(&to_posix_rel(&child_index, repo_root)?) {
-                findings.push(Finding {
-                    code: "unindexed-folder".into(),
-                    path: child_rel,
-                    message: format!("folder index not linked from {index_rel}"),
-                });
-            }
+        if let Some(finding) = audit_index_child(
+            repo_root,
+            &entry.path(),
+            &name_str,
+            &index_canon,
+            &index_rel,
+            &linked,
+            config,
+        )? {
+            findings.push(finding);
         }
     }
     Ok(findings)
