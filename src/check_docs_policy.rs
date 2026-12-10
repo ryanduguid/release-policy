@@ -49,8 +49,7 @@ const FINDING_KEYS: &[&str] = &["code", "path", "message"];
 
 static FENCE_OPEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^ {0,3}(`{3,}|~{3,})").unwrap());
-static HEADING_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$").unwrap());
+static HEADING_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#{1,6}[ \t]+(.+)$").unwrap());
 static LINK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!?\[[^\]]*\]\(([^)]+)\)").unwrap());
 static SCHEME_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9+.-]*:").unwrap());
@@ -547,7 +546,11 @@ pub fn parse_markdown(text: &str) -> (BTreeSet<String>, Vec<String>) {
         }
 
         if let Some(caps) = HEADING_RE.captures(line) {
-            found_headings.insert(normalize_heading(&caps[1]));
+            let raw_heading = caps[1]
+                .trim_end_matches([' ', '\t'])
+                .trim_end_matches('#')
+                .trim_end_matches([' ', '\t']);
+            found_headings.insert(normalize_heading(raw_heading));
         }
         let prose = strip_inline_code(line);
         for caps in LINK_RE.captures_iter(&prose) {

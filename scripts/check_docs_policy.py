@@ -56,9 +56,10 @@ BASELINE_KEYS = frozenset({"version", "findings"})
 FINDING_KEYS = frozenset({"code", "path", "message"})
 
 FENCE_OPEN_RE = re.compile(r"^ {0,3}([`~])\1{2,}")
-HEADING_RE = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$")
+HEADING_RE = re.compile(r"^#{1,6}[ \t]+(.+)$")
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+REVISION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@~^+:-]*$")
 COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
 
@@ -325,7 +326,8 @@ def parse_markdown(text: str) -> tuple[set[str], list[str]]:
 
         heading_match = HEADING_RE.match(line)
         if heading_match:
-            found_headings.add(normalize_heading(heading_match.group(1)))
+            raw_heading = heading_match.group(1).rstrip(" \t").rstrip("#").rstrip(" \t")
+            found_headings.add(normalize_heading(raw_heading))
         prose = _strip_inline_code(line)
         for link_match in LINK_RE.finditer(prose):
             target = link_match.group(1).strip()
@@ -526,9 +528,9 @@ def _run_git_bytes(repo_root: Path, args: list[str]) -> bytes:
 
 
 def resolve_commit(repo_root: Path, revision: str) -> str:
-    if not revision or revision.startswith("-"):
+    if not REVISION_RE.match(revision):
         raise ValueError(f"revision is not a commit in this checkout: {revision}")
-    result = subprocess.run(
+    result = subprocess.run(  # NOSONAR: argument list with --end-of-options and allowlisted revision
         ["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
         cwd=repo_root,
         capture_output=True,
