@@ -783,6 +783,117 @@ class ReviewBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(review.ReviewError, "redirect"):
             review.NoRedirect().redirect_request(None, None, 302, "", {}, "https://attacker.example")
 
+    def test_api_error_redaction_boundary_and_workflow_command_hardening(self):
+        def make_token(parts: tuple[str, ...], tag: str) -> str:
+            return "".join((*parts, tag, "0" * 12, "9" * 12))
+
+        supplied_non_pattern = "".join(("fixture", "-nonpattern-", "secret0001"))
+        supplied_gh = make_token(("gh", "p_"), "supplied")
+        other_anth = make_token(("sk", "-ant-"), "api03-echoed")
+        token_families = (
+            ("sk", "-ant-"), ("gh", "p_"), ("gh", "o_"), ("gh", "u_"),
+            ("gh", "s_"), ("gh", "r_"), ("github", "_pat_"),
+        )
+        opener = mock.Mock()
+        with mock.patch.object(review, "build_opener", return_value=opener):
+            # HTTPError, non-empty key (non-pattern supplied key).
+            body = f'{{"error":"denied for {supplied_non_pattern}"}}'.encode()
+            opener.open.side_effect = HTTPError("url", 400, "Bad Request", {}, io.BytesIO(body))
+            captured = io.StringIO()
+            with redirect_stderr(captured), self.assertRaises(review.ReviewError) as caught:
+                review.request_json(review.ANTHROPIC_API + "messages", supplied_non_pattern)
+            self.assertEqual(str(caught.exception), "http_400")
+            logged = captured.getvalue()
+            self.assertIn("denied for [redacted]", logged)
+            self.assertFalse(supplied_non_pattern in logged, "supplied secret leaked to stderr")
+            self.assertFalse(supplied_non_pattern in str(caught.exception), "supplied secret leaked to exception")
+
+            # HTTPError, empty key: every recognisable token family is scrubbed.
+            for index, parts in enumerate(token_families):
+                token = make_token(parts, f"empty{index}")
+                body = f'{{"message":"empty-key-case-{index} {token}"}}'.encode()
+                opener.open.side_effect = HTTPError("url", 401, "Unauthorized", {}, io.BytesIO(body))
+                captured = io.StringIO()
+                with self.subTest(family=index), redirect_stderr(captured), \
+                        self.assertRaises(review.ReviewError) as caught:
+                    review.request_json("https://api.github.com/test", "")
+                self.assertEqual(str(caught.exception), "http_401")
+                logged = captured.getvalue()
+                self.assertIn(f"empty-key-case-{index} [redacted]", logged)
+                self.assertFalse(token in logged, "synthetic token leaked to stderr with empty key")
+                self.assertFalse(token in str(caught.exception), "synthetic token leaked to exception")
+
+            # HTTPError, different echoed keys than the supplied key.
+            other_gh = make_token(("github", "_pat_"), "other99")
+            body = f'{{"message":"different-echo {other_gh} {other_anth}"}}'.encode()
+            opener.open.side_effect = HTTPError("url", 403, "Forbidden", {}, io.BytesIO(body))
+            captured = io.StringIO()
+            with redirect_stderr(captured), self.assertRaises(review.ReviewError) as caught:
+                review.request_json("https://api.github.com/test", supplied_gh)
+            self.assertEqual(str(caught.exception), "http_403")
+            logged = captured.getvalue()
+            self.assertIn("different-echo [redacted] [redacted]", logged)
+            for secret in (supplied_gh, other_gh, other_anth):
+                self.assertFalse(secret in logged, "echoed synthetic token leaked to stderr")
+                self.assertFalse(secret in str(caught.exception), "echoed synthetic token leaked to exception")
+
+            # HTTPError, tokens crossing the 4,096-byte truncation boundary.
+            for label, key, boundary_token in (
+                ("supplied", supplied_non_pattern, supplied_non_pattern),
+                ("anthropic", "", other_anth),
+                ("github", "", other_gh),
+            ):
+                body = b"x" * 4090 + boundary_token.encode() + b" trailing"
+                opener.open.side_effect = HTTPError("url", 400, "Bad Request", {}, io.BytesIO(body))
+                captured = io.StringIO()
+                with self.subTest(boundary=label), redirect_stderr(captured), \
+                        self.assertRaises(review.ReviewError) as caught:
+                    review.request_json(review.ANTHROPIC_API + "messages", key)
+                self.assertEqual(str(caught.exception), "http_400")
+                logged = captured.getvalue()
+                self.assertIn("API error body: " + "x" * 4090 + "[redac", logged)
+                self.assertLessEqual(len(logged.removeprefix("API error body: ").rstrip("\n")), 4096)
+                self.assertFalse(boundary_token in logged, "boundary secret leaked to stderr")
+                self.assertFalse(boundary_token[:6] in logged, "partial boundary secret leaked to stderr")
+
+            # HTTPError, multiline workflow command neutralisation.
+            multiline = "bad input\n::error::injected\r\n::add-mask::value\u2028::warning::spoofed".encode()
+            opener.open.side_effect = HTTPError("url", 400, "Bad Request", {}, io.BytesIO(multiline))
+            captured = io.StringIO()
+            with redirect_stderr(captured), self.assertRaises(review.ReviewError) as caught:
+                review.request_json(review.ANTHROPIC_API + "messages", "")
+            self.assertEqual(str(caught.exception), "http_400")
+            logged = captured.getvalue()
+            self.assertIn("bad input", logged)
+            self.assertEqual(len(logged.splitlines()), 1)
+            self.assertNotIn("::", logged)
+
+            # URLError containing synthetic tokens.
+            opener.open.side_effect = URLError(f"proxy rejected {supplied_gh} {other_anth}")
+            captured = io.StringIO()
+            with redirect_stderr(captured), self.assertRaises(review.ReviewError) as caught:
+                review.request_json("https://api.github.com/test", supplied_gh)
+            self.assertEqual(str(caught.exception), "api_transport_or_json_error")
+            self.assertEqual(captured.getvalue(), "")
+            for secret in (supplied_gh, other_anth):
+                self.assertFalse(secret in str(caught.exception), "URLError leaked synthetic token")
+
+            # Error body read failure containing a synthetic token.
+            class FailingBody(io.RawIOBase):
+                def readable(self) -> bool:
+                    return True
+
+                def read(self, size: int = -1) -> bytes:
+                    raise OSError(f"socket reset {supplied_gh}")
+
+            opener.open.side_effect = HTTPError("url", 502, "Bad Gateway", {}, FailingBody())
+            captured = io.StringIO()
+            with redirect_stderr(captured), self.assertRaises(review.ReviewError) as caught:
+                review.request_json("https://api.github.com/test", supplied_gh)
+            self.assertEqual(str(caught.exception), "http_502")
+            self.assertEqual(captured.getvalue(), "")
+            self.assertFalse(supplied_gh in str(caught.exception), "read failure leaked synthetic token")
+
     def test_https_connections_keep_alive_with_default_verification(self):
         opener = review.build_opener(review.NoRedirect(), review.KeepAliveHTTPSHandler())
         handler = next(item for item in opener.handlers if isinstance(item, review.HTTPSHandler))

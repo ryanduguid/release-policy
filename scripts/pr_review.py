@@ -49,7 +49,7 @@ HEX_BEFORE_BASE64 = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}+(?=[G-Zg-z_/+-
 BLANK_LINES = re.compile(r"\n[ \t\r]*+(?=\n)")
 COPY_STRETCH_BYTES = 16_000
 MAX_RESPONSE_BYTES = 12_000_000
-_ANTHROPIC_KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]+")
+_SECRET_TOKEN = re.compile(r"(?:sk-ant-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+")
 _MONEY = Context(prec=700)
 Fetch = Callable[[str], Any]
 
@@ -103,15 +103,16 @@ class KeepAliveHTTPSHandler(HTTPSHandler):
 
 
 def _sanitised_api_error(error: HTTPError, key: str) -> str:
-    """Bounded API error text for the log, without the credential."""
+    """Bounded single-line API error text for the log, without credentials."""
     try:
-        raw = error.read(4096)
+        raw = error.read(4096 + max(len(key), 4096))
     except OSError:
         raw = b""
     text = raw.decode("utf-8", "replace")
     if key:
         text = text.replace(key, "[redacted]")
-    return _ANTHROPIC_KEY.sub("[redacted]", text)
+    text = _SECRET_TOKEN.sub("[redacted]", text)
+    return " ".join(text.splitlines()).replace("::", ": :")[:4096]
 
 
 def request_json(url: str, key: str, payload: Any = None, *,

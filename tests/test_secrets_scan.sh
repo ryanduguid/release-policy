@@ -272,8 +272,11 @@ head_nul=$(git rev-parse HEAD)
 # A lone AWS access key ID, assembled here so no scan of this file reports it.
 # betterleaks' default rule wants a secret key beside it; rules.toml clears
 # that, so the key alone is a finding.
+canary_abn="98 765 432 100"
+canary_tfn="123 456 782"
+canary_aws="AKIA$(printf 'QWERTYUIOP%s' ASDFGH)"
 git checkout -q -b pr-aws "$base"
-commit_file pr-aws.txt "aws_access_key_id = AKIA$(printf 'QWERTYUIOP%s' ASDFGH)" 'pr-aws: a key ID alone'
+commit_file pr-aws.txt "aws_access_key_id = $canary_aws" 'pr-aws: a key ID alone'
 head_aws=$(git rev-parse HEAD)
 
 # The merge commit GitHub builds for pr-l once the base has moved to base-p,
@@ -318,13 +321,25 @@ run() { # <label> <base> <head> <expect> [event] [path prefix]
   set -e
   rm -rf "$tmp"
   findings=$(grep -c 'git\.sha \.' "$out" || true)
+  local unredacted=0
   case "$4" in
-    leak) [ "$code" -ne 0 ] && [ "$findings" -gt 0 ] && matched=1 ;;
+    leak)
+      if [ "$code" -ne 0 ] && [ "$findings" -gt 0 ]; then
+        if grep -Fq -e "$canary_abn" -e "$canary_tfn" -e "$canary_aws" "$out"; then
+          unredacted=1
+        else
+          matched=1
+        fi
+      fi
+      ;;
     clean-fail) [ "$code" -ne 0 ] && [ "$findings" -eq 0 ] && matched=1 ;;
     pass) [ "$code" -eq 0 ] && matched=1 ;;
   esac
   if [ "$matched" -eq 1 ]; then
     verdict="ok($4)"
+  elif [ "$unredacted" -eq 1 ]; then
+    verdict="MISMATCH(unredacted canary)"
+    mismatches=$((mismatches + 1))
   else
     verdict="MISMATCH(expected $4)"
     mismatches=$((mismatches + 1))
