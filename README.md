@@ -61,10 +61,10 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 [`v0.12.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.12.0)
 is the latest release (11 December 2026), with the same 6 executables, SBOMs,
 provenance attestations and `SHA256SUMS`. It adds SHA256-pinned OSV-Scanner
-auditing and isolated `twine check --strict` and `check-wheel-contents` wheel
-and sdist inspection to `release-python.yml` (with lockfile pin-family
-tracking) and hardens synthetic-secret redaction across the Python, Rust and
-Bash gates.
+auditing, isolated `twine check --strict` wheel and sdist metadata checks and
+`check-wheel-contents --no-config` wheel checks to `release-python.yml` (with
+lockfile pin-family tracking) and hardens synthetic-secret redaction across the
+Python, Rust and Bash gates.
 
 Earlier releases from `v0.6.0` to `v0.11.0` are recorded in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
