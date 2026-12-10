@@ -5,7 +5,9 @@ use clap::Subcommand;
 use release_policy::{Result, common::print, verify_crate::CratesIndex};
 use std::path::PathBuf;
 
-use super::cli_checks::{AttributionArgs, CanariesArgs, EgressArgs, RequiredArgs, ReviewsArgs};
+use super::cli_checks::{
+    AttributionArgs, CanariesArgs, DocsPolicyArgs, EgressArgs, RequiredArgs, ReviewsArgs,
+};
 
 #[derive(Subcommand)]
 pub(super) enum CheckCommand {
@@ -18,6 +20,9 @@ pub(super) enum CheckCommand {
         /// The message file Git passes to the hook
         message: PathBuf,
     },
+    /// Check repository documentation compliance against a docs-standard configuration
+    #[command(name = "check-docs-policy", alias = "check_docs_policy")]
+    CheckDocsPolicy(DocsPolicyArgs),
     /// Check a consumer's review index, verdict files and known-unknowns register
     #[command(name = "check-reviews", alias = "check_reviews")]
     CheckReviews(ReviewsArgs),
@@ -57,6 +62,7 @@ impl CheckCommand {
     ) -> Result<i32> {
         Ok(match self {
             Self::AttributionStatus(args) => args.execute(),
+            Self::CheckDocsPolicy(args) => args.execute(),
             Self::CheckReviews(args) => args.execute(),
             Self::CheckCanaries(args) => args.execute(),
             Self::CheckEgress(args) => args.execute(),

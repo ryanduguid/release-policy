@@ -31,6 +31,7 @@ A consumer calls one with `uses:`, pinned to a full commit SHA of this repositor
 | `release-skills.yml`, `verify-skills.yml` | Verify and release an agent skill pack | [Skill verification and releases](docs/skill-consumers.md) |
 | `virustotal-release.yml` | Scan a release's assets with VirusTotal | [VirusTotal release scans](docs/virustotal-consumers.md) |
 | `attribution-policy.yml` | Fail PR text and commits that carry AI attribution credits | [Attribution checks](docs/attribution-consumers.md) |
+| `docs-policy.yml` | Check documentation structure, indexes, links, sections and change impact | [Documentation policy](docs/docs-policy-consumers.md) |
 | `pr-review.yml` | Run Claude PR reviews with your own API key | [PR reviews](docs/pr-review.md) |
 
 `scripts/install.sh` and `scripts/install.ps1` install a Rust binary release in one command, and only after its checksum and build provenance verify: see [Installing a release](docs/binary-consumers.md#installing-a-release).
@@ -110,6 +111,7 @@ Reference:
 
 - [Prerequisites](docs/consumer-prerequisites.md)
 - [Attribution checks](docs/attribution-consumers.md)
+- [Documentation policy checks](docs/docs-policy-consumers.md)
 - [The egress check](docs/egress-check.md)
 - [Guarantees and canary evidence](docs/guarantees-and-evidence.md)
 

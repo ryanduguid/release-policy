@@ -1,0 +1,436 @@
+// Copyright 2026 Ryan Duguid
+// SPDX-License-Identifier: Apache-2.0
+
+//! Tests and Python-vs-Rust differential parity checks for `release-policy check-docs-policy`.
+mod support;
+
+use release_policy::check_docs_policy::{SCHEMA, glob_match, parse_markdown};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::process::Command;
+use support::{Repo, cli};
+
+fn valid_doc(title: &str, extra: &str) -> String {
+    format!(
+        "# {title}\n\n\
+         ## Purpose\nText.\n\n\
+         ## **Overview**\nText.\n\n\
+         ## `Related` _docs_\nText.\n\n\
+         ## ~Notes~\nText.\n\
+         {extra}"
+    )
+}
+
+fn base_config() -> Value {
+    json!({
+        "version": 1,
+        "profile": "core",
+        "docs_root": "docs",
+        "root_index": "docs/INDEX.md",
+        "folder_index": "INDEX.md",
+        "required_paths": ["README.md", "docs/INDEX.md"],
+        "index_exempt_directories": ["stubs"],
+        "section_exemptions": ["docs/adr/**"],
+        "required_sections": ["Purpose", "Overview", "Related docs", "Notes"],
+        "coverage": [{"paths": ["src/**"], "docs": ["docs/guide.md"]}],
+        "change_rules": [{"paths": ["src/**"], "docs": ["docs/guide.md"]}]
+    })
+}
+
+fn make_clean_repo() -> Repo {
+    let repo = Repo::new();
+    repo.write("README.md", "# Repo\n");
+    repo.write("src/app.py", "x = 1\n");
+    repo.write(
+        "docs/INDEX.md",
+        "# Docs\n- [Guide](guide.md)\n- [Sub](sub/INDEX.md)\n- [ADR](adr/INDEX.md)\n",
+    );
+    repo.write(
+        "docs/guide.md",
+        valid_doc(
+            "Guide",
+            "[README](../README.md) [ext](https://example.com) [frag](#purpose) [q](?v=1)\n",
+        ),
+    );
+    repo.write("docs/sub/INDEX.md", "# Sub\n- [Topic](topic.md)\n");
+    repo.write("docs/sub/topic.md", valid_doc("Topic", ""));
+    repo.write("docs/adr/INDEX.md", "# ADRs\n- [0001](0001.md)\n");
+    repo.write("docs/adr/0001.md", "# ADR 1\nNo required sections.\n");
+    repo.write("docs/stubs/draft.md", valid_doc("Draft", ""));
+    repo.write("docs/.hidden/note.md", "# Hidden\n");
+    repo.write(
+        "docs-standard.json",
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&base_config()).unwrap()
+        ),
+    );
+    repo
+}
+
+fn run_python(args: &[&str]) -> Option<(i32, String, String)> {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("scripts")
+        .join("check_docs_policy.py");
+    let py = ["python3", "python"].into_iter().find(|bin| {
+        Command::new(bin)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })?;
+    let out = Command::new(py)
+        .arg(&script)
+        .args(args)
+        .output()
+        .expect("python check_docs_policy.py failed to start");
+    Some((
+        out.status.code().unwrap_or(1),
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n"),
+    ))
+}
+
+fn assert_parity(args: &[&str]) -> (i32, String, String) {
+    let mut rust_args = vec!["check-docs-policy"];
+    rust_args.extend_from_slice(args);
+    let r = cli(Path::new(env!("CARGO_MANIFEST_DIR")), &rust_args, "");
+    let r_code = r.code;
+    let r_out = r.stdout.replace("\r\n", "\n");
+    let r_err = r.stderr.replace("\r\n", "\n");
+    if let Some((p_code, p_out, p_err)) = run_python(args) {
+        assert_eq!(r_code, p_code, "exit code mismatch for {args:?}");
+        if args.contains(&"--json") && r_code != 2 {
+            let rv: Value = serde_json::from_str(&r_out).unwrap();
+            let pv: Value = serde_json::from_str(&p_out).unwrap();
+            assert_eq!(rv, pv, "JSON output mismatch for {args:?}");
+        } else {
+            assert_eq!(r_out, p_out, "stdout mismatch for {args:?}");
+        }
+        if r_code != 2 {
+            assert_eq!(r_err, p_err, "stderr mismatch for {args:?}");
+        }
+    }
+    (r_code, r_out, r_err)
+}
+
+#[test]
+fn glob_and_markdown_parsing() {
+    assert!(glob_match("a/b/c.md", "a/**/c.md"));
+    assert!(glob_match("a/c.md", "a/**/c.md"));
+    assert!(glob_match("a/x/y/z/c.md", "a/**/**/c.md"));
+    assert!(glob_match("foo.md", "f?o.*"));
+    assert!(glob_match("abcd", "a*d*"));
+    assert!(glob_match("abcbd", "a*b*d"));
+    assert!(!glob_match("a/b.md", "*.md"));
+    assert!(!glob_match("abc", "a*x"));
+    assert!(!glob_match("abc", "ab"));
+
+    let md = "# Real Heading ###\n\
+              ```md\n## Fake\n[x](y.md)\n```\n\
+                 ~~~\n## Fake Tilde\n   ~~~~  \n\
+              `[no](a.md)` `a```b` ``a```b`` unclosed ``tick\n\
+              [angle](<sub/a%20b.md>) [dq](b.md \"Title\") [sq](c.md 'T') [badhex](%ZZ.md)\n";
+    let (hs, links) = parse_markdown(md);
+    assert_eq!(hs.len(), 1);
+    assert!(hs.contains("real heading"));
+    assert_eq!(links, vec!["sub/a%20b.md", "b.md", "c.md", "%ZZ.md"]);
+}
+
+#[test]
+fn clean_repo_passes_with_python_parity_and_alias() {
+    let repo = make_clean_repo();
+    let root = repo.root().to_string_lossy().into_owned();
+
+    let (code, out, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 0);
+    assert_eq!(out, "documentation check: passed (core)\n");
+    assert_eq!(err, "");
+
+    let (code, out, _) = assert_parity(&["--repo", &root, "--json"]);
+    assert_eq!(code, 0);
+    let parsed: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(parsed["schema"], SCHEMA);
+    assert_eq!(parsed["passed"], true);
+
+    // Underscore alias works identically
+    let alias = cli(repo.root(), &["check_docs_policy", "--repo", &root], "");
+    assert_eq!(alias.code, 0);
+    assert_eq!(alias.stdout, "documentation check: passed (core)\n");
+
+    // Minimal config exercises default fields
+    repo.write(
+        "minimal.json",
+        json!({
+            "version": 1,
+            "profile": "minimal",
+            "docs_root": "docs",
+            "root_index": "docs/INDEX.md",
+            "folder_index": "INDEX.md",
+            "required_paths": null,
+            "coverage": null,
+            "change_rules": null,
+            "baseline": null
+        })
+        .to_string(),
+    );
+    let (code, out, _) = assert_parity(&["--repo", &root, "--config", "minimal.json"]);
+    assert_eq!(code, 1);
+    assert!(out.contains("missing-section: docs/adr/0001.md"));
+}
+
+#[test]
+fn findings_baseline_stale_and_git_modes_match_python() {
+    let repo = make_clean_repo();
+    let root = repo.root().to_string_lossy().into_owned();
+    repo.write(
+        "docs/orphan.md",
+        "# Orphan\n[bad](missing.md)\n[esc](../../out.md)\n[abs](/abs.md)\n",
+    );
+    repo.write("docs/no_index/child.md", "# Child\n");
+    repo.write("docs/unlinked_dir/INDEX.md", "# Dir\n");
+    repo.write("node_modules/skip.md", "# Skip\n");
+    repo.write("docs/target/skip.md", "# Skip\n");
+
+    let mut cfg = base_config();
+    cfg["coverage"] = json!([
+        {"paths": ["absent/**"], "docs": ["docs/none.md"]},
+        {"paths": ["src/**"], "docs": ["docs/missing_owner.md"]}
+    ]);
+    repo.write(
+        "docs-standard.json",
+        format!("{}\n", serde_json::to_string_pretty(&cfg).unwrap()),
+    );
+
+    let (code, out, _) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 1);
+    assert!(out.contains("unindexed-document: docs/orphan.md"));
+    assert!(out.contains("missing-index: docs/no_index/INDEX.md"));
+    assert!(out.contains("unindexed-folder: docs/unlinked_dir"));
+    assert!(out.contains("missing-coverage-owner: coverage[2]"));
+    assert!(out.contains("broken-link: docs/orphan.md: target does not exist: missing.md"));
+    assert!(out.contains("broken-link: docs/orphan.md: target escapes repository: ../../out.md"));
+    assert!(out.contains("broken-link: docs/orphan.md: target escapes repository: /abs.md"));
+
+    // Write baseline via Rust CLI and verify both tools pass with baselined findings
+    cfg["baseline"] = json!("baselines/docs-baseline.json");
+    repo.write(
+        "docs-standard.json",
+        format!("{}\n", serde_json::to_string_pretty(&cfg).unwrap()),
+    );
+    let wb = cli(
+        repo.root(),
+        &[
+            "check-docs-policy",
+            "--repo",
+            &root,
+            "--write-baseline",
+            "baselines/docs-baseline.json",
+        ],
+        "",
+    );
+    assert_eq!(wb.code, 0);
+
+    let (code, out, _) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 0);
+    assert!(out.contains("baselined legacy finding(s)"));
+
+    // One new finding alongside baselined findings
+    repo.write("docs/extra.md", valid_doc("Extra", ""));
+    let (code, out, _) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 1);
+    assert!(out.contains("1 new finding(s), "));
+    assert!(out.contains("baselined"));
+    std::fs::remove_file(repo.path("docs/extra.md")).unwrap();
+
+    // Stale baseline (plural and singular)
+    let clean = make_clean_repo();
+    let clean_root = clean.root().to_string_lossy().into_owned();
+    let mut scfg = base_config();
+    scfg["baseline"] = json!("b.json");
+    clean.write("docs-standard.json", scfg.to_string());
+    clean.write(
+        "b.json",
+        json!({
+            "version": 1,
+            "findings": [
+                {"code": "c1", "path": "p1", "message": "m1"},
+                {"code": "c2", "path": "p2", "message": "m2"}
+            ]
+        })
+        .to_string(),
+    );
+    let (code, out, _) = assert_parity(&["--repo", &clean_root]);
+    assert_eq!(code, 0);
+    assert!(out.contains("2 stale baseline entries"));
+
+    clean.write(
+        "b.json",
+        json!({
+            "version": 1,
+            "findings": [{"code": "c1", "path": "p1", "message": "m1"}]
+        })
+        .to_string(),
+    );
+    let (code, out, _) = assert_parity(&["--repo", &clean_root]);
+    assert_eq!(code, 0);
+    assert!(out.contains("1 stale baseline entry"));
+
+    // Git modes: --changed-from, --working-tree, invalid revisions and mutual exclusion
+    let base = repo.commit("initial");
+    repo.write("src/app.py", "x = 2\n");
+    let (code, out, _) = assert_parity(&["--repo", &root, "--working-tree"]);
+    assert_eq!(code, 1);
+    assert!(out.contains("missing-documentation-impact: change_rules[1]"));
+
+    repo.commit("code change");
+    let (code, out, _) = assert_parity(&["--repo", &root, "--changed-from", &base]);
+    assert_eq!(code, 1);
+    assert!(out.contains("missing-documentation-impact: change_rules[1]"));
+
+    for bad_rev in ["", "-bad", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"] {
+        let flag = format!("--changed-from={bad_rev}");
+        let (code, _, err) = assert_parity(&["--repo", &root, &flag]);
+        assert_eq!(code, 2);
+        assert!(err.contains("revision is not a commit"));
+    }
+
+    let (code, _, err) =
+        assert_parity(&["--repo", &root, "--changed-from", &base, "--working-tree"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("cannot be used together"));
+}
+
+#[test]
+fn missing_docs_root_and_validation_errors() {
+    let repo = Repo::new();
+    let root = repo.root().to_string_lossy().into_owned();
+
+    // Missing config
+    let (code, _, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("missing configuration"));
+
+    // Missing docs_root + missing required path
+    let mut cfg = base_config();
+    cfg["coverage"] = json!([]);
+    repo.write("docs-standard.json", cfg.to_string());
+    let (code, out, _) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 1);
+    assert!(out.contains("missing-docs-root: docs"));
+    assert!(out.contains("missing-required-path: README.md"));
+
+    // Duplicate JSON key, non-object root, float/negative/bool version, unknown field
+    for (raw, expected) in [
+        (
+            r#"{"version": 1, "version": 1}"#,
+            "duplicate JSON key: version",
+        ),
+        ("[]", "configuration root must be an object"),
+        (r#"{"version": 1.0}"#, "unsupported configuration version"),
+        (r#"{"version": -1}"#, "unsupported configuration version"),
+        (r#"{"version": true}"#, "unsupported configuration version"),
+    ] {
+        repo.write("docs-standard.json", raw);
+        let (code, _, err) = assert_parity(&["--repo", &root]);
+        assert_eq!(code, 2);
+        assert!(err.contains(expected), "got: {err}");
+    }
+
+    let mut bad = base_config();
+    bad["unexpected"] = json!(true);
+    repo.write("docs-standard.json", bad.to_string());
+    let (code, _, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("unknown field(s)"));
+
+    let mut bad_profile = base_config();
+    bad_profile["profile"] = json!("");
+    repo.write("docs-standard.json", bad_profile.to_string());
+    let (code, _, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("profile must be a non-empty string"));
+
+    let mut bad_fi = base_config();
+    bad_fi["folder_index"] = json!("sub/INDEX.md");
+    repo.write("docs-standard.json", bad_fi.to_string());
+    let (code, _, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("folder_index must be a single file name"));
+
+    let mut bad_bl = base_config();
+    bad_bl["baseline"] = json!("");
+    repo.write("docs-standard.json", bad_bl.to_string());
+    let (code, _, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("baseline must be a non-empty string"));
+
+    let mut bad_req = base_config();
+    bad_req["required_paths"] = json!([""]);
+    repo.write("docs-standard.json", bad_req.to_string());
+    let (code, _, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("required_paths must contain non-empty strings"));
+
+    for (cov, expected) in [
+        (json!("nope"), "coverage must be an array"),
+        (json!([1]), "coverage[1] must be an object"),
+        (
+            json!([{"paths": ["a"], "docs": ["b"], "extra": 1}]),
+            "unknown field(s)",
+        ),
+        (
+            json!([{"paths": ["a"], "docs": []}]),
+            "coverage[1] requires paths and docs",
+        ),
+    ] {
+        let mut c = base_config();
+        c["coverage"] = cov;
+        repo.write("docs-standard.json", c.to_string());
+        let (code, _, err) = assert_parity(&["--repo", &root]);
+        assert_eq!(code, 2);
+        assert!(err.contains(expected), "got: {err}");
+    }
+
+    // Path traversal / empty / absolute config
+    for bad_cfg in ["", "../outside.json", "/abs.json"] {
+        let (code, _, _) = assert_parity(&["--repo", &root, "--config", bad_cfg]);
+        assert_eq!(code, 2);
+    }
+
+    // Baseline file validation errors
+    let mut with_bl = base_config();
+    with_bl["baseline"] = json!("b.json");
+    repo.write("docs-standard.json", with_bl.to_string());
+    let (code, _, err) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("missing documentation baseline"));
+
+    for (content, expected) in [
+        ("[]", "unsupported documentation baseline"),
+        (
+            r#"{"version": 2, "findings": []}"#,
+            "unsupported documentation baseline",
+        ),
+        (
+            r#"{"version": 1, "findings": "no"}"#,
+            "findings must be an array",
+        ),
+        (
+            r#"{"version": 1, "findings": [1]}"#,
+            "finding 1 must be an object",
+        ),
+        (
+            r#"{"version": 1, "findings": [{"code": "a", "path": "b", "message": "c", "x": 1}]}"#,
+            "unknown field(s)",
+        ),
+        (
+            r#"{"version": 1, "findings": [{"code": "a"}]}"#,
+            "finding 1 is incomplete",
+        ),
+    ] {
+        repo.write("b.json", content);
+        let (code, _, err) = assert_parity(&["--repo", &root]);
+        assert_eq!(code, 2);
+        assert!(err.contains(expected), "got: {err}");
+    }
+}

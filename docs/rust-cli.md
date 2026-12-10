@@ -51,6 +51,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/build_skill_bundle.py` (retired) | `release-policy build-skill-bundle` |
 | `.github/ci/check_gates.py` (retired) | `release-policy check-gates` |
 | `scripts/check_canaries.py` (retired) | `release-policy check-canaries` |
+| `scripts/check_docs_policy.py` | `release-policy check-docs-policy` |
 | `scripts/check_egress.py` (retired) | `release-policy check-egress` |
 | `scripts/check_reviews.py` (retired) | `release-policy check-reviews` |
 | `scripts/gates.sh` gate functions (removed, see below) | `release-policy gates` |

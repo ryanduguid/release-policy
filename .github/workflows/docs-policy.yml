@@ -1,0 +1,77 @@
+name: Reusable documentation policy check
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: Repository-relative path to the documentation policy configuration JSON.
+        required: false
+        type: string
+        default: docs-standard.json
+      changed-from:
+        description: Optional Git base revision for change-impact rules.
+        required: false
+        type: string
+        default: ""
+      json-output:
+        description: Emit machine-readable JSON output instead of human-readable lines.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  docs-policy:
+    timeout-minutes: 10
+    name: check documentation policy
+    # Pinned whilst ubuntu-latest moves to 26.04 (actions/runner-images#14748), so a
+    # policy check never changes image mid-run. Move every family together.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out consumer source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: consumer
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out release-policy at the calling pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/release-policy
+          ref: ${{ job.workflow_sha }}
+          path: policy
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Require an immutable policy pin
+        env:
+          MODULE_SHA: ${{ job.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "job.workflow_sha is not a 40-hex policy commit" >&2; exit 1; }
+          test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"
+      - name: Run documentation policy check
+        working-directory: consumer
+        env:
+          DOCS_CONFIG: ${{ inputs.config }}
+          DOCS_CHANGED_FROM: ${{ inputs.changed-from }}
+          DOCS_JSON: ${{ inputs.json-output }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--repo . --config "$DOCS_CONFIG")
+          if [[ -n "$DOCS_CHANGED_FROM" ]]; then
+            args+=(--changed-from "$DOCS_CHANGED_FROM")
+          fi
+          if [[ "$DOCS_JSON" == "true" ]]; then
+            args+=(--json)
+          fi
+          python ../policy/scripts/check_docs_policy.py "${args[@]}"
