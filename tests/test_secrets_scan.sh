@@ -312,6 +312,15 @@ fake_git "$fakebin_tree" ls-tree
 # merge commit.
 # <expect> is leak (fails with a finding), clean-fail (fails with no finding)
 # or pass.
+has_unredacted_canary() { # <output file>
+  local scrubbed="$scratch/scrubbed.bin"
+  LC_ALL=C sed "s/no allowlist for the fabricated ABN ${canary_abn}\.//g" "$1" > "$scrubbed"
+  grep -aFq \
+    -e "$canary_abn" -e "$canary_abn_compact" \
+    -e "$canary_tfn" -e "$canary_tfn_compact" \
+    -e "$canary_aws" "$scrubbed"
+}
+
 mismatches=0
 run() { # <label> <base> <head> <expect> [event] [path prefix]
   local code tmp findings verdict matched=0 out="$scratch/out-$1.txt"
@@ -332,11 +341,8 @@ run() { # <label> <base> <head> <expect> [event] [path prefix]
   esac
   # Check every outcome (leak, clean-fail, pass) for formatted and normalised
   # canary values, removing only scan.sh's exact fixed guidance substring and
-  # using binary-safe matching (for fixtures containing NUL bytes).
-  if LC_ALL=C sed "s/no allowlist for the fabricated ABN ${canary_abn}\.//g" "$out" | grep -aFq \
-    -e "$canary_abn" -e "$canary_abn_compact" \
-    -e "$canary_tfn" -e "$canary_tfn_compact" \
-    -e "$canary_aws"; then
+  # using binary-safe matching without SIGPIPE under pipefail.
+  if has_unredacted_canary "$out"; then
     unredacted=1
   fi
   if [ "$unredacted" -eq 1 ]; then
@@ -353,6 +359,14 @@ run() { # <label> <base> <head> <expect> [event] [path prefix]
 }
 
 echo "git $(git --version | awk '{print $3}'), betterleaks $(betterleaks version)"
+# Verify the redaction check catches an early canary followed by NUL bytes and
+# >1 MiB of output without failing from SIGPIPE under pipefail.
+probe="$scratch/sigpipe-probe.bin"
+{ printf 'early leak %s\n\0\n' "$canary_aws"; dd if=/dev/zero bs=65536 count=20 2>/dev/null | tr '\0' 'x'; } > "$probe"
+if ! has_unredacted_canary "$probe"; then
+  echo "FAIL: has_unredacted_canary missed early canary with >1 MiB tail" >&2
+  exit 1
+fi
 run a-merged-in-commit "$base" "$head_a" leak
 run b-merge-resolution "$base" "$head_b" leak
 # With the base main had when the branch was cut, main's own commit is in range;

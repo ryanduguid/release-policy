@@ -899,14 +899,18 @@ class ReviewBoundaryTests(unittest.TestCase):
                 for secret in forbidden:
                     self.assertFalse(secret in logged, "overlapping credential fragment leaked")
 
-            # HTTPError, JSON-escaped credentials (prefix, ordinary escapes, literal \uXXXX, surrogate pairs).
+            # HTTPError, JSON-escaped credentials (prefix, mixed literal+escaped suffix, ordinary escapes, literal \uXXXX, surrogate pairs).
             quote_key = "".join(("fix", '"quote', "-key01"))
             slash_key = "".join(("fix", "\\slash", "-key02"))
             literal_u_key = "".join(("fix", "\\u0074", "-key03"))
             emoji_key = "".join(("fix", "\U0001f600", "-key04"))
+            mixed_gh_key = "".join(("gh", "p_", "alpha", "beta", "0" * 12))
+            mixed_gh_body = f'{{"err":"{"gh"}{"p_"}alpha\\u0062eta{"0" * 12}"}}'.encode()
             escaped_gh_body = f'{{"err":"gh\\u0070_{"escaped00"}{"0" * 12}"}}'.encode()
             for label, key, raw_body, forbidden in (
                 ("escaped-prefix", "", escaped_gh_body, ("escaped00", "gh\\u0070_", "".join(("gh", "p_")))),
+                ("mixed-literal-and-escaped-empty-key", "", mixed_gh_body, ("alpha", "beta", "0" * 12)),
+                ("mixed-literal-and-escaped-matching-key", mixed_gh_key, mixed_gh_body, (mixed_gh_key, "alpha", "beta", "0" * 12)),
                 ("escaped-supplied", supplied_non_pattern, b'{"err":"fix\\u0074ure-nonpattern-secret0001"}',
                  (supplied_non_pattern, "nonpattern-secret0001")),
                 ("escaped-quote", quote_key, json.dumps({"err": quote_key}, separators=(",", ":")).encode(),
@@ -949,6 +953,21 @@ class ReviewBoundaryTests(unittest.TestCase):
                 ("malformed-length",
                  b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: invalid\r\n\r\n" + partial_body,
                  True),
+                ("negative-length",
+                 b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: -1\r\n\r\n" + partial_body,
+                 True),
+                ("plus-length",
+                 f"HTTP/1.1 502 Bad Gateway\r\nContent-Length: +{len(partial_body)}\r\n\r\n".encode() + partial_body,
+                 True),
+                ("underscore-length",
+                 b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0_24\r\n\r\n" + partial_body,
+                 True),
+                ("conflicting-duplicates",
+                 f"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {len(partial_body)}\r\nContent-Length: {len(partial_body) + 50}\r\n\r\n".encode() + partial_body,
+                 True),
+                ("no-content-length",
+                 b"HTTP/1.1 502 Bad Gateway\r\n\r\n" + complete_body,
+                 False),
                 ("complete-length",
                  f"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {len(complete_body)}\r\n\r\n".encode() + complete_body,
                  False),

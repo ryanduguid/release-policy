@@ -50,6 +50,7 @@ BLANK_LINES = re.compile(r"\n[ \t\r]*+(?=\n)")
 COPY_STRETCH_BYTES = 16_000
 MAX_RESPONSE_BYTES = 12_000_000
 _SECRET_TOKEN = re.compile(r"(?:sk-ant-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+")
+_DECIMAL_DIGITS = re.compile(r"[0-9]+\Z")
 _JSON_ESCAPE = re.compile(
     r"\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\"\\/bfnrt])"
 )
@@ -106,12 +107,39 @@ class KeepAliveHTTPSHandler(HTTPSHandler):
         return self.do_open(KeepAliveConnection, req)
 
 
-def _redact_spans(text: str, key: str, safe_len: int) -> str:
-    """Replace all overlapping secret-pattern and exact-key spans up to safe_len."""
+def _decode_json_escapes(raw_text: str) -> tuple[str, list[int]]:
+    """Decode JSON escapes and map each raw index to its decoded index."""
+    decoded: list[str] = []
+    raw_to_dec: list[int] = []
+    pos = 0
+    for match in _JSON_ESCAPE.finditer(raw_text):
+        start, end = match.span()
+        chunk = raw_text[pos:start]
+        base = len(decoded)
+        decoded.extend(chunk)
+        raw_to_dec.extend(range(base, base + len(chunk)))
+        char = json.loads(f'"{match[0]}"').encode("utf-8", "replace").decode("utf-8")
+        char_index = len(decoded)
+        decoded.append(char)
+        raw_to_dec.extend([char_index] * (end - start))
+        pos = end
+    tail = raw_text[pos:]
+    base = len(decoded)
+    decoded.extend(tail)
+    raw_to_dec.extend(range(base, base + len(tail)))
+    return "".join(decoded), raw_to_dec
+
+
+def _find_spans(text: str, key: str) -> list[tuple[int, int]]:
     spans = [match.span() for match in _SECRET_TOKEN.finditer(text)]
     if key:
         spans.extend((match.start(), match.start() + len(key))
                      for match in re.finditer(f"(?={re.escape(key)})", text))
+    return spans
+
+
+def _apply_spans(text: str, spans: list[tuple[int, int]], safe_len: int) -> str:
+    """Merge overlapping spans and replace them up to safe_len."""
     merged: list[list[int]] = []
     for start, end in sorted(spans):
         if merged and start <= merged[-1][1]:
@@ -130,6 +158,22 @@ def _redact_spans(text: str, key: str, safe_len: int) -> str:
     return "".join(out)
 
 
+def _content_length_ok(headers: Any, actual_bytes: int) -> bool:
+    """Verify Content-Length framing against RFC 9110 decimal-digit grammar."""
+    get_all = getattr(headers, "get_all", None)
+    raw_values = get_all("Content-Length") if get_all is not None else None
+    if not raw_values:
+        return True
+    parsed: set[int] = set()
+    for header in raw_values:
+        for part in header.split(","):
+            token = part.strip(" \t")
+            if not _DECIMAL_DIGITS.fullmatch(token):
+                return False
+            parsed.add(int(token))
+    return len(parsed) == 1 and actual_bytes >= next(iter(parsed))
+
+
 def _sanitised_api_error(error: HTTPError, key: str) -> str:
     """Bounded single-line API error text for the log, without credentials."""
     read_limit = 16384 + max(len(key.encode("utf-8")) * 6, 1024)
@@ -140,24 +184,14 @@ def _sanitised_api_error(error: HTTPError, key: str) -> str:
     truncated = len(raw) > read_limit
     if truncated:
         raw = raw[:read_limit]
-    declared = error.headers.get("Content-Length") if error.headers else None
-    if not truncated and declared is not None:
-        try:
-            expected_bytes = int(declared)
-        except ValueError:
-            return ""
-        if len(raw) < expected_bytes:
-            return ""
+    if not truncated and not _content_length_ok(error.headers, len(raw)):
+        return ""
     raw_text = raw.decode("utf-8", "replace")
-    # Redact literal matches first (for keys containing backslashes or \uXXXX),
-    # then decode JSON escapes (including surrogate pairs) and redact again.
-    lit_redacted = _redact_spans(raw_text, key, len(raw_text))
-    text = _JSON_ESCAPE.sub(
-        lambda m: json.loads(f'"{m[0]}"').encode("utf-8", "replace").decode("utf-8"),
-        lit_redacted,
-    )
+    text, raw_to_dec = _decode_json_escapes(raw_text)
+    spans = _find_spans(text, key)
+    spans.extend((raw_to_dec[s], raw_to_dec[e - 1] + 1) for s, e in _find_spans(raw_text, key))
     safe_len = max(0, len(text) - (len(key) + 256)) if truncated else len(text)
-    collapsed = " ".join(_redact_spans(text, key, safe_len).splitlines())
+    collapsed = " ".join(_apply_spans(text, spans, safe_len).splitlines())
     return _WORKFLOW_DELIM.sub(lambda m: " ".join(m[0]), collapsed)[:4096]
 
 
