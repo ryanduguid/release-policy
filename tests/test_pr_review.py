@@ -19,8 +19,9 @@ import sys
 import tempfile
 import types
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from decimal import Decimal
+from http.client import IncompleteRead
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError, URLError
@@ -844,11 +845,12 @@ class ReviewBoundaryTests(unittest.TestCase):
                 ("github", "", other_gh),
             ):
                 body = b"x" * 4090 + boundary_token.encode() + b" trailing"
-                opener.open.side_effect = HTTPError("url", 400, "Bad Request", {}, io.BytesIO(body))
-                captured = io.StringIO()
-                with self.subTest(boundary=label), redirect_stderr(captured), \
-                        self.assertRaises(review.ReviewError) as caught:
-                    review.request_json(review.ANTHROPIC_API + "messages", key)
+                with closing(HTTPError("url", 400, "Bad Request", {}, io.BytesIO(body))) as err:
+                    opener.open.side_effect = err
+                    captured = io.StringIO()
+                    with self.subTest(boundary=label), redirect_stderr(captured), \
+                            self.assertRaises(review.ReviewError) as caught:
+                        review.request_json(review.ANTHROPIC_API + "messages", key)
                 self.assertEqual(str(caught.exception), "http_400")
                 logged = captured.getvalue()
                 self.assertIn("API error body: " + "x" * 4090 + "[redac", logged)
@@ -856,17 +858,82 @@ class ReviewBoundaryTests(unittest.TestCase):
                 self.assertFalse(boundary_token in logged, "boundary secret leaked to stderr")
                 self.assertFalse(boundary_token[:6] in logged, "partial boundary secret leaked to stderr")
 
-            # HTTPError, multiline workflow command neutralisation.
-            multiline = "bad input\n::error::injected\r\n::add-mask::value\u2028::warning::spoofed".encode()
-            opener.open.side_effect = HTTPError("url", 400, "Bad Request", {}, io.BytesIO(multiline))
-            captured = io.StringIO()
-            with redirect_stderr(captured), self.assertRaises(review.ReviewError) as caught:
-                review.request_json(review.ANTHROPIC_API + "messages", "")
+            # HTTPError, multibyte UTF-8 padding at both the 8,192-byte and truncated read boundaries.
+            long_non_pattern = "".join(("fixture", "-multibyte-", "credential", "-0000000001"))
+            for count, tail_token in (
+                (2725, b""),
+                (5760, b" " + other_gh.encode() + b" " + b"z" * 200),
+            ):
+                body = ("\u2603" * count).encode("utf-8") + long_non_pattern.encode("utf-8") + tail_token
+                with closing(HTTPError("url", 400, "Bad Request", {}, io.BytesIO(body))) as err:
+                    opener.open.side_effect = err
+                    captured = io.StringIO()
+                    with self.subTest(multibyte=count), redirect_stderr(captured), \
+                            self.assertRaises(review.ReviewError) as caught:
+                        review.request_json(review.ANTHROPIC_API + "messages", long_non_pattern)
+                self.assertEqual(str(caught.exception), "http_400")
+                logged = captured.getvalue()
+                self.assertIn("API error body:", logged)
+                self.assertFalse(long_non_pattern in logged, "multibyte boundary secret leaked")
+                self.assertFalse(long_non_pattern[:10] in logged, "partial multibyte boundary secret leaked")
+                self.assertFalse(other_gh in logged, "tail token leaked past truncated read boundary")
+
+            # HTTPError, overlapping exact-key and pattern-based credential matches.
+            inner_gh = make_token(("gh", "p_"), "inner")
+            outer_pat = "".join(("github", "_pat_", "AAA", inner_gh, "C" * 22))
+            short_key = "".join(("sub", "key", "777"))
+            outer_with_short = "".join(("github", "_pat_", "BBB", short_key, "D" * 22))
+            for label, key, body_text, forbidden in (
+                ("nested-gh", inner_gh, f'{{"err":"{outer_pat}"}}', (inner_gh, outer_pat, "C" * 22)),
+                ("short-substring", short_key, f'{{"err":"{outer_with_short}"}}', (short_key, outer_with_short, "D" * 22)),
+            ):
+                with closing(HTTPError("url", 400, "Bad Request", {}, io.BytesIO(body_text.encode()))) as err:
+                    opener.open.side_effect = err
+                    captured = io.StringIO()
+                    with self.subTest(overlap=label), redirect_stderr(captured), \
+                            self.assertRaises(review.ReviewError) as caught:
+                        review.request_json("https://api.github.com/test", key)
+                self.assertEqual(str(caught.exception), "http_400")
+                logged = captured.getvalue()
+                self.assertIn('{"err":"[redacted]"}', logged)
+                for secret in forbidden:
+                    self.assertFalse(secret in logged, "overlapping credential fragment leaked")
+
+            # HTTPError, JSON-escaped credentials (prefix and supplied key characters).
+            escaped_gh_body = f'{{"err":"gh\\u0070_{"escaped00"}{"0" * 12}"}}'.encode()
+            escaped_key_body = b'{"err":"fix\\u0074ure-nonpattern-secret0001"}'
+            for label, key, raw_body, forbidden in (
+                ("escaped-prefix", "", escaped_gh_body, ("escaped00", "gh\\u0070_", "".join(("gh", "p_")))),
+                ("escaped-supplied", supplied_non_pattern, escaped_key_body, (supplied_non_pattern, "nonpattern-secret0001")),
+            ):
+                with closing(HTTPError("url", 400, "Bad Request", {}, io.BytesIO(raw_body))) as err:
+                    opener.open.side_effect = err
+                    captured = io.StringIO()
+                    with self.subTest(json_escape=label), redirect_stderr(captured), \
+                            self.assertRaises(review.ReviewError) as caught:
+                        review.request_json("https://api.github.com/test", key)
+                self.assertEqual(str(caught.exception), "http_400")
+                logged = captured.getvalue()
+                self.assertIn('{"err":"[redacted]"}', logged)
+                for secret in forbidden:
+                    self.assertFalse(secret in logged, "JSON-escaped credential leaked")
+
+            # HTTPError, multiline, consecutive-colon, and legacy workflow command neutralisation.
+            multiline = (
+                "bad input\n::error::injected\r\n:::error:::triple\n::::quad::::"
+                "\u2028##[error]legacy\n###[warning]triple-hash"
+            ).encode()
+            with closing(HTTPError("url", 400, "Bad Request", {}, io.BytesIO(multiline))) as err:
+                opener.open.side_effect = err
+                captured = io.StringIO()
+                with redirect_stderr(captured), self.assertRaises(review.ReviewError) as caught:
+                    review.request_json(review.ANTHROPIC_API + "messages", "")
             self.assertEqual(str(caught.exception), "http_400")
             logged = captured.getvalue()
             self.assertIn("bad input", logged)
             self.assertEqual(len(logged.splitlines()), 1)
             self.assertNotIn("::", logged)
+            self.assertNotIn("##[", logged)
 
             # URLError containing synthetic tokens.
             opener.open.side_effect = URLError(f"proxy rejected {supplied_gh} {other_anth}")
@@ -878,21 +945,33 @@ class ReviewBoundaryTests(unittest.TestCase):
             for secret in (supplied_gh, other_anth):
                 self.assertFalse(secret in str(caught.exception), "URLError leaked synthetic token")
 
-            # Error body read failure containing a synthetic token.
+            # Error body read failures: OSError, IncompleteRead, and closed response stream.
             class FailingBody(io.RawIOBase):
+                def __init__(self, exc: BaseException) -> None:
+                    self._exc = exc
+
                 def readable(self) -> bool:
                     return True
 
                 def read(self, size: int = -1) -> bytes:
-                    raise OSError(f"socket reset {supplied_gh}")
+                    raise self._exc
 
-            opener.open.side_effect = HTTPError("url", 502, "Bad Gateway", {}, FailingBody())
-            captured = io.StringIO()
-            with redirect_stderr(captured), self.assertRaises(review.ReviewError) as caught:
-                review.request_json("https://api.github.com/test", supplied_gh)
-            self.assertEqual(str(caught.exception), "http_502")
-            self.assertEqual(captured.getvalue(), "")
-            self.assertFalse(supplied_gh in str(caught.exception), "read failure leaked synthetic token")
+            closed_stream = io.BytesIO(f"secret {supplied_gh}".encode())
+            closed_stream.close()
+            for label, stream in (
+                ("oserror", FailingBody(OSError(f"socket reset {supplied_gh}"))),
+                ("incomplete-read", FailingBody(IncompleteRead(supplied_gh.encode(), expected=64))),
+                ("closed-stream", closed_stream),
+            ):
+                with closing(HTTPError("url", 502, "Bad Gateway", {}, stream)) as err:
+                    opener.open.side_effect = err
+                    captured = io.StringIO()
+                    with self.subTest(read_error=label), redirect_stderr(captured), \
+                            self.assertRaises(review.ReviewError) as caught:
+                        review.request_json("https://api.github.com/test", supplied_gh)
+                self.assertEqual(str(caught.exception), "http_502")
+                self.assertEqual(captured.getvalue(), "")
+                self.assertFalse(supplied_gh in str(caught.exception), "read failure leaked synthetic token")
 
     def test_https_connections_keep_alive_with_default_verification(self):
         opener = review.build_opener(review.NoRedirect(), review.KeepAliveHTTPSHandler())

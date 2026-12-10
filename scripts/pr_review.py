@@ -22,7 +22,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from decimal import Context, Decimal, localcontext
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
@@ -50,6 +50,8 @@ BLANK_LINES = re.compile(r"\n[ \t\r]*+(?=\n)")
 COPY_STRETCH_BYTES = 16_000
 MAX_RESPONSE_BYTES = 12_000_000
 _SECRET_TOKEN = re.compile(r"(?:sk-ant-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+")
+_JSON_UNICODE_ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})")
+_WORKFLOW_DELIM = re.compile(r":{2,}|#{2,}\[")
 _MONEY = Context(prec=700)
 Fetch = Callable[[str], Any]
 
@@ -104,15 +106,40 @@ class KeepAliveHTTPSHandler(HTTPSHandler):
 
 def _sanitised_api_error(error: HTTPError, key: str) -> str:
     """Bounded single-line API error text for the log, without credentials."""
+    read_limit = 16384 + max(len(key.encode("utf-8")) * 6, 1024)
     try:
-        raw = error.read(4096 + max(len(key), 4096))
-    except OSError:
-        raw = b""
-    text = raw.decode("utf-8", "replace")
+        raw = error.read(read_limit + 1)
+    except (OSError, HTTPException, ValueError):
+        return ""
+    truncated = len(raw) > read_limit
+    if truncated:
+        raw = raw[:read_limit]
+    text = _JSON_UNICODE_ESCAPE.sub(
+        lambda m: chr(int(m[1], 16)).encode("utf-8", "replace").decode("utf-8"),
+        raw.decode("utf-8", "replace"),
+    )
+    safe_len = max(0, len(text) - (len(key) + 256)) if truncated else len(text)
+    spans = [match.span() for match in _SECRET_TOKEN.finditer(text)]
     if key:
-        text = text.replace(key, "[redacted]")
-    text = _SECRET_TOKEN.sub("[redacted]", text)
-    return " ".join(text.splitlines()).replace("::", ": :")[:4096]
+        spans.extend((match.start(), match.start() + len(key))
+                     for match in re.finditer(f"(?={re.escape(key)})", text))
+    merged: list[list[int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    out: list[str] = []
+    pos = 0
+    for start, end in merged:
+        if start >= safe_len:
+            break
+        out.append(text[pos:start])
+        out.append("[redacted]")
+        pos = end
+    out.append(text[pos:safe_len])
+    collapsed = " ".join("".join(out).splitlines())
+    return _WORKFLOW_DELIM.sub(lambda m: " ".join(m[0]), collapsed)[:4096]
 
 
 def request_json(url: str, key: str, payload: Any = None, *,
@@ -148,14 +175,17 @@ def request_json(url: str, key: str, payload: Any = None, *,
 
         return json.loads(body, object_pairs_hook=pairs, parse_constant=constant)
     except HTTPError as error:
-        if response_observer is not None:
-            response_observer()
-        # The failure code stays sanitised. The body is the only way to see a
-        # 400, and it must not include the key that was sent.
-        detail = _sanitised_api_error(error, key)
-        if detail:
-            print(f"API error body: {detail}", file=sys.stderr)
-        raise ReviewError(f"http_{error.code}") from None
+        try:
+            if response_observer is not None:
+                response_observer()
+            # The failure code stays sanitised. The body is the only way to see a
+            # 400, and it must not include the key that was sent.
+            detail = _sanitised_api_error(error, key)
+            if detail:
+                print(f"API error body: {detail}", file=sys.stderr)
+            raise ReviewError(f"http_{error.code}") from None
+        finally:
+            error.close()
     except (URLError, TimeoutError, OSError, ValueError):
         raise ReviewError("api_transport_or_json_error") from None
 

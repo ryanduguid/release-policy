@@ -8,9 +8,9 @@
 # usage: test_secrets_scan.sh [a caller's .gitleaks.toml]
 # Without an argument the base's .gitleaks.toml only extends the shared rules.
 #
-# Every identifier is fabricated: the ABN 98 765 432 100 fails the ABN
-# checksum, and no caller may allowlist it, because the scan uses it as its
-# canary.
+# Every identifier is fabricated and assembled from fragments at runtime so no
+# scan of this file reports it. The canary ABN fails the ABN checksum, and no
+# caller may allowlist it.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +40,12 @@ git add -A
 git commit -q -m base
 base=$(git rev-parse HEAD)
 
+canary_abn="$(printf '%s %s %s %s' 98 765 432 100)"
+canary_abn_compact="${canary_abn// /}"
+canary_tfn="$(printf '%s %s %s' 123 456 782)"
+canary_tfn_compact="${canary_tfn// /}"
+canary_aws="AKIA$(printf 'QWERTYUIOP%s' ASDFGH)"
+
 commit_file() { # <file> <content> <message>
   printf '%s\n' "$2" > "$1"
   git add -A
@@ -48,7 +54,7 @@ commit_file() { # <file> <content> <message>
 
 # (a) a commit holding a fabricated ABN reaches the branch through a merge.
 git checkout -q -b side
-commit_file supplier.txt 'Supplier ABN: 98 765 432 100' 'side: supplier'
+commit_file supplier.txt "Supplier ABN: $canary_abn" 'side: supplier'
 git checkout -q -b pr-a "$base"
 commit_file pr.txt 'pr work' 'pr: work'
 git merge -q --no-ff -m 'merge side' side
@@ -62,13 +68,13 @@ git checkout -q -b pr-b "$base"
 printf 'line 1\nline 2 pr\nline 3\n' > notes.txt
 git commit -q -am 'pr-b: edit'
 git merge -q --no-ff other > /dev/null 2>&1 || true
-printf 'line 1\nline 2 both, TFN 123 456 782\nline 3\n' > notes.txt
+printf 'line 1\nline 2 both, TFN %s\nline 3\n' "$canary_tfn" > notes.txt
 git commit -q -am 'merge other (resolved)'
 head_b=$(git rev-parse HEAD)
 
 # (c) a clean merge of main, which holds a finding of its own, into the branch.
 git checkout -q main
-commit_file ato.txt 'Supplier ABN: 98 765 432 100' 'main: supplier'
+commit_file ato.txt "Supplier ABN: $canary_abn" 'main: supplier'
 git checkout -q -b pr-c "$base"
 commit_file c.txt 'c' 'pr-c: work'
 git merge -q --no-ff -m 'merge main' main
@@ -78,7 +84,7 @@ head_c=$(git rev-parse HEAD)
 git checkout -q -b pr-d "$base"
 for n in $(seq 1 30); do commit_file "d$n.txt" "d $n" "pr-d: $n"; done
 clean_d=$(git rev-parse HEAD)
-commit_file d31.txt 'Supplier ABN: 98 765 432 100' 'pr-d: 31'
+commit_file d31.txt "Supplier ABN: $canary_abn" 'pr-d: 31'
 head_d=$(git rev-parse HEAD)
 
 # (e) a merge of three parents that itself adds the ABN.
@@ -89,7 +95,7 @@ commit_file e2.txt 'e2' 'e2'
 git checkout -q -b pr-e "$base"
 commit_file e.txt 'e' 'pr-e: work'
 git merge -q --no-ff --no-commit e1 e2
-printf 'Supplier ABN: 98 765 432 100\n' > octopus.txt
+printf 'Supplier ABN: %s\n' "$canary_abn" > octopus.txt
 git add -A
 git commit -q -m 'merge e1 and e2, adding a file'
 head_e=$(git rev-parse HEAD)
@@ -100,11 +106,11 @@ git checkout -q -b other-h "$base"
 printf 'top\nmid other\nbottom\n' > h1.txt
 git commit -q -am 'other-h: edit'
 git checkout -q -b pr-h "$base"
-printf 'top\nSupplier ABN: 98 765 432 100\nbottom\n' > h1.txt
+printf 'top\nSupplier ABN: %s\nbottom\n' "$canary_abn" > h1.txt
 git commit -q -am 'pr-h: supplier'
 commit_h=$(git rev-parse HEAD)
 git merge -q --no-ff other-h > /dev/null 2>&1 || true
-printf 'top\nSupplier ABN: 98 765 432 100\nbottom\n' > h1.txt
+printf 'top\nSupplier ABN: %s\nbottom\n' "$canary_abn" > h1.txt
 git commit -q -am 'merge other-h (kept ours)'
 head_h=$(git rev-parse HEAD)
 
@@ -112,7 +118,7 @@ head_h=$(git rev-parse HEAD)
 # .gitattributes the gate honours. The base has no .gitleaksignore.
 # (i) the pull request adds the ABN and allowlists its file in .gitleaks.toml.
 git checkout -q -b pr-i "$base"
-printf '%s\n' 'Supplier ABN: 98 765 432 100' > pr-i.txt
+printf 'Supplier ABN: %s\n' "$canary_abn" > pr-i.txt
 cat >> .gitleaks.toml <<'EOF'
 
 [[allowlists]]
@@ -125,14 +131,14 @@ head_i=$(git rev-parse HEAD)
 
 # (j) the pull request adds the ABN, then its fingerprint in .gitleaksignore.
 git checkout -q -b pr-j "$base"
-commit_file pr-j.txt 'Supplier ABN: 98 765 432 100' 'pr-j: supplier'
+commit_file pr-j.txt "Supplier ABN: $canary_abn" 'pr-j: supplier'
 commit_j=$(git rev-parse HEAD)
 commit_file .gitleaksignore "$commit_j:pr-j.txt:au-business-number:1" 'pr-j: ignore it'
 head_j=$(git rev-parse HEAD)
 
 # (k) the pull request adds the ABN with an inline gitleaks:allow comment.
 git checkout -q -b pr-k "$base"
-commit_file pr-k.txt 'Supplier ABN: 98 765 432 100 # gitleaks:allow' 'pr-k: supplier, inline allow'
+commit_file pr-k.txt "Supplier ABN: $canary_abn # gitleaks:allow" 'pr-k: supplier, inline allow'
 head_k=$(git rev-parse HEAD)
 
 # (l) a base without .gitleaksignore and a clean pull request.
@@ -143,7 +149,7 @@ head_l=$(git rev-parse HEAD)
 # (m) the pull request adds the ABN; its fingerprint reached the base first, in
 # its own commit, and the branch then merged the base.
 git checkout -q -b pr-m "$base"
-commit_file pr-m.txt 'Supplier ABN: 98 765 432 100' 'pr-m: supplier'
+commit_file pr-m.txt "Supplier ABN: $canary_abn" 'pr-m: supplier'
 commit_m=$(git rev-parse HEAD)
 git checkout -q -b base-m "$base"
 commit_file .gitleaksignore "$commit_m:pr-m.txt:au-business-number:1" 'base-m: ignore pr-m'
@@ -186,31 +192,31 @@ git add -A
 git commit -q -m 'base-p: allowlist pr-p.txt'
 base_p=$(git rev-parse HEAD)
 git checkout -q -b pr-p
-commit_file pr-p.txt 'Supplier ABN: 98 765 432 100' 'pr-p: supplier'
+commit_file pr-p.txt "Supplier ABN: $canary_abn" 'pr-p: supplier'
 head_p=$(git rev-parse HEAD)
 
 # (q) the pull request adds a .gitattributes that marks every file -diff, so a
 # git log run in its checkout shows no text, and the ABN.
 git checkout -q -b pr-q "$base"
 printf '%s\n' '* -diff' > .gitattributes
-commit_file pr-q.txt 'Supplier ABN: 98 765 432 100' 'pr-q: supplier, diff turned off'
+commit_file pr-q.txt "Supplier ABN: $canary_abn" 'pr-q: supplier, diff turned off'
 head_q=$(git rev-parse HEAD)
 
 # (s) the branch adds the ABN with an inline betterleaks:allow comment.
 git checkout -q -b pr-s "$base"
-commit_file pr-s.txt 'Supplier ABN: 98 765 432 100 # betterleaks:allow' 'pr-s: supplier, inline allow'
+commit_file pr-s.txt "Supplier ABN: $canary_abn # betterleaks:allow" 'pr-s: supplier, inline allow'
 head_s=$(git rev-parse HEAD)
 
 # (t) the branch adds the ABN, then its fingerprint in .betterleaksignore.
 git checkout -q -b pr-t "$base"
-commit_file pr-t.txt 'Supplier ABN: 98 765 432 100' 'pr-t: supplier'
+commit_file pr-t.txt "Supplier ABN: $canary_abn" 'pr-t: supplier'
 commit_t=$(git rev-parse HEAD)
 commit_file .betterleaksignore "$commit_t:pr-t.txt:au-business-number:1" 'pr-t: ignore it'
 head_t=$(git rev-parse HEAD)
 
 # (u) the branch adds the ABN and a .betterleaks.toml that allowlists its file.
 git checkout -q -b pr-u "$base"
-printf '%s\n' 'Supplier ABN: 98 765 432 100' > pr-u.txt
+printf 'Supplier ABN: %s\n' "$canary_abn" > pr-u.txt
 cat .gitleaks.toml > .betterleaks.toml
 cat >> .betterleaks.toml <<'EOF'
 
@@ -226,7 +232,7 @@ head_u=$(git rev-parse HEAD)
 # the ABN: the scan runs the action's copy, and the mirror must equal it.
 git checkout -q -b pr-v "$base"
 printf '[extend]\nuseDefault = true\n' > .github/secrets-rules.toml
-commit_file pr-v.txt 'Supplier ABN: 98 765 432 100' 'pr-v: supplier, mirror emptied'
+commit_file pr-v.txt "Supplier ABN: $canary_abn" 'pr-v: supplier, mirror emptied'
 head_v=$(git rev-parse HEAD)
 
 # (w) the pull request edits only a comment in its mirror.
@@ -253,18 +259,18 @@ head_y=$(git rev-parse HEAD)
 
 # (z) the pull request's .gitleaks.toml allowlists the canary ABN.
 git checkout -q -b pr-z "$base"
-cat >> .gitleaks.toml <<'EOF'
+cat >> .gitleaks.toml <<EOF
 
 [[allowlists]]
 description = "Added by the pull request"
-regexes = ['''^98 765 432 100$''']
+regexes = ['''^${canary_abn}$''']
 EOF
 git commit -q -am 'pr-z: allowlist the canary'
 head_z=$(git rev-parse HEAD)
 
 # A file Git takes for binary: one NUL byte after the ABN.
 git checkout -q -b pr-nul "$base"
-printf 'Supplier ABN: 98 765 432 100\n\0\n' > pr-nul.txt
+printf 'Supplier ABN: %s\n\0\n' "$canary_abn" > pr-nul.txt
 git add -A
 git commit -q -m 'pr-nul: supplier, then a NUL byte'
 head_nul=$(git rev-parse HEAD)
@@ -272,9 +278,6 @@ head_nul=$(git rev-parse HEAD)
 # A lone AWS access key ID, assembled here so no scan of this file reports it.
 # betterleaks' default rule wants a secret key beside it; rules.toml clears
 # that, so the key alone is a finding.
-canary_abn="98 765 432 100"
-canary_tfn="123 456 782"
-canary_aws="AKIA$(printf 'QWERTYUIOP%s' ASDFGH)"
 git checkout -q -b pr-aws "$base"
 commit_file pr-aws.txt "aws_access_key_id = $canary_aws" 'pr-aws: a key ID alone'
 head_aws=$(git rev-parse HEAD)
@@ -321,25 +324,26 @@ run() { # <label> <base> <head> <expect> [event] [path prefix]
   set -e
   rm -rf "$tmp"
   findings=$(grep -c 'git\.sha \.' "$out" || true)
-  local unredacted=0
+  local unredacted=0 scrubbed
   case "$4" in
-    leak)
-      if [ "$code" -ne 0 ] && [ "$findings" -gt 0 ]; then
-        if grep -Fq -e "$canary_abn" -e "$canary_tfn" -e "$canary_aws" "$out"; then
-          unredacted=1
-        else
-          matched=1
-        fi
-      fi
-      ;;
+    leak) [ "$code" -ne 0 ] && [ "$findings" -gt 0 ] && matched=1 ;;
     clean-fail) [ "$code" -ne 0 ] && [ "$findings" -eq 0 ] && matched=1 ;;
     pass) [ "$code" -eq 0 ] && matched=1 ;;
   esac
-  if [ "$matched" -eq 1 ]; then
-    verdict="ok($4)"
-  elif [ "$unredacted" -eq 1 ]; then
+  # Check every outcome (leak, clean-fail, pass) for formatted and normalised
+  # canary values, excluding scan.sh's own fixed guidance line for broken configs.
+  scrubbed=$(grep -Ev '^::error::.*no allowlist for the fabricated ABN ' "$out" || true)
+  if printf '%s\n' "$scrubbed" | grep -Fq \
+    -e "$canary_abn" -e "$canary_abn_compact" \
+    -e "$canary_tfn" -e "$canary_tfn_compact" \
+    -e "$canary_aws"; then
+    unredacted=1
+  fi
+  if [ "$unredacted" -eq 1 ]; then
     verdict="MISMATCH(unredacted canary)"
     mismatches=$((mismatches + 1))
+  elif [ "$matched" -eq 1 ]; then
+    verdict="ok($4)"
   else
     verdict="MISMATCH(expected $4)"
     mismatches=$((mismatches + 1))
