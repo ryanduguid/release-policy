@@ -162,6 +162,22 @@ fn parse_baseline_field(
     }
 }
 
+fn validate_config_paths(
+    repo_root: &Path,
+    docs_root: &str,
+    root_index: &str,
+    folder_index: &str,
+    required_paths: &[String],
+) -> Result<()> {
+    resolve_within_repo(repo_root, docs_root, "docs_root")?;
+    resolve_within_repo(repo_root, root_index, "root_index")?;
+    validate_folder_index(folder_index)?;
+    for req in required_paths {
+        resolve_within_repo(repo_root, req, "required_paths")?;
+    }
+    Ok(())
+}
+
 pub fn load_config(repo_root: &Path, config_path: &str) -> Result<Config> {
     let resolved = resolve_within_repo(repo_root, config_path, "config")?;
     let raw = load_json_strict(
@@ -180,14 +196,15 @@ pub fn load_config(repo_root: &Path, config_path: &str) -> Result<Config> {
         ));
     }
     let (profile, docs_root, root_index, folder_index) = parse_required_fields(obj)?;
-    resolve_within_repo(repo_root, &docs_root, "docs_root")?;
-    resolve_within_repo(repo_root, &root_index, "root_index")?;
-    validate_folder_index(&folder_index)?;
     let baseline = parse_baseline_field(repo_root, obj)?;
     let required_paths = parse_strings(obj.get("required_paths"), "required_paths", &[])?;
-    for req in &required_paths {
-        resolve_within_repo(repo_root, req, "required_paths")?;
-    }
+    validate_config_paths(
+        repo_root,
+        &docs_root,
+        &root_index,
+        &folder_index,
+        &required_paths,
+    )?;
     Ok(Config {
         version: 1,
         profile,
