@@ -127,6 +127,41 @@ fn is_exact_version_one(val: Option<&Value>) -> bool {
     matches!(val, Some(Value::Number(n)) if n.as_i64() == Some(1) && !n.to_string().contains('.'))
 }
 
+fn parse_required_fields(
+    obj: &serde_json::Map<String, Value>,
+) -> Result<(String, String, String, String)> {
+    let req_str = |key: &str| -> Result<String> {
+        match obj
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            Some(s) => Ok(s.to_owned()),
+            None => Err(format!("{key} must be a non-empty string")),
+        }
+    };
+    Ok((
+        req_str("profile")?,
+        req_str("docs_root")?,
+        req_str("root_index")?,
+        req_str("folder_index")?,
+    ))
+}
+
+fn parse_baseline_field(
+    repo_root: &Path,
+    obj: &serde_json::Map<String, Value>,
+) -> Result<Option<String>> {
+    match obj.get("baseline") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.is_empty() => {
+            resolve_within_repo(repo_root, s, "baseline")?;
+            Ok(Some(s.clone()))
+        }
+        _ => Err("baseline must be a non-empty string when set".into()),
+    }
+}
+
 pub fn load_config(repo_root: &Path, config_path: &str) -> Result<Config> {
     let resolved = resolve_within_repo(repo_root, config_path, "config")?;
     let raw = load_json_strict(
@@ -144,33 +179,11 @@ pub fn load_config(repo_root: &Path, config_path: &str) -> Result<Config> {
             obj.get("version")
         ));
     }
-    let req_str = |key: &str| -> Result<String> {
-        match obj
-            .get(key)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            Some(s) => Ok(s.to_owned()),
-            None => Err(format!("{key} must be a non-empty string")),
-        }
-    };
-    let (profile, docs_root, root_index, folder_index) = (
-        req_str("profile")?,
-        req_str("docs_root")?,
-        req_str("root_index")?,
-        req_str("folder_index")?,
-    );
+    let (profile, docs_root, root_index, folder_index) = parse_required_fields(obj)?;
     resolve_within_repo(repo_root, &docs_root, "docs_root")?;
     resolve_within_repo(repo_root, &root_index, "root_index")?;
     validate_folder_index(&folder_index)?;
-    let baseline = match obj.get("baseline") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) if !s.is_empty() => {
-            resolve_within_repo(repo_root, s, "baseline")?;
-            Some(s.clone())
-        }
-        _ => return Err("baseline must be a non-empty string when set".into()),
-    };
+    let baseline = parse_baseline_field(repo_root, obj)?;
     let required_paths = parse_strings(obj.get("required_paths"), "required_paths", &[])?;
     for req in &required_paths {
         resolve_within_repo(repo_root, req, "required_paths")?;
@@ -294,6 +307,27 @@ pub fn write_baseline(path: &Path, findings: &[Finding]) -> Result<()> {
     Ok(())
 }
 
+fn format_json_report(
+    repo_root: &Path,
+    profile: &str,
+    findings: &[Finding],
+    suppressed: usize,
+    stale_baseline: usize,
+) -> String {
+    let val = sorted_json(&json!({
+        "schema": SCHEMA,
+        "repository": repo_root.to_string_lossy(),
+        "profile": profile,
+        "passed": findings.is_empty(),
+        "baselined_findings": suppressed,
+        "stale_baseline_entries": stale_baseline,
+        "findings": findings.iter().map(|f| json!({
+            "code": f.code, "message": f.message, "path": f.path,
+        })).collect::<Vec<_>>(),
+    }));
+    format!("{}\n", serde_json::to_string_pretty(&val).unwrap())
+}
+
 fn format_report(
     as_json: bool,
     repo_root: &Path,
@@ -303,18 +337,7 @@ fn format_report(
     stale_baseline: usize,
 ) -> String {
     if as_json {
-        let val = sorted_json(&json!({
-            "schema": SCHEMA,
-            "repository": repo_root.to_string_lossy(),
-            "profile": profile,
-            "passed": findings.is_empty(),
-            "baselined_findings": suppressed,
-            "stale_baseline_entries": stale_baseline,
-            "findings": findings.iter().map(|f| json!({
-                "code": f.code, "message": f.message, "path": f.path,
-            })).collect::<Vec<_>>(),
-        }));
-        return format!("{}\n", serde_json::to_string_pretty(&val).unwrap());
+        return format_json_report(repo_root, profile, findings, suppressed, stale_baseline);
     }
     if !findings.is_empty() {
         let mut s = String::new();
@@ -352,57 +375,57 @@ fn format_report(
     format!("documentation check: passed ({profile}{suffix})\n")
 }
 
+fn execute_command(opts: &Options) -> Result<(i32, String)> {
+    let repo_root = canonical_path(&opts.repo)?;
+    let config = load_config(&repo_root, &opts.config)?;
+    let all_findings = audit(
+        &repo_root,
+        &config,
+        opts.changed_from.as_deref(),
+        opts.working_tree,
+    )?;
+    if let Some(wb) = &opts.write_baseline {
+        let baseline_path = resolve_within_repo(&repo_root, wb, "write-baseline")?;
+        write_baseline(&baseline_path, &all_findings)?;
+        return Ok((
+            0,
+            format!(
+                "documentation baseline: wrote {} finding(s) to {wb}\n",
+                all_findings.len()
+            ),
+        ));
+    }
+    let baseline_keys = match &config.baseline {
+        Some(rel) => load_baseline(&repo_root, rel)?,
+        None => BTreeSet::new(),
+    };
+    let all_set: BTreeSet<Finding> = all_findings.iter().cloned().collect();
+    let findings: Vec<Finding> = all_findings
+        .into_iter()
+        .filter(|f| !baseline_keys.contains(f))
+        .collect();
+    let suppressed = all_set.len() - findings.len();
+    let stale = baseline_keys.difference(&all_set).count();
+    let out = format_report(
+        opts.as_json,
+        &repo_root,
+        &config.profile,
+        &findings,
+        suppressed,
+        stale,
+    );
+    Ok((i32::from(!findings.is_empty()), out))
+}
+
 pub fn run_command(opts: &Options) -> (i32, String, String) {
     if opts.changed_from.is_some() && opts.working_tree {
         return (
             2,
             String::new(),
-            "documentation check failed: --changed-from and --working-tree cannot be used together\n"
-                .into(),
+            "documentation check failed: --changed-from and --working-tree cannot be used together\n".into(),
         );
     }
-    let exec = (|| -> Result<(i32, String)> {
-        let repo_root = canonical_path(&opts.repo)?;
-        let config = load_config(&repo_root, &opts.config)?;
-        let all_findings = audit(
-            &repo_root,
-            &config,
-            opts.changed_from.as_deref(),
-            opts.working_tree,
-        )?;
-        if let Some(wb) = &opts.write_baseline {
-            let baseline_path = resolve_within_repo(&repo_root, wb, "write-baseline")?;
-            write_baseline(&baseline_path, &all_findings)?;
-            return Ok((
-                0,
-                format!(
-                    "documentation baseline: wrote {} finding(s) to {wb}\n",
-                    all_findings.len()
-                ),
-            ));
-        }
-        let baseline_keys = match &config.baseline {
-            Some(rel) => load_baseline(&repo_root, rel)?,
-            None => BTreeSet::new(),
-        };
-        let all_set: BTreeSet<Finding> = all_findings.iter().cloned().collect();
-        let findings: Vec<Finding> = all_findings
-            .into_iter()
-            .filter(|f| !baseline_keys.contains(f))
-            .collect();
-        let suppressed = all_set.len() - findings.len();
-        let stale = baseline_keys.difference(&all_set).count();
-        let out = format_report(
-            opts.as_json,
-            &repo_root,
-            &config.profile,
-            &findings,
-            suppressed,
-            stale,
-        );
-        Ok((i32::from(!findings.is_empty()), out))
-    })();
-    match exec {
+    match execute_command(opts) {
         Ok((code, out)) => (code, out, String::new()),
         Err(err) => (
             2,
