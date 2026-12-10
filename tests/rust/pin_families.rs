@@ -294,14 +294,54 @@ fn a_family_absent_from_both_commits_moves_nothing() {
 fn the_real_release_python_family_is_the_audited_set() {
     let found =
         pin_families::inputs(".github/workflows/release-python.yml", "HEAD", checkout()).unwrap();
-    for path in [".github/workflows/release-python.yml", "scripts/gates.sh"] {
+    for path in [
+        ".github/workflows/release-python.yml",
+        "scripts/gates.sh",
+        "scripts/install_osv_scanner.sh",
+        "scripts/audit_python_deps.sh",
+        "requirements-python-check.txt",
+    ] {
         assert!(found.contains(path), "{path}: {found:?}");
     }
+    assert!(!found.contains("requirements-ci.txt"));
+    assert!(!found.contains("tests/test_python_workflow.py"));
+    assert!(!found.contains("docs/python-consumers.md"));
     assert!(!found.contains("scripts/publish_python.sh"));
     assert!(!found.contains("scripts/publish_common.sh"));
     assert!(!found.contains("scripts/required_checks.py"));
     assert!(!found.contains("scripts/python_release.py"));
     assert!(!found.contains(".github/workflows/attribution-policy.yml"));
+}
+
+#[test]
+fn python_supply_chain_files_move_only_release_python() {
+    let (repo, _) = fixture();
+    repo.write(
+        ".github/workflows/release-python.yml",
+        concat!(
+            "run: . policy/scripts/gates.sh\n",
+            "run: bash policy/scripts/install_osv_scanner.sh\n",
+            "run: bash policy/scripts/audit_python_deps.sh policy/requirements-python-check.txt\n",
+        ),
+    );
+    repo.write("scripts/install_osv_scanner.sh", "true\n");
+    repo.write("scripts/audit_python_deps.sh", "true\n");
+    repo.write("requirements-python-check.txt", "twine==7.0.0\n");
+    repo.write("requirements-ci.txt", "ruff==0.16.6\n");
+    repo.write("tests/test_python_workflow.py", "pass\n");
+    repo.write("docs/python-consumers.md", "guide\n");
+    repo.commit("add python supply chain files");
+
+    for (path, expected) in [
+        ("requirements-python-check.txt", set(&["release-python"])),
+        ("scripts/audit_python_deps.sh", set(&["release-python"])),
+        ("scripts/install_osv_scanner.sh", set(&["release-python"])),
+        ("requirements-ci.txt", set(&[])),
+        ("tests/test_python_workflow.py", set(&[])),
+        ("docs/python-consumers.md", set(&[])),
+    ] {
+        assert_eq!(moved(&repo, &[(path, "updated\n")]), expected, "{path}");
+    }
 }
 
 #[test]

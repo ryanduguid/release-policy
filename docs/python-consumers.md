@@ -108,3 +108,14 @@ Projects whose `pyproject.toml` declares `dynamic = ["version"]` add:
 The `python-literal` parser reads exactly one top-level literal string assigned
 to `__version__`. It parses the tracked file as data and never imports or
 executes consumer code. Arbitrary version commands are not supported.
+
+### Supply-chain and packaging checks
+
+Before installing or running the consumer's locked test suite, the `test` job
+audits the consumer's `uv.lock` and the policy's `requirements-python-check.txt`
+against live OSV vulnerability data using SHA256-pinned OSV-Scanner with no
+vulnerability exclusions or consumer configuration. After verifying the raw
+distribution artefact on a fresh runner that executes no consumer code, the
+`candidate` job validates both artefacts with `twine check --strict` and
+`check-wheel-contents --no-config` from an isolated temporary virtual
+environment before SBOM and candidate inventory generation.
