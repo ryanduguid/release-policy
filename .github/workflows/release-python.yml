@@ -202,6 +202,33 @@ jobs:
             "$SOURCE_DIRECTORY" \
             "$TAG_PREFIX"
 
+      - name: Install the pinned OSV-Scanner
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/policy/scripts/install_osv_scanner.sh" "$RUNNER_TEMP/osv-scanner"
+
+      - name: Audit consumer and checker Python dependencies
+        env:
+          SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
+        shell: bash
+        working-directory: ${{ steps.inputs.outputs.source-path }}
+        run: |
+          set -euo pipefail
+          if [[ -f uv.lock && ! -L uv.lock ]]; then
+            consumer_lock="$PWD/uv.lock"
+          elif [[ "$SOURCE_DIRECTORY" != "." ]] \
+            && [[ -f "$GITHUB_WORKSPACE/source/pyproject.toml" ]] \
+            && grep -Eq '^[[:space:]]*\[tool\.uv\.workspace\][[:space:]]*(#.*)?$' "$GITHUB_WORKSPACE/source/pyproject.toml" \
+            && [[ -f "$GITHUB_WORKSPACE/source/uv.lock" && ! -L "$GITHUB_WORKSPACE/source/uv.lock" ]]; then
+            consumer_lock="$GITHUB_WORKSPACE/source/uv.lock"
+          else
+            echo "no uv.lock found for component '$SOURCE_DIRECTORY'" >&2
+            exit 1
+          fi
+          OSV_SCANNER_BIN="$RUNNER_TEMP/osv-scanner/osv-scanner" \
+            bash "$GITHUB_WORKSPACE/policy/scripts/audit_python_deps.sh" \
+              "$consumer_lock" \
+              "$GITHUB_WORKSPACE/policy/requirements-python-check.txt"
+
       - name: Run the locked test suite
         working-directory: ${{ steps.inputs.outputs.source-path }}
         run: uv run --locked --extra dev --python 3.14 pytest
@@ -327,6 +354,33 @@ jobs:
           test ! -L "$sdist"
           mapfile -t entries < <(find dist -mindepth 1 | LC_ALL=C sort)
           test "${#entries[@]}" -eq 2
+
+      - name: Check wheel and source distribution metadata and contents
+        env:
+          STEM: ${{ steps.release.outputs.stem }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        working-directory: ${{ steps.inputs.outputs.source-path }}
+        run: |
+          set -euo pipefail
+          whl="dist/$STEM-$VERSION-py3-none-any.whl"
+          sdist="dist/$STEM-$VERSION.tar.gz"
+          test -f "$whl"
+          test ! -L "$whl"
+          test -f "$sdist"
+          test ! -L "$sdist"
+          check_venv="$(mktemp -d "${RUNNER_TEMP:?}/python-check-XXXXXX")"
+          trap 'rm -rf -- "$check_venv"' EXIT
+          env -u PYTHONPATH -u PYTHONHOME -u PIP_CONFIG_FILE -u PIP_INDEX_URL -u PIP_EXTRA_INDEX_URL -u PIP_FIND_LINKS \
+            python3 -I -m venv "$check_venv"
+          env -u PYTHONPATH -u PYTHONHOME -u PIP_CONFIG_FILE -u PIP_INDEX_URL -u PIP_EXTRA_INDEX_URL -u PIP_FIND_LINKS \
+            "$check_venv/bin/python" -I -m pip install \
+              --no-cache-dir --isolated --require-hashes --only-binary :all: \
+              --requirement "$GITHUB_WORKSPACE/policy/requirements-python-check.txt"
+          env -u PYTHONPATH -u PYTHONHOME \
+            "$check_venv/bin/twine" check --strict "$whl" "$sdist"
+          env -u PYTHONPATH -u PYTHONHOME \
+            "$check_venv/bin/check-wheel-contents" --no-config "$whl"
 
       - name: Upload the raw distribution for candidate verification
         id: raw

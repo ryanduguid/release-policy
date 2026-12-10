@@ -615,6 +615,50 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             publish,
         )
 
+    def test_supply_chain_audit_and_wheel_inspection_gates(self) -> None:
+        test = job_block(self.workflow, "test")
+        build = job_block(self.workflow, "build")
+
+        # Consumer and checker lockfiles are audited BEFORE installing/running consumer tests.
+        self.assertLess(
+            test.index("Install the pinned OSV-Scanner"),
+            test.index("Audit consumer and checker Python dependencies"),
+        )
+        self.assertLess(
+            test.index("Audit consumer and checker Python dependencies"),
+            test.index("Run the locked test suite"),
+        )
+        self.assertIn("install_osv_scanner.sh", test)
+        self.assertIn("audit_python_deps.sh", test)
+        self.assertIn("policy/requirements-python-check.txt", test)
+
+        # Twine strict and check-wheel-contents --no-config run in build after
+        # artefact verification and before raw upload, from an isolated venv.
+        self.assertLess(
+            build.index("Verify only expected wheel and source distribution were built"),
+            build.index("Check wheel and source distribution metadata and contents"),
+        )
+        self.assertLess(
+            build.index("Check wheel and source distribution metadata and contents"),
+            build.index("Upload the raw distribution for candidate verification"),
+        )
+        self.assertIn("--require-hashes --only-binary :all:", build)
+        self.assertIn("policy/requirements-python-check.txt", build)
+        self.assertIn('twine" check --strict "$whl" "$sdist"', build)
+        self.assertIn('check-wheel-contents" --no-config "$whl"', build)
+
+        # CI python-audit job is read-only and wired into ci-gates.
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        python_audit = job_block(ci, "python-audit")
+        self.assertIn("permissions:\n      contents: read", python_audit)
+        self.assertNotIn("write", python_audit.split("steps:", 1)[0])
+        self.assertIn("install_osv_scanner.sh", python_audit)
+        self.assertIn("audit_python_deps.sh", python_audit)
+        self.assertIn("fixtures/demo-pkg/uv.lock", python_audit)
+        self.assertIn("fixtures/demo-workspace/uv.lock", python_audit)
+        ci_gates = job_block(ci, "ci-gates")
+        self.assertIn("python-audit", ci_gates)
+
 
 if __name__ == "__main__":
     unittest.main()
