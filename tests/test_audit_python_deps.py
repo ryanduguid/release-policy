@@ -558,6 +558,33 @@ class WorkspaceLockResolutionTests(unittest.TestCase):
         res_fallback = self._resolve(plain, "packages/sub")
         self.assertNotEqual(res_fallback.returncode, 0)
 
+    def test_rejects_symlinked_component_pyproject(self) -> None:
+        target = self.root / "outside-pyproject.toml"
+        target.write_text('[project]\nname = "outside"\n', encoding="utf-8", newline="\n")
+
+        # Root component (SOURCE_DIRECTORY=".") with symlinked pyproject.toml.
+        root_repo = self.root / "root-symlink"
+        root_repo.mkdir()
+        (root_repo / "uv.lock").write_text("version = 1\n", encoding="utf-8", newline="\n")
+        try:
+            (root_repo / "pyproject.toml").symlink_to(target)
+        except OSError as exc:
+            self.skipTest(f"symlinks unavailable on this host: {exc}")
+        res_root = self._resolve(root_repo, ".")
+        self.assertNotEqual(res_root.returncode, 0)
+        self.assertIn("refusing symlinked pyproject.toml", res_root.stderr)
+
+        # Nested standalone component with symlinked component-level pyproject.toml.
+        nested_repo = self.root / "nested-symlink"
+        nested_pkg = nested_repo / "packages" / "standalone"
+        nested_pkg.mkdir(parents=True)
+        (nested_repo / "pyproject.toml").write_text('[project]\nname = "repo"\n', encoding="utf-8", newline="\n")
+        (nested_pkg / "uv.lock").write_text("version = 1\n", encoding="utf-8", newline="\n")
+        (nested_pkg / "pyproject.toml").symlink_to(target)
+        res_nested = self._resolve(nested_repo, "packages/standalone")
+        self.assertNotEqual(res_nested.returncode, 0)
+        self.assertIn("refusing symlinked pyproject.toml", res_nested.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

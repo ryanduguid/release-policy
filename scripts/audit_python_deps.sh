@@ -60,6 +60,9 @@ except ValueError:
     fail(f"component directory escapes repository root: {source_dir}")
 if not component.is_dir():
     fail(f"component directory does not exist: {source_dir}")
+component_pyproject = component / "pyproject.toml"
+if component_pyproject.is_symlink():
+    fail(f"refusing symlinked pyproject.toml: {component_pyproject}")
 
 # Walk strict ancestors from nearest parent up to repo_root to detect uv workspaces.
 ancestors: list[Path] = []
