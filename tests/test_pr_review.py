@@ -21,7 +21,7 @@ import types
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from decimal import Decimal
-from http.client import IncompleteRead
+from http.client import HTTPResponse, IncompleteRead
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError, URLError
@@ -858,24 +858,24 @@ class ReviewBoundaryTests(unittest.TestCase):
                 self.assertFalse(boundary_token in logged, "boundary secret leaked to stderr")
                 self.assertFalse(boundary_token[:6] in logged, "partial boundary secret leaked to stderr")
 
-            # HTTPError, multibyte UTF-8 padding at both the 8,192-byte and truncated read boundaries.
+            # HTTPError, multibyte UTF-8 and JSON-escaped padding across read boundaries.
             long_non_pattern = "".join(("fixture", "-multibyte-", "credential", "-0000000001"))
-            for count, tail_token in (
-                (2725, b""),
-                (5760, b" " + other_gh.encode() + b" " + b"z" * 200),
+            for label, body in (
+                ("utf8-8k", ("\u2603" * 2725).encode("utf-8") + long_non_pattern.encode("utf-8")),
+                ("utf8-tail-token", ("\u2603" * 5760).encode("utf-8") + b" gh\\u0070_tail000000000000 " + b"z" * 200),
+                ("json-escaped-boundary", b"\\u0061" * 2899 + long_non_pattern.encode("utf-8")),
             ):
-                body = ("\u2603" * count).encode("utf-8") + long_non_pattern.encode("utf-8") + tail_token
                 with closing(HTTPError("url", 400, "Bad Request", {}, io.BytesIO(body))) as err:
                     opener.open.side_effect = err
                     captured = io.StringIO()
-                    with self.subTest(multibyte=count), redirect_stderr(captured), \
+                    with self.subTest(boundary_pad=label), redirect_stderr(captured), \
                             self.assertRaises(review.ReviewError) as caught:
                         review.request_json(review.ANTHROPIC_API + "messages", long_non_pattern)
                 self.assertEqual(str(caught.exception), "http_400")
                 logged = captured.getvalue()
                 self.assertIn("API error body:", logged)
-                self.assertFalse(long_non_pattern in logged, "multibyte boundary secret leaked")
-                self.assertFalse(long_non_pattern[:10] in logged, "partial multibyte boundary secret leaked")
+                self.assertFalse(long_non_pattern in logged, "boundary secret leaked")
+                self.assertFalse(long_non_pattern[:10] in logged, "partial boundary secret leaked")
                 self.assertFalse(other_gh in logged, "tail token leaked past truncated read boundary")
 
             # HTTPError, overlapping exact-key and pattern-based credential matches.
@@ -899,12 +899,25 @@ class ReviewBoundaryTests(unittest.TestCase):
                 for secret in forbidden:
                     self.assertFalse(secret in logged, "overlapping credential fragment leaked")
 
-            # HTTPError, JSON-escaped credentials (prefix and supplied key characters).
+            # HTTPError, JSON-escaped credentials (prefix, ordinary escapes, literal \uXXXX, surrogate pairs).
+            quote_key = "".join(("fix", '"quote', "-key01"))
+            slash_key = "".join(("fix", "\\slash", "-key02"))
+            literal_u_key = "".join(("fix", "\\u0074", "-key03"))
+            emoji_key = "".join(("fix", "\U0001f600", "-key04"))
             escaped_gh_body = f'{{"err":"gh\\u0070_{"escaped00"}{"0" * 12}"}}'.encode()
-            escaped_key_body = b'{"err":"fix\\u0074ure-nonpattern-secret0001"}'
             for label, key, raw_body, forbidden in (
                 ("escaped-prefix", "", escaped_gh_body, ("escaped00", "gh\\u0070_", "".join(("gh", "p_")))),
-                ("escaped-supplied", supplied_non_pattern, escaped_key_body, (supplied_non_pattern, "nonpattern-secret0001")),
+                ("escaped-supplied", supplied_non_pattern, b'{"err":"fix\\u0074ure-nonpattern-secret0001"}',
+                 (supplied_non_pattern, "nonpattern-secret0001")),
+                ("escaped-quote", quote_key, json.dumps({"err": quote_key}, separators=(",", ":")).encode(),
+                 (quote_key, 'quote-key01', '\\"quote')),
+                ("escaped-slash", slash_key, json.dumps({"err": slash_key}, separators=(",", ":")).encode(),
+                 (slash_key, "slash-key02")),
+                ("literal-unicode-raw", literal_u_key, f'{{"err":"{literal_u_key}"}}'.encode(), (literal_u_key, "-key03")),
+                ("literal-unicode-json", literal_u_key, json.dumps({"err": literal_u_key}, separators=(",", ":")).encode(),
+                 (literal_u_key, "-key03")),
+                ("surrogate-pair", emoji_key, json.dumps({"err": emoji_key}, separators=(",", ":"), ensure_ascii=True).encode(),
+                 (emoji_key, "-key04", "d83d", "de00")),
             ):
                 with closing(HTTPError("url", 400, "Bad Request", {}, io.BytesIO(raw_body))) as err:
                     opener.open.side_effect = err
@@ -916,7 +929,45 @@ class ReviewBoundaryTests(unittest.TestCase):
                 logged = captured.getvalue()
                 self.assertIn('{"err":"[redacted]"}', logged)
                 for secret in forbidden:
-                    self.assertFalse(secret in logged, "JSON-escaped credential leaked")
+                    self.assertFalse(secret in logged.lower() if secret.islower() else secret in logged,
+                                     "JSON-escaped credential leaked")
+
+            # HTTPError, real HTTPResponse with premature termination (short Content-Length) vs complete vs malformed.
+            class MemorySocket:
+                def __init__(self, wire: bytes) -> None:
+                    self._wire = wire
+
+                def makefile(self, mode: str) -> io.BytesIO:
+                    return io.BytesIO(self._wire)
+
+            partial_body = f'{{"err":"{long_non_pattern[:16]}'.encode()
+            complete_body = f'{{"err":"ok {long_non_pattern}"}}'.encode()
+            for label, wire, expect_empty in (
+                ("premature-eof",
+                 f"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {len(partial_body) + 50}\r\n\r\n".encode() + partial_body,
+                 True),
+                ("malformed-length",
+                 b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: invalid\r\n\r\n" + partial_body,
+                 True),
+                ("complete-length",
+                 f"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {len(complete_body)}\r\n\r\n".encode() + complete_body,
+                 False),
+            ):
+                resp = HTTPResponse(MemorySocket(wire))
+                resp.begin()
+                with closing(HTTPError("url", resp.status, resp.reason, resp.headers, resp)) as err:
+                    opener.open.side_effect = err
+                    captured = io.StringIO()
+                    with self.subTest(http_response=label), redirect_stderr(captured), \
+                            self.assertRaises(review.ReviewError) as caught:
+                        review.request_json("https://api.github.com/test", long_non_pattern)
+                self.assertEqual(str(caught.exception), "http_502")
+                logged = captured.getvalue()
+                if expect_empty:
+                    self.assertEqual(logged, "")
+                else:
+                    self.assertIn('{"err":"ok [redacted]"}', logged)
+                self.assertFalse(long_non_pattern[:10] in logged, "premature HTTPResponse leaked partial credential")
 
             # HTTPError, multiline, consecutive-colon, and legacy workflow command neutralisation.
             multiline = (

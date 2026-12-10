@@ -324,16 +324,16 @@ run() { # <label> <base> <head> <expect> [event] [path prefix]
   set -e
   rm -rf "$tmp"
   findings=$(grep -c 'git\.sha \.' "$out" || true)
-  local unredacted=0 scrubbed
+  local unredacted=0
   case "$4" in
     leak) [ "$code" -ne 0 ] && [ "$findings" -gt 0 ] && matched=1 ;;
     clean-fail) [ "$code" -ne 0 ] && [ "$findings" -eq 0 ] && matched=1 ;;
     pass) [ "$code" -eq 0 ] && matched=1 ;;
   esac
   # Check every outcome (leak, clean-fail, pass) for formatted and normalised
-  # canary values, excluding scan.sh's own fixed guidance line for broken configs.
-  scrubbed=$(grep -Ev '^::error::.*no allowlist for the fabricated ABN ' "$out" || true)
-  if printf '%s\n' "$scrubbed" | grep -Fq \
+  # canary values, removing only scan.sh's exact fixed guidance substring and
+  # using binary-safe matching (for fixtures containing NUL bytes).
+  if LC_ALL=C sed "s/no allowlist for the fabricated ABN ${canary_abn}\.//g" "$out" | grep -aFq \
     -e "$canary_abn" -e "$canary_abn_compact" \
     -e "$canary_tfn" -e "$canary_tfn_compact" \
     -e "$canary_aws"; then

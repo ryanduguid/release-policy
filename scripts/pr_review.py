@@ -50,7 +50,9 @@ BLANK_LINES = re.compile(r"\n[ \t\r]*+(?=\n)")
 COPY_STRETCH_BYTES = 16_000
 MAX_RESPONSE_BYTES = 12_000_000
 _SECRET_TOKEN = re.compile(r"(?:sk-ant-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+")
-_JSON_UNICODE_ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})")
+_JSON_ESCAPE = re.compile(
+    r"\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\"\\/bfnrt])"
+)
 _WORKFLOW_DELIM = re.compile(r":{2,}|#{2,}\[")
 _MONEY = Context(prec=700)
 Fetch = Callable[[str], Any]
@@ -104,21 +106,8 @@ class KeepAliveHTTPSHandler(HTTPSHandler):
         return self.do_open(KeepAliveConnection, req)
 
 
-def _sanitised_api_error(error: HTTPError, key: str) -> str:
-    """Bounded single-line API error text for the log, without credentials."""
-    read_limit = 16384 + max(len(key.encode("utf-8")) * 6, 1024)
-    try:
-        raw = error.read(read_limit + 1)
-    except (OSError, HTTPException, ValueError):
-        return ""
-    truncated = len(raw) > read_limit
-    if truncated:
-        raw = raw[:read_limit]
-    text = _JSON_UNICODE_ESCAPE.sub(
-        lambda m: chr(int(m[1], 16)).encode("utf-8", "replace").decode("utf-8"),
-        raw.decode("utf-8", "replace"),
-    )
-    safe_len = max(0, len(text) - (len(key) + 256)) if truncated else len(text)
+def _redact_spans(text: str, key: str, safe_len: int) -> str:
+    """Replace all overlapping secret-pattern and exact-key spans up to safe_len."""
     spans = [match.span() for match in _SECRET_TOKEN.finditer(text)]
     if key:
         spans.extend((match.start(), match.start() + len(key))
@@ -138,7 +127,37 @@ def _sanitised_api_error(error: HTTPError, key: str) -> str:
         out.append("[redacted]")
         pos = end
     out.append(text[pos:safe_len])
-    collapsed = " ".join("".join(out).splitlines())
+    return "".join(out)
+
+
+def _sanitised_api_error(error: HTTPError, key: str) -> str:
+    """Bounded single-line API error text for the log, without credentials."""
+    read_limit = 16384 + max(len(key.encode("utf-8")) * 6, 1024)
+    try:
+        raw = error.read(read_limit + 1)
+    except (OSError, HTTPException, ValueError):
+        return ""
+    truncated = len(raw) > read_limit
+    if truncated:
+        raw = raw[:read_limit]
+    declared = error.headers.get("Content-Length") if error.headers else None
+    if not truncated and declared is not None:
+        try:
+            expected_bytes = int(declared)
+        except ValueError:
+            return ""
+        if len(raw) < expected_bytes:
+            return ""
+    raw_text = raw.decode("utf-8", "replace")
+    # Redact literal matches first (for keys containing backslashes or \uXXXX),
+    # then decode JSON escapes (including surrogate pairs) and redact again.
+    lit_redacted = _redact_spans(raw_text, key, len(raw_text))
+    text = _JSON_ESCAPE.sub(
+        lambda m: json.loads(f'"{m[0]}"').encode("utf-8", "replace").decode("utf-8"),
+        lit_redacted,
+    )
+    safe_len = max(0, len(text) - (len(key) + 256)) if truncated else len(text)
+    collapsed = " ".join(_redact_spans(text, key, safe_len).splitlines())
     return _WORKFLOW_DELIM.sub(lambda m: " ".join(m[0]), collapsed)[:4096]
 
 
