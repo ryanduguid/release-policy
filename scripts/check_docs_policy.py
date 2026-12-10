@@ -9,7 +9,7 @@ import argparse
 import json
 import os
 import re
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -22,33 +22,13 @@ SCHEMA = "release-policy.documentation-check.v1"
 DEFAULT_EXEMPT_DIRS = ("stubs",)
 DEFAULT_REQUIRED_SECTIONS = ("Purpose", "Overview", "Related docs", "Notes")
 IGNORED_WALK_DIRS = frozenset(
-    {
-        ".git",
-        ".worktrees",
-        ".workingtrees",
-        "node_modules",
-        "__pycache__",
-        "target",
-        ".venv",
-        "venv",
-        "dist",
-        "build",
-    }
+    {".git", ".worktrees", ".workingtrees", "node_modules", "__pycache__", "target", ".venv", "venv", "dist", "build"}
 )
 CONFIG_KEYS = frozenset(
     {
-        "version",
-        "profile",
-        "docs_root",
-        "root_index",
-        "folder_index",
-        "required_paths",
-        "index_exempt_directories",
-        "section_exemptions",
-        "required_sections",
-        "baseline",
-        "coverage",
-        "change_rules",
+        "version", "profile", "docs_root", "root_index", "folder_index", "required_paths",
+        "index_exempt_directories", "section_exemptions", "required_sections", "baseline",
+        "coverage", "change_rules",
     }
 )
 MAPPING_RULE_KEYS = frozenset({"paths", "docs"})
@@ -166,37 +146,29 @@ def _mapping_rules(raw: Any, field_name: str) -> tuple[MappingRule, ...]:
 def load_config(repo_root: Path, config_path: str) -> Config:
     resolved = _resolve_within_repo(repo_root, config_path, "config")
     raw = _load_json_strict(
-        resolved,
-        f"missing configuration: {config_path}",
-        f"invalid JSON in {config_path}",
+        resolved, f"missing configuration: {config_path}", f"invalid JSON in {config_path}"
     )
     if not isinstance(raw, dict):
         raise ValueError("configuration root must be an object")
     _reject_unknown_keys(raw, CONFIG_KEYS, "configuration")
-
     version = raw.get("version")
-    if type(version) is not int or version != 1:
+    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
         raise ValueError(f"unsupported configuration version: {version!r}")
-
     for key in ("profile", "docs_root", "root_index", "folder_index"):
         val = raw.get(key)
         if not isinstance(val, str) or not val:
             raise ValueError(f"{key} must be a non-empty string")
-
     _resolve_within_repo(repo_root, raw["docs_root"], "docs_root")
     _resolve_within_repo(repo_root, raw["root_index"], "root_index")
     _validate_folder_index(raw["folder_index"])
-
     baseline = raw.get("baseline")
     if baseline is not None:
         if not isinstance(baseline, str) or not baseline:
             raise ValueError("baseline must be a non-empty string when set")
         _resolve_within_repo(repo_root, baseline, "baseline")
-
     required_paths = _strings(raw.get("required_paths"), "required_paths")
     for req in required_paths:
         _resolve_within_repo(repo_root, req, "required_paths")
-
     return Config(
         version=version,
         profile=raw["profile"],
@@ -205,15 +177,11 @@ def load_config(repo_root: Path, config_path: str) -> Config:
         folder_index=raw["folder_index"],
         required_paths=required_paths,
         index_exempt_directories=_strings(
-            raw.get("index_exempt_directories"),
-            "index_exempt_directories",
-            DEFAULT_EXEMPT_DIRS,
+            raw.get("index_exempt_directories"), "index_exempt_directories", DEFAULT_EXEMPT_DIRS
         ),
         section_exemptions=_strings(raw.get("section_exemptions"), "section_exemptions"),
         required_sections=_strings(
-            raw.get("required_sections"),
-            "required_sections",
-            DEFAULT_REQUIRED_SECTIONS,
+            raw.get("required_sections"), "required_sections", DEFAULT_REQUIRED_SECTIONS
         ),
         baseline=baseline,
         coverage=_mapping_rules(raw.get("coverage"), "coverage"),
@@ -222,21 +190,17 @@ def load_config(repo_root: Path, config_path: str) -> Config:
 
 
 def _segment_match(text: str, pattern: str) -> bool:
-    ti = pi = 0
+    ti = pi = star_ti = 0
     star_pi = -1
-    star_ti = 0
     tlen, plen = len(text), len(pattern)
     while ti < tlen:
         if pi < plen and (pattern[pi] == "?" or pattern[pi] == text[ti]):
             ti += 1
             pi += 1
         elif pi < plen and pattern[pi] == "*":
-            star_pi = pi
-            star_ti = ti
-            pi += 1
+            star_pi, star_ti, pi = pi, ti, pi + 1
         elif star_pi != -1:
-            pi = star_pi + 1
-            star_ti += 1
+            pi, star_ti = star_pi + 1, star_ti + 1
             ti = star_ti
         else:
             return False
@@ -246,8 +210,7 @@ def _segment_match(text: str, pattern: str) -> bool:
 
 
 def glob_match(path: str, pattern: str) -> bool:
-    path_segs = tuple(path.split("/"))
-    pat_segs = tuple(pattern.split("/"))
+    path_segs, pat_segs = tuple(path.split("/")), tuple(pattern.split("/"))
 
     @lru_cache(maxsize=None)
     def _match(pi: int, qi: int) -> bool:
@@ -270,8 +233,7 @@ def matches_any(path: str, patterns: tuple[str, ...]) -> bool:
 
 def _strip_inline_code(line: str) -> str:
     out: list[str] = []
-    i = 0
-    n = len(line)
+    i, n = 0, len(line)
     while i < n:
         if line[i] != "`":
             out.append(line[i])
@@ -295,8 +257,7 @@ def _strip_inline_code(line: str) -> str:
 
 
 def normalize_heading(value: str) -> str:
-    cleaned = re.sub(r"[`*_~]", "", value)
-    return " ".join(cleaned.strip().lower().split())
+    return " ".join(re.sub(r"[`*_~]", "", value).strip().lower().split())
 
 
 def parse_markdown(text: str) -> tuple[set[str], list[str]]:
@@ -304,14 +265,12 @@ def parse_markdown(text: str) -> tuple[set[str], list[str]]:
     found_targets: list[str] = []
     fence_char: str | None = None
     fence_length = 0
-
     for line in text.splitlines():
         if fence_char is None:
             open_match = FENCE_OPEN_RE.match(line)
             if open_match:
                 marker = open_match.group(0).lstrip(" ")
-                fence_char = marker[0]
-                fence_length = len(marker)
+                fence_char, fence_length = marker[0], len(marker)
                 continue
         else:
             stripped = line.lstrip(" ")
@@ -320,23 +279,18 @@ def parse_markdown(text: str) -> tuple[set[str], list[str]]:
                 and stripped.startswith(fence_char * fence_length)
                 and not stripped.lstrip(fence_char).strip()
             ):
-                fence_char = None
-                fence_length = 0
+                fence_char, fence_length = None, 0
             continue
-
         heading_match = HEADING_RE.match(line)
         if heading_match:
-            raw_heading = heading_match.group(1).rstrip(" \t").rstrip("#").rstrip(" \t")
-            found_headings.add(normalize_heading(raw_heading))
-        prose = _strip_inline_code(line)
-        for link_match in LINK_RE.finditer(prose):
+            found_headings.add(normalize_heading(heading_match.group(1).rstrip(" \t").rstrip("#").rstrip(" \t")))
+        for link_match in LINK_RE.finditer(_strip_inline_code(line)):
             target = link_match.group(1).strip()
             if target.startswith("<") and target.endswith(">"):
                 target = target[1:-1]
             elif ' "' in target or " '" in target:
                 target = target.split(maxsplit=1)[0]
             found_targets.append(target)
-
     return found_headings, found_targets
 
 
@@ -349,9 +303,7 @@ def local_target(source: Path, target: str, repo_root: Path) -> tuple[Path | Non
     if cleaned.startswith(("/", "\\")) or Path(cleaned).is_absolute():
         return None, True
     candidate = (source.parent / cleaned).resolve()
-    if not candidate.is_relative_to(repo_root):
-        return candidate, True
-    return candidate, False
+    return (candidate, not candidate.is_relative_to(repo_root))
 
 
 def all_repo_paths(repo_root: Path) -> list[str]:
@@ -359,10 +311,8 @@ def all_repo_paths(repo_root: Path) -> list[str]:
     for dirpath, dirnames, filenames in os.walk(repo_root):
         dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_WALK_DIRS)
         base = Path(dirpath)
-        for name in sorted(dirnames):
-            result.append((base / name).relative_to(repo_root).as_posix())
-        for name in sorted(filenames):
-            result.append((base / name).relative_to(repo_root).as_posix())
+        result.extend((base / name).relative_to(repo_root).as_posix() for name in sorted(dirnames))
+        result.extend((base / name).relative_to(repo_root).as_posix() for name in sorted(filenames))
     return sorted(result)
 
 
@@ -376,29 +326,32 @@ def audit_required_paths(repo_root: Path, config: Config) -> list[Finding]:
 
 def _expected_index(repo_root: Path, directory: Path, config: Config) -> Path:
     docs_root = (repo_root / config.docs_root).resolve()
-    if directory.resolve() == docs_root:
-        return (repo_root / config.root_index).resolve()
-    return directory / config.folder_index
+    return (repo_root / config.root_index).resolve() if directory.resolve() == docs_root else directory / config.folder_index
+
+
+def _get_parsed(path: Path, cache: dict[Path, tuple[set[str], list[str]]]) -> tuple[set[str], list[str]]:
+    resolved = path.resolve()
+    cached = cache.get(resolved)
+    if cached is None:
+        cached = parse_markdown(resolved.read_text(encoding="utf-8"))
+        cache[resolved] = cached
+    return cached
 
 
 def _audit_one_index(
-    repo_root: Path,
-    directory: Path,
-    config: Config,
-    parsed_cache: dict[Path, tuple[set[str], list[str]]],
+    repo_root: Path, directory: Path, config: Config, parsed_cache: dict[Path, tuple[set[str], list[str]]]
 ) -> list[Finding]:
     index = _expected_index(repo_root, directory, config)
     index_rel = index.relative_to(repo_root).as_posix()
     if not index.is_file():
         return [Finding("missing-index", index_rel, "documentation folder lacks its configured index")]
-
     _, targets = _get_parsed(index, parsed_cache)
-    linked: set[str] = set()
-    for target in targets:
-        candidate, escaped = local_target(index, target, repo_root)
-        if candidate is not None and not escaped:
-            linked.add(candidate.relative_to(repo_root).as_posix())
-
+    linked = {
+        c.relative_to(repo_root).as_posix()
+        for t in targets
+        for c, esc in (local_target(index, t, repo_root),)
+        if c is not None and not esc
+    }
     exempt = set(config.index_exempt_directories)
     findings: list[Finding] = []
     for child in sorted(directory.iterdir()):
@@ -409,56 +362,34 @@ def _audit_one_index(
             if child_rel not in linked:
                 findings.append(Finding("unindexed-document", child_rel, f"not linked from {index_rel}"))
         elif child.is_dir() and child.name not in exempt:
-            child_index = _expected_index(repo_root, child, config)
-            child_index_rel = child_index.relative_to(repo_root).as_posix()
+            child_index_rel = _expected_index(repo_root, child, config).relative_to(repo_root).as_posix()
             if child_index_rel not in linked:
-                findings.append(
-                    Finding("unindexed-folder", child_rel, f"folder index not linked from {index_rel}")
-                )
+                findings.append(Finding("unindexed-folder", child_rel, f"folder index not linked from {index_rel}"))
     return findings
-
-
-def _get_parsed(
-    path: Path, cache: dict[Path, tuple[set[str], list[str]]]
-) -> tuple[set[str], list[str]]:
-    resolved = path.resolve()
-    cached = cache.get(resolved)
-    if cached is None:
-        cached = parse_markdown(resolved.read_text(encoding="utf-8"))
-        cache[resolved] = cached
-    return cached
 
 
 def _walk_docs_markdown(docs_root: Path) -> list[Path]:
     files: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(docs_root):
-        dirnames[:] = sorted(
-            d for d in dirnames if not d.startswith(".") and d not in IGNORED_WALK_DIRS
-        )
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in IGNORED_WALK_DIRS)
         base = Path(dirpath)
-        for name in sorted(filenames):
-            if name.lower().endswith(".md"):
-                files.append(base / name)
+        files.extend(base / name for name in sorted(filenames) if name.lower().endswith(".md"))
     return sorted(files)
 
 
 def audit_indexes(
-    repo_root: Path,
-    config: Config,
-    parsed_cache: dict[Path, tuple[set[str], list[str]]],
+    repo_root: Path, config: Config, parsed_cache: dict[Path, tuple[set[str], list[str]]]
 ) -> list[Finding]:
     docs_root = (repo_root / config.docs_root).resolve()
     if not docs_root.is_dir():
         return [Finding("missing-docs-root", config.docs_root, "configured docs root does not exist")]
-
     exempt = set(config.index_exempt_directories)
-    findings: list[Finding] = []
     directories: list[Path] = []
     for dirpath, dirnames, _ in os.walk(docs_root):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in exempt)
-        base = Path(dirpath)
-        if base != docs_root:
-            directories.append(base)
+        if Path(dirpath) != docs_root:
+            directories.append(Path(dirpath))
+    findings: list[Finding] = []
     for directory in sorted(directories):
         findings.extend(_audit_one_index(repo_root, directory, config, parsed_cache))
     findings.extend(_audit_one_index(repo_root, docs_root, config, parsed_cache))
@@ -466,14 +397,11 @@ def audit_indexes(
 
 
 def audit_links_and_sections(
-    repo_root: Path,
-    config: Config,
-    parsed_cache: dict[Path, tuple[set[str], list[str]]],
+    repo_root: Path, config: Config, parsed_cache: dict[Path, tuple[set[str], list[str]]]
 ) -> list[Finding]:
     docs_root = (repo_root / config.docs_root).resolve()
     if not docs_root.is_dir():
         return []
-
     findings: list[Finding] = []
     required = {normalize_heading(section): section for section in config.required_sections}
     for source in _walk_docs_markdown(docs_root):
@@ -485,12 +413,7 @@ def audit_links_and_sections(
                 findings.append(Finding("broken-link", relative, f"target escapes repository: {target}"))
             elif candidate is not None and not candidate.exists():
                 findings.append(Finding("broken-link", relative, f"target does not exist: {target}"))
-
-        if (
-            relative == config.root_index
-            or source.name == config.folder_index
-            or matches_any(relative, config.section_exemptions)
-        ):
+        if relative == config.root_index or source.name == config.folder_index or matches_any(relative, config.section_exemptions):
             continue
         for normalized, display in required.items():
             if normalized not in present_headings:
@@ -499,28 +422,15 @@ def audit_links_and_sections(
 
 
 def audit_coverage(config: Config, paths: list[str]) -> list[Finding]:
-    findings: list[Finding] = []
-    for index, rule in enumerate(config.coverage, start=1):
-        if not any(matches_any(p, rule.paths) for p in paths):
-            continue
-        if not any(matches_any(p, rule.docs) for p in paths):
-            findings.append(
-                Finding(
-                    "missing-coverage-owner",
-                    f"coverage[{index}]",
-                    f"no documentation matches configured owners: {', '.join(rule.docs)}",
-                )
-            )
-    return findings
+    return [
+        Finding("missing-coverage-owner", f"coverage[{index}]", f"no documentation matches configured owners: {', '.join(rule.docs)}")
+        for index, rule in enumerate(config.coverage, start=1)
+        if any(matches_any(p, rule.paths) for p in paths) and not any(matches_any(p, rule.docs) for p in paths)
+    ]
 
 
 def _run_git_bytes(repo_root: Path, args: list[str]) -> bytes:
-    result = subprocess.run(
-        ["git", *args],
-        cwd=repo_root,
-        capture_output=True,
-        check=False,
-    )
+    result = subprocess.run(["git", *args], cwd=repo_root, capture_output=True, check=False)  # nosec B603 B607
     if result.returncode != 0:
         err = result.stderr.decode("utf-8", errors="replace").strip()
         raise ValueError(err or f"git {' '.join(args)} failed")
@@ -530,11 +440,9 @@ def _run_git_bytes(repo_root: Path, args: list[str]) -> bytes:
 def resolve_commit(repo_root: Path, revision: str) -> str:
     if not REVISION_RE.match(revision):
         raise ValueError(f"revision is not a commit in this checkout: {revision}")
-    result = subprocess.run(  # NOSONAR: argument list with --end-of-options and allowlisted revision
+    result = subprocess.run(  # NOSONAR  # nosec B603 B607
         ["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
-        cwd=repo_root,
-        capture_output=True,
-        check=False,
+        cwd=repo_root, capture_output=True, check=False,
     )
     sha = result.stdout.decode("utf-8", errors="replace").strip()
     if result.returncode != 0 or not COMMIT_SHA_RE.match(sha):
@@ -548,8 +456,7 @@ def _split_nul_paths(raw: bytes) -> list[str]:
 
 def changed_paths(repo_root: Path, base: str) -> list[str]:
     resolved = resolve_commit(repo_root, base)
-    raw = _run_git_bytes(repo_root, ["diff", "--name-only", "-z", f"{resolved}...HEAD"])
-    return sorted(set(_split_nul_paths(raw)))
+    return sorted(set(_split_nul_paths(_run_git_bytes(repo_root, ["diff", "--name-only", "-z", f"{resolved}...HEAD"]))))
 
 
 def working_tree_paths(repo_root: Path) -> list[str]:
@@ -562,27 +469,16 @@ def audit_change_impact(changed: list[str], rules: tuple[MappingRule, ...]) -> l
     findings: list[Finding] = []
     for index, rule in enumerate(rules, start=1):
         code_changes = [path for path in changed if matches_any(path, rule.paths)]
-        if not code_changes or any(matches_any(path, rule.docs) for path in changed):
-            continue
-        findings.append(
-            Finding(
-                "missing-documentation-impact",
-                f"change_rules[{index}]",
-                f"changes to {', '.join(code_changes[:5])} require one of: {', '.join(rule.docs)}",
+        if code_changes and not any(matches_any(path, rule.docs) for path in changed):
+            findings.append(
+                Finding("missing-documentation-impact", f"change_rules[{index}]", f"changes to {', '.join(code_changes[:5])} require one of: {', '.join(rule.docs)}")
             )
-        )
     return findings
 
 
-def audit(
-    repo_root: Path,
-    config: Config,
-    changed_from: str | None = None,
-    working_tree: bool = False,
-) -> list[Finding]:
+def audit(repo_root: Path, config: Config, changed_from: str | None = None, working_tree: bool = False) -> list[Finding]:
     parsed_cache: dict[Path, tuple[set[str], list[str]]] = {}
-    findings: list[Finding] = []
-    findings.extend(audit_required_paths(repo_root, config))
+    findings = audit_required_paths(repo_root, config)
     findings.extend(audit_indexes(repo_root, config, parsed_cache))
     findings.extend(audit_links_and_sections(repo_root, config, parsed_cache))
     if config.coverage:
@@ -601,15 +497,13 @@ def finding_key(finding: Finding) -> FindingKey:
 def load_baseline(repo_root: Path, relative_path: str) -> set[FindingKey]:
     resolved = _resolve_within_repo(repo_root, relative_path, "baseline")
     raw = _load_json_strict(
-        resolved,
-        f"missing documentation baseline: {relative_path}",
-        f"invalid JSON in documentation baseline {relative_path}",
+        resolved, f"missing documentation baseline: {relative_path}", f"invalid JSON in documentation baseline {relative_path}"
     )
     if not isinstance(raw, dict):
         raise ValueError(f"unsupported documentation baseline: {relative_path}")
     _reject_unknown_keys(raw, BASELINE_KEYS, "documentation baseline")
     version = raw.get("version")
-    if type(version) is not int or version != 1:
+    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
         raise ValueError(f"unsupported documentation baseline: {relative_path}")
     items = raw.get("findings")
     if not isinstance(items, list):
@@ -619,48 +513,23 @@ def load_baseline(repo_root: Path, relative_path: str) -> set[FindingKey]:
         if not isinstance(item, dict):
             raise ValueError(f"documentation baseline finding {index} must be an object")
         _reject_unknown_keys(item, FINDING_KEYS, f"documentation baseline finding {index}")
-        code = item.get("code")
-        path = item.get("path")
-        message = item.get("message")
-        if (
-            not isinstance(code, str)
-            or not code
-            or not isinstance(path, str)
-            or not path
-            or not isinstance(message, str)
-            or not message
-        ):
+        code, path, message = item.get("code"), item.get("path"), item.get("message")
+        if not all(isinstance(v, str) and v for v in (code, path, message)):
             raise ValueError(f"documentation baseline finding {index} is incomplete")
-        result.add((code, path, message))
+        result.add((str(code), str(path), str(message)))
     return result
 
 
 def write_baseline(path: Path, findings: list[Finding]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = (
-        json.dumps(
-            {
-                "version": 1,
-                "findings": [
-                    {"code": f.code, "message": f.message, "path": f.path}
-                    for f in sorted(findings)
-                ],
-            },
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n"
-    )
+    payload = json.dumps(
+        {"version": 1, "findings": [{"code": f.code, "message": f.message, "path": f.path} for f in sorted(findings)]},
+        indent=2, sort_keys=True,
+    ) + "\n"
     tmp_path: str | None = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=".docs-baseline-",
-            suffix=".tmp",
-            delete=False,
-            newline="\n",
+            mode="w", encoding="utf-8", dir=path.parent, prefix=".docs-baseline-", suffix=".tmp", delete=False, newline="\n"
         ) as handle:
             tmp_path = handle.name
             handle.write(payload)
@@ -672,61 +541,51 @@ def write_baseline(path: Path, findings: list[Finding]) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Check repository documentation compliance",
-        allow_abbrev=False,
-    )
+    parser = argparse.ArgumentParser(description="Check repository documentation compliance", allow_abbrev=False)
     parser.add_argument("--repo", default=".", help="repository root")
-    parser.add_argument(
-        "--config",
-        default="docs-standard.json",
-        help="repository-relative configuration path",
-    )
+    parser.add_argument("--config", default="docs-standard.json", help="repository-relative configuration path")
     parser.add_argument("--changed-from", help="git base revision for change-impact checks")
-    parser.add_argument(
-        "--working-tree",
-        action="store_true",
-        help="check change-impact rules against uncommitted working-tree changes",
-    )
-    parser.add_argument(
-        "--write-baseline",
-        help="write current findings to this repository-relative baseline path",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        dest="as_json",
-        help="emit machine-readable output",
-    )
+    parser.add_argument("--working-tree", action="store_true", help="check change-impact rules against working tree")
+    parser.add_argument("--write-baseline", help="write current findings to this repository-relative baseline path")
+    parser.add_argument("--json", action="store_true", dest="as_json", help="emit machine-readable output")
     return parser
+
+
+def _render_output(
+    as_json: bool, repo_root: Path, profile: str, findings: list[Finding], suppressed: int, stale_baseline: int
+) -> None:
+    if as_json:
+        print(json.dumps({
+            "schema": SCHEMA, "repository": str(repo_root), "profile": profile, "passed": not findings,
+            "baselined_findings": suppressed, "stale_baseline_entries": stale_baseline,
+            "findings": [{"code": f.code, "message": f.message, "path": f.path} for f in findings],
+        }, indent=2, sort_keys=True))
+    elif findings:
+        for finding in findings:
+            print(f"{finding.code}: {finding.path}: {finding.message}")
+        suffix = f", {suppressed} baselined" if suppressed else ""
+        print(f"documentation check: {len(findings)} new finding(s){suffix}")
+    else:
+        details = [f"{suppressed} baselined legacy finding(s)"] if suppressed else []
+        if stale_baseline:
+            details.append(f"{stale_baseline} stale baseline {'entry' if stale_baseline == 1 else 'entries'}")
+        suffix = f"; {', '.join(details)}" if details else ""
+        print(f"documentation check: passed ({profile}{suffix})")
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.changed_from is not None and args.working_tree:
-        print(
-            "documentation check failed: --changed-from and --working-tree cannot be used together",
-            file=sys.stderr,
-        )
+        print("documentation check failed: --changed-from and --working-tree cannot be used together", file=sys.stderr)
         return 2
-
     repo_root = Path(args.repo).resolve()
     try:
         config = load_config(repo_root, args.config)
-        all_findings = audit(
-            repo_root,
-            config,
-            changed_from=args.changed_from,
-            working_tree=args.working_tree,
-        )
+        all_findings = audit(repo_root, config, changed_from=args.changed_from, working_tree=args.working_tree)
         if args.write_baseline is not None:
-            baseline_path = _resolve_within_repo(repo_root, args.write_baseline, "write-baseline")
-            write_baseline(baseline_path, all_findings)
-            print(
-                f"documentation baseline: wrote {len(all_findings)} finding(s) to {args.write_baseline}"
-            )
+            write_baseline(_resolve_within_repo(repo_root, args.write_baseline, "write-baseline"), all_findings)
+            print(f"documentation baseline: wrote {len(all_findings)} finding(s) to {args.write_baseline}")
             return 0
-
         baseline_keys = load_baseline(repo_root, config.baseline) if config.baseline else set()
         findings = [f for f in all_findings if finding_key(f) not in baseline_keys]
         suppressed = len(all_findings) - len(findings)
@@ -734,39 +593,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as error:
         print(f"documentation check failed: {error}", file=sys.stderr)
         return 2
-
-    if args.as_json:
-        print(
-            json.dumps(
-                {
-                    "schema": SCHEMA,
-                    "repository": str(repo_root),
-                    "profile": config.profile,
-                    "passed": not findings,
-                    "baselined_findings": suppressed,
-                    "stale_baseline_entries": stale_baseline,
-                    "findings": [
-                        {"code": f.code, "message": f.message, "path": f.path} for f in findings
-                    ],
-                },
-                indent=2,
-                sort_keys=True,
-            )
-        )
-    elif findings:
-        for finding in findings:
-            print(f"{finding.code}: {finding.path}: {finding.message}")
-        suffix = f", {suppressed} baselined" if suppressed else ""
-        print(f"documentation check: {len(findings)} new finding(s){suffix}")
-    else:
-        details: list[str] = []
-        if suppressed:
-            details.append(f"{suppressed} baselined legacy finding(s)")
-        if stale_baseline:
-            noun = "entry" if stale_baseline == 1 else "entries"
-            details.append(f"{stale_baseline} stale baseline {noun}")
-        suffix = f"; {', '.join(details)}" if details else ""
-        print(f"documentation check: passed ({config.profile}{suffix})")
+    _render_output(args.as_json, repo_root, config.profile, findings, suppressed, stale_baseline)
     return 1 if findings else 0
 
 
