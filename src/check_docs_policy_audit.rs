@@ -4,7 +4,7 @@
 //! Repository audit rules for `check-docs-policy`.
 
 use crate::check_docs_policy::{Config, Finding, MappingRule};
-use crate::check_docs_policy_io::{canonical_path, to_posix_rel};
+use crate::check_docs_policy_io::{canonical_path, io_err, to_posix_rel};
 use crate::check_docs_policy_md::{local_target, matches_any, normalize_heading, parse_markdown};
 use crate::{Result, common::run, git_revision::resolve_commit};
 use std::collections::{BTreeSet, HashMap};
@@ -27,10 +27,10 @@ const IGNORED_WALK_DIRS: &[&str] = &[
 pub(crate) type ParsedCache = HashMap<PathBuf, (BTreeSet<String>, Vec<String>)>;
 
 fn sorted_dir_entries(dir: &Path) -> Result<Vec<fs::DirEntry>> {
-    let mut entries: Vec<_> = fs::read_dir(dir)
-        .map_err(|e| e.to_string())?
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+    let iter = fs::read_dir(dir).map_err(io_err)?;
+    let mut entries: Vec<_> = iter
+        .collect::<std::result::Result<_, _>>()
+        .map_err(io_err)?;
     entries.sort_by_key(|e| e.file_name());
     Ok(entries)
 }
@@ -330,11 +330,8 @@ fn run_git_nul(repo_root: &Path, args: &[&str]) -> Result<Vec<String>> {
     let out = run(repo_root, "git", args)?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-        return Err(if err.is_empty() {
-            format!("git {} failed", args.join(" "))
-        } else {
-            err
-        });
+        let fallback = format!("git {} failed", args.join(" "));
+        return Err(if err.is_empty() { fallback } else { err });
     }
     let mut paths = Vec::new();
     for chunk in out.stdout.split(|&b| b == 0) {
@@ -428,4 +425,14 @@ pub fn audit(
         ));
     }
     Ok(findings.into_iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sorted_dir_entries_reports_missing_dir() {
+        assert!(sorted_dir_entries(Path::new("nonexistent-dir-for-test")).is_err());
+    }
 }

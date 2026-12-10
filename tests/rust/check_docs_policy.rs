@@ -462,3 +462,25 @@ fn missing_docs_root_and_validation_errors() {
         assert!(err.contains(expected), "got: {err}");
     }
 }
+
+#[test]
+fn edge_cases_and_io_errors() {
+    let repo = make_clean_repo();
+    let root = repo.root().to_string_lossy().into_owned();
+    repo.write(
+        "docs/INDEX.md",
+        "# Docs\n- [Ext](https://example.com)\n- [Guide](guide%2Emd)\n- [Sub](sub/INDEX.md)\n- [ADR](adr/INDEX.md)\n",
+    );
+    repo.write("docs/notes.txt", "ignored non-md\n");
+    repo.commit("init");
+    repo.write("src/app.py", "x = 2\n");
+    repo.write("docs/guide.md", valid_doc("Guide", "Updated.\n"));
+    let (code, _, _) = assert_parity(&["--repo", &root, "--working-tree"]);
+    assert_eq!(code, 0);
+
+    let mut cfg = base_config();
+    cfg["docs_root"] = json!("README.md");
+    repo.write("docs-standard.json", cfg.to_string());
+    let (code, _, _) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 1);
+}

@@ -98,6 +98,10 @@ fn normalize_lexical(path: &Path) -> PathBuf {
     out
 }
 
+pub(crate) fn io_err(e: std::io::Error) -> String {
+    e.to_string()
+}
+
 pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
     let mut existing = path.to_path_buf();
     let mut tail = Vec::new();
@@ -106,9 +110,7 @@ pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
             break;
         };
         tail.push(name.to_os_string());
-        if !existing.pop() {
-            break;
-        }
+        let _ = existing.pop();
     }
     let mut base = if existing.exists() {
         strip_verbatim(fs::canonicalize(&existing).map_err(|e| e.to_string())?)
@@ -180,4 +182,43 @@ pub(crate) fn reject_unknown_keys(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    #[test]
+    fn strict_json_and_path_helpers_cover_edge_cases() {
+        let f = StrictJson::deserialize(
+            serde::de::value::F64Deserializer::<serde::de::value::Error>::new(1.5),
+        )
+        .unwrap();
+        assert_eq!(f.0, Value::from(1.5));
+        let bad_de = serde::de::value::BytesDeserializer::<serde::de::value::Error>::new(b"x");
+        assert!(StrictJson::deserialize(bad_de).is_err());
+
+        assert_eq!(
+            normalize_lexical(Path::new("./a/b/../c")),
+            PathBuf::from("a/c")
+        );
+        assert_eq!(canonical_path(Path::new("")).unwrap(), PathBuf::new());
+        assert!(to_posix_rel(Path::new("/outside"), Path::new("/repo")).is_err());
+
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(load_json_strict(tmp.path(), "missing", "invalid").is_err());
+
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                strip_verbatim(PathBuf::from("\\\\?\\UNC\\srv\\share")),
+                PathBuf::from("\\\\srv\\share")
+            );
+            assert_eq!(
+                strip_verbatim(PathBuf::from("C:\\plain")),
+                PathBuf::from("C:\\plain")
+            );
+        }
+    }
 }

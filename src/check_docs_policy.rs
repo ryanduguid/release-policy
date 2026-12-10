@@ -6,7 +6,7 @@
 use crate::Result;
 pub use crate::check_docs_policy_audit::audit;
 use crate::check_docs_policy_io::{
-    canonical_path, load_json_strict, reject_unknown_keys, resolve_within_repo,
+    canonical_path, io_err, load_json_strict, reject_unknown_keys, resolve_within_repo,
 };
 pub use crate::check_docs_policy_md::{glob_match, normalize_heading, parse_markdown};
 use serde_json::{Value, json};
@@ -341,9 +341,8 @@ pub fn write_baseline(path: &Path, findings: &[Finding]) -> Result<()> {
         .prefix(".docs-baseline-")
         .suffix(".tmp")
         .tempfile_in(parent)
-        .map_err(|e| e.to_string())?;
-    tmp.write_all(payload.as_bytes())
-        .map_err(|e| e.to_string())?;
+        .map_err(io_err)?;
+    tmp.write_all(payload.as_bytes()).map_err(io_err)?;
     tmp.persist(path).map_err(|e| e.error.to_string())?;
     Ok(())
 }
