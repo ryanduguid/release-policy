@@ -1,3 +1,14 @@
+# v0.12.1
+
+Released 11 December 2026.
+
+No caller-facing workflow inputs, outputs or job IDs/names changed since `v0.12.0`. Binary release callers hitting `unzip: command not found` on Windows runners should move their pin to `v0.12.1`.
+
+Changes:
+
+- Fixed Windows archive extraction when runner images omit `unzip`: bumped `taiki-e/install-action` from `v2.90.11` to `v2.90.19` across `.github/workflows/ci.yml` and `.github/workflows/release-binary.yml`, added `_release_policy_extract_zip()` with a `7z` fallback and fail-closed error path in `scripts/gates.sh` (`tests/test_gates.sh`), and re-pinned `.github/workflows/release.yml`. (#405)
+- Hardened `scripts/pr_review.py` `scan_context()` against binary-magic stdin sniffing (padding stdin 32,776 bytes past offset-0 and high-offset signatures including `%PDF-`, `MZ`, `PK`, `DICM@128`, `ustar@257` and `CD001@32769`) and working-directory `.gitleaksignore`/`.betterleaksignore` files (running Betterleaks in a fresh empty temporary directory whilst resolving path-bearing and bare scanner names via `shutil.which` beforehand, with paired clean/dirty and unisolated-control regressions in `tests/test_pr_review.py`). (#404)
+
 # v0.12.0
 
 Released 11 December 2026.
