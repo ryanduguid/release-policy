@@ -465,15 +465,20 @@ class ReviewBoundaryTests(unittest.TestCase):
                 # in PR source passes a credential.
                 commands = [call.args[0] for call in run.call_args_list]
                 self.assertEqual([Path(command[command.index("--config") + 1]) for command in commands],
-                                 [rules, ROOT / ".github/pr-review-betterleaks.toml"])
+                                 [rules.resolve(), ROOT / ".github/pr-review-betterleaks.toml"])
                 self.assertTrue(review.BETTERLEAKS_CONFIG.is_file())
                 source = "\n".join(f[field] for f in snapshot()["files"] for field in ("before", "after", "patch"))
                 for call in run.call_args_list:
                     self.assertEqual(call.args[0][1], "stdin")
-                    # The source, then its copy without the blank lines between fields.
-                    self.assertEqual(call.kwargs["input"], f"{source}\n\n{source.replace('\n\n', '\n')}".encode())
+                    # Leading newline neutralises binary-magic sniffing; followed by source and copy.
+                    self.assertEqual(call.kwargs["input"], f"\n{source}\n\n{source.replace('\n\n', '\n')}".encode())
+                    self.assertNotEqual(Path(call.kwargs["cwd"]).resolve(), Path.cwd().resolve())
                     self.assertIn("--redact", call.args[0])
                     self.assertIn("--ignore-gitleaks-allow", call.args[0])
+                # Relative executable paths resolve before cwd switches to the empty directory.
+                with pinned:
+                    review.scan_context(snapshot(), "./verified-betterleaks", rules)
+                self.assertEqual(run.call_args.args[0][0], str(Path("./verified-betterleaks").resolve()))
                 encoded = {"files": [{"before": "", "after": f'blob = "{"ab" * 16}-staging"\n', "patch": ""}]}
                 with pinned:
                     review.scan_context(encoded, "verified-betterleaks", rules)
@@ -483,6 +488,33 @@ class ReviewBoundaryTests(unittest.TestCase):
                 with pinned, mock.patch.object(review.subprocess, "run", side_effect=results):
                     with self.assertRaisesRegex(review.ReviewError, "secret_scan"):
                         review.scan_context(snapshot(), "verified-betterleaks", rules)
+
+    def test_scan_context_defeats_binary_magic_and_cwd_ignore(self):
+        import shutil
+        executable = shutil.which("betterleaks")
+        if not executable:
+            self.skipTest("betterleaks not installed on PATH")
+        rules_bytes = review.BETTERLEAKS_CONFIG.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            rules = Path(directory) / "rules.toml"
+            rules.write_bytes(rules_bytes)
+            pinned = mock.patch.object(review, "GITLEAKS_RULES_SHA256", hashlib.sha256(rules_bytes).hexdigest())
+            token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+            for magic in ("%PDF-1.7\n", "MZ\x90\x00\n", "PK\x03\x04\n"):
+                snap = {"files": [{"before": f"{magic}token = {token}\n", "after": "", "patch": ""}]}
+                with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                    review.scan_context(snap, executable, rules)
+            # Ignore files in the caller's working directory must not exempt findings.
+            prev_cwd = Path.cwd()
+            (Path(directory) / ".gitleaksignore").write_text("stdin:github-pat:2\n", encoding="utf-8")
+            (Path(directory) / ".betterleaksignore").write_text("stdin:github-pat:2\n", encoding="utf-8")
+            try:
+                os.chdir(directory)
+                snap = {"files": [{"before": f"token = {token}\n", "after": "", "patch": ""}]}
+                with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                    review.scan_context(snap, executable, Path("rules.toml"))
+            finally:
+                os.chdir(prev_cwd)
 
 
     def test_scan_adds_a_copy_that_betterleaks_reads_as_gitleaks_read_the_source(self):

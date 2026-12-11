@@ -20,6 +20,7 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from decimal import Context, Decimal, localcontext
 from http.client import HTTPException, HTTPSConnection
@@ -482,17 +483,24 @@ def scan_context(snapshot: dict[str, Any], executable: str, gitleaks_rules: Path
     # scan and a finding in either stops the request.
     # The operator names the rule file and the executable; no PR content does,
     # and any rule file but the pinned one is refused.
-    rules_sha256 = hashlib.sha256(gitleaks_rules.read_bytes()).hexdigest()  # NOSONAR
+    rules_path = gitleaks_rules.resolve()
+    rules_sha256 = hashlib.sha256(rules_path.read_bytes()).hexdigest()  # NOSONAR
     require(rules_sha256 == GITLEAKS_RULES_SHA256, "secret_scan_failed_or_unavailable")
+    resolved_exe = str(Path(executable).resolve()) if os.path.dirname(executable) else executable
     raw_source = "\n".join(f[field] for f in snapshot["files"] for field in ("before", "after", "patch"))
-    scanned = scanned_source(raw_source).encode()
-    for config in (gitleaks_rules, BETTERLEAKS_CONFIG):
-        process = subprocess.run(  # NOSONAR  # nosemgrep  # nosec B603: an argument list, no shell
-            [executable, "stdin", "--config", str(config), "--ignore-gitleaks-allow",
-             "--no-banner", "--redact", "--exit-code", "1"],
-            input=scanned, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, check=False, timeout=60)
-        require(process.returncode == 0, "secret_scan_failed_or_unavailable")
+    # Prepend a neutral newline so Betterleaks stdin never sniffs a leading binary
+    # magic signature (%PDF-, MZ, ZIP) and skips scanning the stream (R3552).
+    scanned = b"\n" + scanned_source(raw_source).encode()
+    # Run from a fresh empty directory so no .gitleaksignore/.betterleaksignore
+    # in the caller's working directory can exempt findings (R3553).
+    with tempfile.TemporaryDirectory() as empty_dir:
+        for config in (rules_path, BETTERLEAKS_CONFIG):
+            process = subprocess.run(  # NOSONAR  # nosemgrep  # nosec B603: an argument list, no shell
+                [resolved_exe, "stdin", "--config", str(config), "--ignore-gitleaks-allow",
+                 "--no-banner", "--redact", "--exit-code", "1"],
+                input=scanned, cwd=empty_dir, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, check=False, timeout=60)
+            require(process.returncode == 0, "secret_scan_failed_or_unavailable")
 
 
 REVIEW_SCHEMA: dict[str, Any] = {
