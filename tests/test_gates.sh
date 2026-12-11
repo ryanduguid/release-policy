@@ -1124,6 +1124,57 @@ EOF
 }
 run_case "fresh tar.gz download and stubbed zip unzip install atomically" test_rp_bin_fresh_download_and_zip_install
 
+test_rp_bin_zip_7z_fallback_and_missing_extractor() {
+  local work shim zip_dir zip_bin out err dl
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "MINGW64_NT-10.0" "x86_64"
+  printf 'stub-zip' > "$work/src.zip"
+  write_stub_curl "$shim/curl" file "$work/src.zip" url "$work/curl.log"
+  cat > "$shim/sha256sum" <<EOF
+#!/bin/sh
+read -r digest filename
+case "\$filename" in
+  release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc.zip)
+    [ "\$digest" = "161bdae7d7c475e4c230704d89c1b3b7c0c7cc0869b26d517fd609493e23faa0" ]
+    ;;
+  release-policy.exe)
+    [ "\$digest" = "f0136bc9564c8c9dabb1c39cdb359df8b77715ab5987ab75d48858695b99565c" ]
+    ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat > "$shim/7z" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/7z.log"
+[ "\$1" = "x" ] && [ "\$2" = "-y" ] && [ "\$3" = "-bd" ] || exit 1
+[ -f "\$4" ] || exit 1
+printf '#!/bin/sh\necho ok-7z\n' > "\$5"
+EOF
+  chmod +x "$shim/sha256sum" "$shim/7z"
+  zip_dir="$work/rt-7z/release-policy-$RELEASE_POLICY_VERSION-x86_64-pc-windows-msvc"
+  zip_bin="$zip_dir/release-policy.exe"
+  out="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt-7z" release_policy_bin)" || { rm -rf "$work"; return 1; }
+  [[ "$out" == "$zip_bin" ]] || { rm -rf "$work"; return 1; }
+  [[ -x "$zip_bin" ]] || { rm -rf "$work"; return 1; }
+  grep -q "^x -y -bd release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc\\.zip release-policy\\.exe$" "$work/7z.log" || { rm -rf "$work"; return 1; }
+  for dl in "$zip_dir"/.dl.*; do
+    [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
+  done
+  rm -f "$shim/7z"
+  if err="$(PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$work/rt-none" release_policy_bin 2>&1)"; then
+    rm -rf "$work"
+    return 1
+  fi
+  [[ "$err" == *"unzip or 7z is required"* ]] || { rm -rf "$work"; return 1; }
+  for dl in "$work/rt-none/release-policy-$RELEASE_POLICY_VERSION-x86_64-pc-windows-msvc"/.dl.*; do
+    [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
+  done
+  rm -rf "$work"
+}
+run_case "zip download falls back to 7z when unzip is missing and fails closed without either" test_rp_bin_zip_7z_fallback_and_missing_extractor
+
 test_rp_bin_github_env_path_poisoning_blocked_by_fresh_runner() {
   local work poison rt_build rt_fresh shim src_dir archive_src build_bin fresh_bin out env_file path_file
   work="$(mktemp -d)"
