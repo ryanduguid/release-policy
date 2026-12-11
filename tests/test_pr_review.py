@@ -504,15 +504,25 @@ class ReviewBoundaryTests(unittest.TestCase):
                 snap = {"files": [{"before": f"{magic}token = {token}\n", "after": "", "patch": ""}]}
                 with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
                     review.scan_context(snap, executable, rules)
-            # Ignore files in the caller's working directory must not exempt findings.
+            # Chunk-boundary binary magic mid-stream must still detect the synthetic secret.
+            pad = ("a" * 99 + "\n") * 164
+            chunk_snap = {"files": [{"before": f"{pad}\n\n%PDF-1.7\ntoken = {token}\n", "after": "", "patch": ""}]}
+            with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                review.scan_context(chunk_snap, executable, rules)
+            # Ignore files in the caller's working directory (exact stdin fingerprint ':github-pat:2')
+            # must not exempt findings.
             prev_cwd = Path.cwd()
-            (Path(directory) / ".gitleaksignore").write_text("stdin:github-pat:2\n", encoding="utf-8")
-            (Path(directory) / ".betterleaksignore").write_text("stdin:github-pat:2\n", encoding="utf-8")
             try:
                 os.chdir(directory)
                 snap = {"files": [{"before": f"token = {token}\n", "after": "", "patch": ""}]}
-                with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
-                    review.scan_context(snap, executable, Path("rules.toml"))
+                for ignore_name in (".gitleaksignore", ".betterleaksignore"):
+                    ignore_file = Path(directory) / ignore_name
+                    ignore_file.write_text(":github-pat:2\n", encoding="utf-8")
+                    try:
+                        with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                            review.scan_context(snap, executable, Path("rules.toml"))
+                    finally:
+                        ignore_file.unlink()
             finally:
                 os.chdir(prev_cwd)
 
