@@ -52,6 +52,18 @@ _release_policy_sha256_check() {
   fi
 }
 
+_release_policy_extract_zip() {
+  local dir="$1" archive="$2" member="$3"
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o "$dir/$archive" "$member" -d "$dir"
+  elif command -v 7z >/dev/null 2>&1; then
+    (cd "$dir" && 7z x -y -bd "$archive" "$member" >/dev/null)
+  else
+    echo "release-policy: unzip or 7z is required" >&2
+    return 1
+  fi
+}
+
 release_policy_bin() {
   if [ -n "${RELEASE_POLICY_BIN:-}" ]; then
     if [ ! -f "$RELEASE_POLICY_BIN" ] || [ ! -x "$RELEASE_POLICY_BIN" ]; then
@@ -93,7 +105,7 @@ release_policy_bin() {
       "$RELEASE_POLICY_ARCHIVE_BASE_URL/$archive" || exit 1
     (cd "$tmp_dir" && printf '%s  %s\n' "$archive_sha256" "$archive" | _release_policy_sha256_check) || exit 1
     if [ "$ext" = "zip" ]; then
-      unzip -q -o "$tmp_dir/$archive" "$bin_name" -d "$tmp_dir" || exit 1
+      _release_policy_extract_zip "$tmp_dir" "$archive" "$bin_name" || exit 1
     else
       tar -xzf "$tmp_dir/$archive" -C "$tmp_dir" "$bin_name" || exit 1
     fi
