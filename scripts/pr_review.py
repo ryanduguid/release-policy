@@ -17,6 +17,7 @@ import json
 import math
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -476,6 +477,21 @@ def scanned_source(raw_source: str) -> str:
     return "\n\n".join([raw_source, *(copy for copy in dict.fromkeys(copies) if copy != raw_source)])
 
 
+# Neutral prefix through byte offset 32773 (ISO-9660 signature end), with a
+# newline at each end so Betterleaks stdin never sniffs offset-0 (%PDF-, MZ,
+# ZIP) or high-offset (DICM@128, ustar@257, CD001@32769) binary signatures.
+_BINARY_SNIFF_PADDING = b"\n" + b" " * 32774 + b"\n"
+
+
+def _resolve_scanner(executable: str) -> str:
+    if os.path.dirname(executable):
+        return str(Path(executable).resolve())
+    located = shutil.which(executable)
+    if located is None:
+        raise ReviewError("secret_scan_failed_or_unavailable")
+    return str(Path(located).resolve())
+
+
 def scan_context(snapshot: dict[str, Any], executable: str, gitleaks_rules: Path) -> None:
     # The binary is installed from a verified pin, with no PR configuration:
     # an allow comment in PR source exempts nothing. Betterleaks' own rules pass
@@ -486,13 +502,11 @@ def scan_context(snapshot: dict[str, Any], executable: str, gitleaks_rules: Path
     rules_path = gitleaks_rules.resolve()
     rules_sha256 = hashlib.sha256(rules_path.read_bytes()).hexdigest()  # NOSONAR
     require(rules_sha256 == GITLEAKS_RULES_SHA256, "secret_scan_failed_or_unavailable")
-    resolved_exe = str(Path(executable).resolve()) if os.path.dirname(executable) else executable
+    resolved_exe = _resolve_scanner(executable)
     raw_source = "\n".join(f[field] for f in snapshot["files"] for field in ("before", "after", "patch"))
-    # Prepend a neutral newline so Betterleaks stdin never sniffs a leading binary
-    # magic signature (%PDF-, MZ, ZIP) and skips scanning the stream (R3552).
-    scanned = b"\n" + scanned_source(raw_source).encode()
+    scanned = _BINARY_SNIFF_PADDING + scanned_source(raw_source).encode()
     # Run from a fresh empty directory so no .gitleaksignore/.betterleaksignore
-    # in the caller's working directory can exempt findings (R3553).
+    # in the caller's working directory can exempt findings.
     with tempfile.TemporaryDirectory() as empty_dir:
         for config in (rules_path, BETTERLEAKS_CONFIG):
             process = subprocess.run(  # NOSONAR  # nosemgrep  # nosec B603: an argument list, no shell
