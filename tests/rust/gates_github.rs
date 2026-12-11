@@ -18,7 +18,9 @@ const OLD: &str = "1111111111111111111111111111111111111111";
 const MAIN: &str = "2222222222222222222222222222222222222222";
 const CALLER: &str = ".github/workflows/release.yml";
 const WORKFLOW_REF: &str = "ryanduguid/example/.github/workflows/release.yml@refs/tags/v1.2.3";
-const TOKEN: &str = "ghp_canary0000000000000000000000000000";
+fn synthetic_token() -> String {
+    ["gh", "p_", "canary", "0000000000000000000000000000"].concat()
+}
 
 /// `gates <gate>` with `env` against a fake `gh` answering `rules`: the
 /// binary gives `expected` (status, stdout, stderr) and never prints the
@@ -43,7 +45,12 @@ fn ask(
         );
         (fake, vars)
     };
-    let (fake, vars) = run(&[("GH_TOKEN", TOKEN), ("GITHUB_TOKEN", TOKEN)]);
+    let token = synthetic_token();
+    let bearer = format!("Bearer {token}");
+    let (fake, vars) = run(&[
+        ("GH_TOKEN", token.as_str()),
+        ("GITHUB_TOKEN", token.as_str()),
+    ]);
     let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let out = support::cli_env(root.path(), &[&["gates"], gate].concat(), "", &vars);
     assert_eq!(
@@ -52,8 +59,12 @@ fn ask(
         "{gate:?}"
     );
     assert!(
-        !out.stderr.contains(TOKEN),
-        "{gate:?}: the token was printed"
+        !out.stdout.contains(&token) && !out.stdout.contains(&bearer),
+        "{gate:?}: the synthetic credential appeared on stdout"
+    );
+    assert!(
+        !out.stderr.contains(&token) && !out.stderr.contains(&bearer),
+        "{gate:?}: the synthetic credential appeared on stderr"
     );
     let calls = fake.calls();
     #[cfg(unix)]

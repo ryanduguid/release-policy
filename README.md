@@ -59,15 +59,15 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
-[`v0.11.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.11.0)
-is the latest release (10 December 2026), with the same 6 executables, SBOMs,
-provenance attestations and `SHA256SUMS`. Its release workflows cut over to
-calling `publish-*`, `build-skill-bundle` and `binary-release` directly, self-CI
-runs the source-built binary and the superseded `scripts/publish_*.sh`,
-`.github/ci/check_gates.py`, `scripts/build_skill_bundle.py`,
-`scripts/binary_release.py` and `scripts/commit-msg` helpers are retired.
+[`v0.12.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.12.0)
+is the latest release (11 December 2026), with the same 6 executables, SBOMs,
+provenance attestations and `SHA256SUMS`. It adds SHA256-pinned OSV-Scanner
+auditing, isolated `twine check --strict` wheel and sdist metadata checks and
+`check-wheel-contents --no-config` wheel checks to `release-python.yml` (with
+lockfile pin-family tracking) and hardens synthetic-secret redaction across the
+Python, Rust and Bash gates.
 
-Earlier releases from `v0.6.0` to `v0.10.0` are recorded in
+Earlier releases from `v0.6.0` to `v0.11.0` are recorded in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)

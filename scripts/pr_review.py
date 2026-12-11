@@ -22,7 +22,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from decimal import Context, Decimal, localcontext
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
@@ -49,7 +49,12 @@ HEX_BEFORE_BASE64 = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}+(?=[G-Zg-z_/+-
 BLANK_LINES = re.compile(r"\n[ \t\r]*+(?=\n)")
 COPY_STRETCH_BYTES = 16_000
 MAX_RESPONSE_BYTES = 12_000_000
-_ANTHROPIC_KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]+")
+_SECRET_TOKEN = re.compile(r"(?:sk-ant-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+")
+_DECIMAL_DIGITS = re.compile(r"[0-9]+\Z")
+_JSON_ESCAPE = re.compile(
+    r"\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\"\\/bfnrt])"
+)
+_WORKFLOW_DELIM = re.compile(r":{2,}|#{2,}\[")
 _MONEY = Context(prec=700)
 Fetch = Callable[[str], Any]
 
@@ -102,16 +107,90 @@ class KeepAliveHTTPSHandler(HTTPSHandler):
         return self.do_open(KeepAliveConnection, req)
 
 
-def _sanitised_api_error(error: HTTPError, key: str) -> str:
-    """Bounded API error text for the log, without the credential."""
-    try:
-        raw = error.read(4096)
-    except OSError:
-        raw = b""
-    text = raw.decode("utf-8", "replace")
+def _decode_json_escapes(raw_text: str) -> tuple[str, list[int]]:
+    """Decode JSON escapes and map each raw index to its decoded index."""
+    decoded: list[str] = []
+    raw_to_dec: list[int] = []
+    pos = 0
+    for match in _JSON_ESCAPE.finditer(raw_text):
+        start, end = match.span()
+        chunk = raw_text[pos:start]
+        base = len(decoded)
+        decoded.extend(chunk)
+        raw_to_dec.extend(range(base, base + len(chunk)))
+        char = json.loads(f'"{match[0]}"').encode("utf-8", "replace").decode("utf-8")
+        char_index = len(decoded)
+        decoded.append(char)
+        raw_to_dec.extend([char_index] * (end - start))
+        pos = end
+    tail = raw_text[pos:]
+    base = len(decoded)
+    decoded.extend(tail)
+    raw_to_dec.extend(range(base, base + len(tail)))
+    return "".join(decoded), raw_to_dec
+
+
+def _find_spans(text: str, key: str) -> list[tuple[int, int]]:
+    spans = [match.span() for match in _SECRET_TOKEN.finditer(text)]
     if key:
-        text = text.replace(key, "[redacted]")
-    return _ANTHROPIC_KEY.sub("[redacted]", text)
+        spans.extend((match.start(), match.start() + len(key))
+                     for match in re.finditer(f"(?={re.escape(key)})", text))
+    return spans
+
+
+def _apply_spans(text: str, spans: list[tuple[int, int]], safe_len: int) -> str:
+    """Merge overlapping spans and replace them up to safe_len."""
+    merged: list[list[int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    out: list[str] = []
+    pos = 0
+    for start, end in merged:
+        if start >= safe_len:
+            break
+        out.append(text[pos:start])
+        out.append("[redacted]")
+        pos = end
+    out.append(text[pos:safe_len])
+    return "".join(out)
+
+
+def _content_length_ok(headers: Any, actual_bytes: int) -> bool:
+    """Verify a single RFC 9110 decimal-digit Content-Length matches actual_bytes."""
+    get_all = getattr(headers, "get_all", None)
+    raw_values = get_all("Content-Length") if get_all is not None else None
+    if not raw_values:
+        return True
+    if len(raw_values) != 1:
+        return False
+    token = raw_values[0].strip(" \t")
+    if len(token) > 18 or not _DECIMAL_DIGITS.fullmatch(token):
+        return False
+    return actual_bytes == int(token)
+
+
+def _sanitised_api_error(error: HTTPError, key: str) -> str:
+    """Bounded single-line API error text for the log, without credentials."""
+    read_limit = 16384 + max(len(key.encode("utf-8")) * 6, 1024)
+    try:
+        raw = error.read(read_limit + 1)
+    except (OSError, HTTPException, ValueError):
+        return ""
+    truncated = len(raw) > read_limit
+    if truncated:
+        raw = raw[:read_limit]
+    if not truncated and not _content_length_ok(error.headers, len(raw)):
+        return ""
+    raw_text = raw.decode("utf-8", "replace")
+    text, raw_to_dec = _decode_json_escapes(raw_text)
+    spans = _find_spans(text, key)
+    spans.extend((raw_to_dec[s], raw_to_dec[e - 1] + 1) for s, e in _find_spans(raw_text, key))
+    safe_len = max(0, len(text) - (len(key) + 256)) if truncated else len(text)
+    collapsed = " ".join(_apply_spans(text, spans, safe_len).splitlines())
+    return _WORKFLOW_DELIM.sub(lambda m: " ".join(m[0]), collapsed)[:4096]
 
 
 def request_json(url: str, key: str, payload: Any = None, *,
@@ -147,14 +226,17 @@ def request_json(url: str, key: str, payload: Any = None, *,
 
         return json.loads(body, object_pairs_hook=pairs, parse_constant=constant)
     except HTTPError as error:
-        if response_observer is not None:
-            response_observer()
-        # The failure code stays sanitised. The body is the only way to see a
-        # 400, and it must not include the key that was sent.
-        detail = _sanitised_api_error(error, key)
-        if detail:
-            print(f"API error body: {detail}", file=sys.stderr)
-        raise ReviewError(f"http_{error.code}") from None
+        try:
+            if response_observer is not None:
+                response_observer()
+            # The failure code stays sanitised. The body is the only way to see a
+            # 400, and it must not include the key that was sent.
+            detail = _sanitised_api_error(error, key)
+            if detail:
+                print(f"API error body: {detail}", file=sys.stderr)
+            raise ReviewError(f"http_{error.code}") from None
+        finally:
+            error.close()
     except (URLError, TimeoutError, OSError, ValueError):
         raise ReviewError("api_transport_or_json_error") from None
 

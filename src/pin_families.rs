@@ -66,6 +66,19 @@ pub fn scan(text: &str) -> [Vec<String>; 4] {
     ]
 }
 
+/// Root-level requirements lockfiles referenced by a workflow or script.
+fn scan_requirements(text: &str) -> Vec<String> {
+    static PATTERN: std::sync::LazyLock<fancy_regex::Regex> = std::sync::LazyLock::new(|| {
+        let w = &py::W[1..py::W.len() - 1];
+        let b = py::word_boundary();
+        fancy_regex::Regex::new(&format!(r"{b}requirements-[{w}.-]+\.txt{b}")).unwrap()
+    });
+    PATTERN
+        .captures_iter(text)
+        .filter_map(|c| c.ok().map(|c| c[0].to_owned()))
+        .collect()
+}
+
 fn inputs_at(entry: &str, commit: &str, git: &mut Git) -> Result<BTreeSet<String>> {
     let tree: BTreeSet<_> = py::splitlines(&git(&["ls-tree", "-r", "--name-only", commit])?)
         .into_iter()
@@ -101,6 +114,11 @@ fn inputs_at(entry: &str, commit: &str, git: &mut Git) -> Result<BTreeSet<String
         for name in names {
             if let Some(path) = scripts.get(name.as_str()) {
                 queue.push((*path).clone());
+            }
+        }
+        for req in scan_requirements(&text) {
+            if tree.contains(&req) {
+                queue.push(req);
             }
         }
         if path.ends_with(".py") {

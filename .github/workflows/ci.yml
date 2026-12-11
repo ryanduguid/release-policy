@@ -135,6 +135,55 @@ jobs:
           bash scripts/audit_lockfiles.sh "$LANE" "$RUNNER_TEMP/advisory-db"
           Cargo.lock fuzz/Cargo.lock canaries/disposable-binary-canary/Cargo.lock
 
+  python-audit:
+    name: audit the Python lockfiles against OSV
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install the pinned OSV-Scanner
+        run: bash scripts/install_osv_scanner.sh "$RUNNER_TEMP/osv-scanner"
+
+      - name: Verify root uv.lock is intentionally dependency-free
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f uv.lock
+          test ! -L uv.lock
+          if grep -Eq '^[[:space:]]*\[\[package\]\]' uv.lock; then
+            echo "root uv.lock now contains packages; add it to the python-audit lockfile list" >&2
+            exit 1
+          fi
+
+      - name: Run Python dependency audit regression tests with the pinned scanner
+        env:
+          OSV_SCANNER_BIN: ${{ runner.temp }}/osv-scanner/osv-scanner
+          PYTHON_AUDIT_LIVE: "1"
+        run: python -m unittest tests.test_audit_python_deps -v
+
+      - name: Audit each Python requirements and fixture lockfile
+        env:
+          OSV_SCANNER_BIN: ${{ runner.temp }}/osv-scanner/osv-scanner
+        run: >-
+          bash scripts/audit_python_deps.sh
+          requirements-build.txt
+          requirements-ci.txt
+          requirements-pypi-verify.txt
+          requirements-python-check.txt
+          fixtures/demo-pkg/uv.lock
+          fixtures/demo-workspace/uv.lock
+
   pin-lag:
     name: list the families owing a re-pin
     # A family whose files changed on main since the commit its consumers pin
@@ -880,7 +929,7 @@ jobs:
     # unless every job it needs succeeded, when a job in this file is missing
     # from needs, or when a pull request removes a job without adding a
     # "# removed-jobs: <job>" comment to this file.
-    needs: [checks, windows, rust, binary-self-check, binary-sbom-check, zizmor, secrets-scan, rustsec]
+    needs: [checks, windows, rust, binary-self-check, binary-sbom-check, zizmor, secrets-scan, rustsec, python-audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

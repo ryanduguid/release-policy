@@ -37,12 +37,24 @@ review the dependency changes:
 
 ```bash
 uv pip compile requirements-build.in --universal --python-version 3.14 --generate-hashes --output-file requirements-build.txt
+uv pip compile requirements-python-check.in --universal --python-version 3.14 --generate-hashes --output-file requirements-python-check.txt
 uv pip compile requirements-ci.in --universal --python-version 3.14 --generate-hashes --output-file requirements-ci.txt
 uv pip compile requirements-pypi-verify.in --universal --python-version 3.14 --generate-hashes --output-file requirements-pypi-verify.txt
 ```
 
+`requirements-python-check.txt` pins `twine` and `check-wheel-contents` for the
+isolated distribution check in `.github/workflows/release-python.yml`. When
+updating it, also regenerate `requirements-ci.txt` (which includes
+`requirements-python-check.in`) and verify wheel-only installation on both
+Python 3.14 and 3.15.
+
 `requirements-pypi-verify.txt` pins the `pypi-attestations` verifier that a
 consumer's PyPI read-back job installs ([docs/pypi-publishing.md](docs/pypi-publishing.md)).
+
+`scripts/install_osv_scanner.sh` pins the OSV-Scanner release version and its
+`osv-scanner_linux_amd64` SHA-256 digest from that release's
+`osv-scanner_SHA256SUMS`. Update both values together in a reviewed pull
+request and verify the `python-audit` CI job passes.
 
 `attribution-policy.yml` pins `.github/actions/no-ai-attribution` by commit.
 After a change to that action merges, open a second pull request that repins
