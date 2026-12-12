@@ -344,9 +344,16 @@ class CheckDocsPolicyTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "boom"):
                     dp._run_git_bytes(repo, ["diff"])
 
+    def test_non_unicode_finding_keys_preserve_native_units(self) -> None:
+        self.assertEqual(dp._finding_path("docs/\ufffd.md"), "docs/\ufffd.md")
+        with mock.patch.object(os, "name", "nt"):
+            self.assertEqual(dp._finding_path("a/\ud800"), "//utf16/61002f0000d8")
+        if os.name != "nt":
+            self.assertEqual(dp._finding_path("a/\udce2\udc82"), "//bytes/612fe282")
+
     def test_unreadable_directories_do_not_pass_silently(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            repo = self._make_clean_repo(Path(td))
+            repo = self._make_clean_repo(Path(td).resolve())
             scandir = os.scandir
 
             def scan(path):

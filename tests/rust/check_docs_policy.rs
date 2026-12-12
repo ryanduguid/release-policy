@@ -391,15 +391,44 @@ fn missing_sibling_repository_cannot_write_to_a_local_namesake() {
     let repo = make_clean_repo();
     let cwd = repo.root().parent().unwrap();
     let sibling = format!("../{}", repo.root().file_name().unwrap().to_str().unwrap());
-    let args = ["--repo", &sibling, "--write-baseline", "probe.json"];
-    let mut command = vec!["check-docs-policy"];
-    command.extend(args);
-    assert_eq!(cli(cwd, &command, "").code, 2);
-    assert!(!repo.path("probe.json").exists());
-    if let Some((code, _, _)) = run_python(cwd, &args) {
-        assert_eq!(code, 2);
+    let check = |path: &str| {
+        let args = ["--repo", path, "--write-baseline", "probe.json"];
+        let mut command = vec!["check-docs-policy"];
+        command.extend(args);
+        assert_eq!(cli(cwd, &command, "").code, 2);
         assert!(!repo.path("probe.json").exists());
-    }
+        if let Some((code, _, _)) = run_python(cwd, &args) {
+            assert_eq!(code, 2);
+            assert!(!repo.path("probe.json").exists());
+        }
+    };
+    check(&sibling);
+    #[cfg(windows)]
+    check(&format!(
+        "{}{sibling}",
+        cwd.components()
+            .next()
+            .unwrap()
+            .as_os_str()
+            .to_str()
+            .unwrap()
+    ));
+}
+
+#[test]
+fn root_index_exemption_is_literal_and_links_through_files_are_broken() {
+    let repo = make_clean_repo();
+    let mut config = base_config();
+    config["root_index"] = json!("./docs/HOME.md");
+    repo.write("docs-standard.json", config.to_string());
+    repo.write(
+        "docs/HOME.md",
+        "# Home\n[old](INDEX.md) [bad](../README.md/x)\n",
+    );
+    let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+    assert_eq!(code, 1);
+    assert!(out.contains("missing-section: docs/HOME.md: missing section: Purpose"));
+    assert!(out.contains("broken-link: docs/HOME.md: target does not exist: ../README.md/x"));
 }
 
 #[test]
@@ -417,6 +446,44 @@ fn heading_separators_use_unicode_whitespace() {
 }
 
 // The macOS runner rejects non-UTF-8 names at file creation.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn a_legacy_finding_cannot_hide_a_different_native_filename() {
+    let repo = make_clean_repo();
+    let root = repo.root().to_string_lossy();
+    let mut config = base_config();
+    config["baseline"] = json!("old.json");
+    repo.write("docs-standard.json", config.to_string());
+    #[cfg(target_os = "linux")]
+    let (display, other) = {
+        use std::os::unix::ffi::OsStrExt;
+        (
+            "docs/stubs/\u{fffd}\u{fffd}.md",
+            std::ffi::OsStr::from_bytes(b"\xe2\x82.md"),
+        )
+    };
+    #[cfg(windows)]
+    let (display, other) = {
+        use std::os::windows::ffi::OsStringExt;
+        (
+            "docs/stubs/\u{fffd}.md",
+            std::ffi::OsString::from_wide(&[0xd800, 46, 109, 100]),
+        )
+    };
+    repo.write(display, "# Incomplete\n");
+    let write = ["--repo", &root, "--write-baseline", "old.json"];
+    assert_eq!(assert_parity(&write).0, 0);
+    repo.write(display, valid_doc("Fixed", ""));
+    std::fs::write(repo.path("docs/stubs").join(other), "# Incomplete\n").unwrap();
+    let args = ["--repo", &root, "--json"];
+    let (code, out, _) = assert_parity(&args);
+    assert_eq!(code, 1);
+    assert!(out.contains("missing section: Purpose"));
+    // Both writers must agree on the same native name, too.
+    assert_eq!(assert_parity(&write).0, 0);
+    assert_eq!(assert_parity(&args).0, 0);
+}
+
 #[cfg(any(target_os = "linux", windows))]
 #[test]
 fn validate_native_document_names_without_reopening_their_display_text() {

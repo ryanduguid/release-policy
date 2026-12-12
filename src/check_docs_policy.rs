@@ -6,7 +6,8 @@
 use crate::Result;
 pub use crate::check_docs_policy_audit::audit;
 use crate::check_docs_policy_io::{
-    canonical_path, io_err, load_json_strict, reject_unknown_keys, resolve_within_repo,
+    canonical_path, existing_path, io_err, load_json_strict, reject_unknown_keys,
+    resolve_within_repo,
 };
 pub use crate::check_docs_policy_md::{glob_match, normalize_heading, parse_markdown};
 use serde_json::{Value, json};
@@ -424,7 +425,7 @@ fn format_report(
 }
 
 fn execute_command(opts: &Options) -> Result<(i32, String)> {
-    let repo_root = canonical_path(&opts.repo)?;
+    let repo_root = existing_path(&opts.repo)?;
     let config = load_config(&repo_root, &opts.config)?;
     let mut all_findings = audit(
         &repo_root,

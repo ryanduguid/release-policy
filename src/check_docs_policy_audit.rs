@@ -194,8 +194,7 @@ fn audit_one_index(
     let index_canon = canonical_path(&index)?;
     let mut findings = Vec::new();
     for entry in doc_entries(directory)? {
-        let name_str = entry.file_name().to_string_lossy().into_owned();
-        if name_str.starts_with('.') {
+        if entry.file_name().as_encoded_bytes().starts_with(b".") {
             continue;
         }
         if let Some(finding) = audit_index_child(
@@ -304,9 +303,10 @@ fn audit_links_and_sections(
             .file_name()
             .and_then(|n| n.to_str())
             .is_some_and(|n| n == config.folder_index);
-        if source == repo_root.join(&config.root_index)
+        let name = glob_path(&source, repo_root)?;
+        if name == config.root_index
             || is_folder_index
-            || matches_any(&glob_path(&source, repo_root)?, &config.section_exemptions)
+            || matches_any(&name, &config.section_exemptions)
         {
             continue;
         }

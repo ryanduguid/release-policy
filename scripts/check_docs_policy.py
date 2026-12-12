@@ -324,11 +324,20 @@ def _get_parsed(
     return cached
 
 
+def _finding_path(relative: str) -> str:
+    """Match the CLI's reversible keys for names that cannot be written as UTF-8."""
+    if not re.search(r"[\ud800-\udfff]", relative):
+        return relative
+    if os.name == "nt":
+        return "//utf16/" + relative.encode("utf-16-le", "surrogatepass").hex()
+    return "//bytes/" + os.fsencode(relative).hex()
+
+
 def _audit_one_index(
     repo_root: Path, directory: Path, config: Config, parsed_cache: dict[Path, tuple[set[str], list[str]]]
 ) -> list[Finding]:
     index = _expected_index(repo_root, directory, config)
-    index_rel = index.relative_to(repo_root).as_posix()
+    index_rel = _finding_path(index.relative_to(repo_root).as_posix())
     if not index.is_file():
         return [Finding("missing-index", index_rel, "documentation folder lacks its configured index")]
     _, targets = _get_parsed(repo_root, index, parsed_cache)
@@ -346,11 +355,11 @@ def _audit_one_index(
         child_rel = child.relative_to(repo_root).as_posix()
         if child.is_file() and child.suffix.lower() == ".md" and child.resolve() != index.resolve():
             if child_rel not in linked:
-                findings.append(Finding("unindexed-document", child_rel, f"not linked from {index_rel}"))
+                findings.append(Finding("unindexed-document", _finding_path(child_rel), f"not linked from {index_rel}"))
         elif child.is_dir() and child.name not in exempt:
             child_index_rel = _expected_index(repo_root, child, config).relative_to(repo_root).as_posix()
             if child_index_rel not in linked:
-                findings.append(Finding("unindexed-folder", child_rel, f"folder index not linked from {index_rel}"))
+                findings.append(Finding("unindexed-folder", _finding_path(child_rel), f"folder index not linked from {index_rel}"))
     return findings
 
 
@@ -393,7 +402,8 @@ def audit_links_and_sections(
     findings: list[Finding] = []
     required = {normalize_heading(section): section for section in config.required_sections}
     for source in _walk_docs_markdown(docs_root):
-        relative = source.relative_to(repo_root).as_posix()
+        name = source.relative_to(repo_root).as_posix()
+        relative = _finding_path(name)
         present_headings, targets = _get_parsed(repo_root, source, parsed_cache)
         for target in targets:
             candidate, escaped = local_target(source, target, repo_root)
@@ -401,7 +411,7 @@ def audit_links_and_sections(
                 findings.append(Finding("broken-link", relative, f"target escapes repository: {target}"))
             elif candidate is not None and not candidate.exists():
                 findings.append(Finding("broken-link", relative, f"target does not exist: {target}"))
-        if relative == config.root_index or source.name == config.folder_index or matches_any(relative, config.section_exemptions):
+        if name == config.root_index or source.name == config.folder_index or matches_any(name, config.section_exemptions):
             continue
         for normalized, display in required.items():
             if normalized not in present_headings:

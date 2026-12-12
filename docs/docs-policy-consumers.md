@@ -85,6 +85,8 @@ Both modes check the old and new paths of a rename. A change to a watched path n
 
 Baselines cover existing documentation findings only. The checker omits change-impact findings when writing a baseline and ignores them in older baselines.
 
+Finding paths normally use repository-relative names with forward slashes. If a name cannot be represented as Unicode, the report and baseline use a reversible key. The prefix `//bytes/` introduces the hexadecimal bytes of the relative path on Unix. On Windows, `//utf16/` introduces its hexadecimal UTF-16LE bytes. A literal replacement character in a different filename cannot suppress that finding.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -6,6 +6,7 @@
 use crate::Result;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -93,13 +94,28 @@ pub(crate) fn io_err(e: std::io::Error) -> String {
     e.to_string()
 }
 
-pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
-    resolve_path(path, 40)
+pub(crate) fn existing_path(path: &Path) -> Result<PathBuf> {
+    fs::canonicalize(path).map(strip_verbatim).map_err(io_err)
 }
 
-fn resolve_path(path: &Path, links_left: u8) -> Result<PathBuf> {
-    if path.try_exists().map_err(io_err)? {
-        return fs::canonicalize(path).map(strip_verbatim).map_err(io_err);
+fn exists(path: &Path) -> Result<bool> {
+    match path.try_exists() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => Ok(false),
+        result => result.map_err(io_err),
+    }
+}
+
+pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
+    resolve_path(path, 40, &mut HashMap::new())
+}
+
+fn resolve_path(
+    path: &Path,
+    links_left: u8,
+    resolved: &mut HashMap<PathBuf, PathBuf>,
+) -> Result<PathBuf> {
+    if exists(path)? {
+        return existing_path(path);
     }
     // Anchor parents at the working directory even if the full path is absent.
     let path = std::env::current_dir().map_err(io_err)?.join(path);
@@ -111,14 +127,18 @@ fn resolve_path(path: &Path, links_left: u8) -> Result<PathBuf> {
             }
             Component::Normal(name) => {
                 base.push(name);
-                if base.try_exists().map_err(io_err)? {
-                    base = strip_verbatim(fs::canonicalize(&base).map_err(io_err)?);
+                if let Some(known) = resolved.get(&base) {
+                    base = known.clone();
+                } else if exists(&base)? {
+                    base = existing_path(&base)?;
                 } else if base.is_symlink() {
                     // A dangling link still changes the meaning of subsequent parents.
                     let target = fs::read_link(&base).map_err(io_err)?;
-                    base.pop();
                     let remaining = links_left.checked_sub(1).ok_or("too many symbolic links")?;
-                    base = resolve_path(&base.join(target), remaining)?;
+                    let destination =
+                        resolve_path(&base.with_file_name(target), remaining, resolved)?;
+                    resolved.insert(base, destination.clone());
+                    base = destination;
                 }
             }
             _ => base.push(part),
@@ -148,10 +168,13 @@ fn glob_component(name: &std::ffi::OsStr) -> String {
     }
 }
 
+fn relative_path<'a>(path: &'a Path, repo_root: &Path) -> Result<&'a Path> {
+    path.strip_prefix(repo_root)
+        .map_err(|_| format!("path escapes repository: {}", path.display()))
+}
+
 pub(crate) fn glob_path(path: &Path, repo_root: &Path) -> Result<String> {
-    let rel = path
-        .strip_prefix(repo_root)
-        .map_err(|_| format!("path escapes repository: {}", path.display()))?;
+    let rel = relative_path(path, repo_root)?;
     let parts: Vec<String> = rel
         .components()
         .map(|c| glob_component(c.as_os_str()))
@@ -160,7 +183,31 @@ pub(crate) fn glob_path(path: &Path, repo_root: &Path) -> Result<String> {
 }
 
 pub(crate) fn to_posix_rel(path: &Path, repo_root: &Path) -> Result<String> {
-    Ok(glob_path(path, repo_root)?.replace('\0', "\u{fffd}"))
+    let relative = relative_path(path, repo_root)?;
+    if let Some(name) = relative.to_str() {
+        return Ok(name.replace(std::path::MAIN_SEPARATOR, "/"));
+    }
+    // A relative path cannot start with //. Keep non-Unicode baseline keys
+    // distinct from each other and from every literal replacement character.
+    #[cfg(windows)]
+    let (mut key, bytes) = {
+        use std::os::windows::ffi::OsStrExt;
+        let units = relative
+            .as_os_str()
+            .encode_wide()
+            .map(|u| if u == 92 { 47 } else { u });
+        (String::from("//utf16/"), units.flat_map(u16::to_le_bytes))
+    };
+    #[cfg(not(windows))]
+    let (mut key, bytes) = (
+        String::from("//bytes/"),
+        relative.as_os_str().as_encoded_bytes(),
+    );
+    use std::fmt::Write;
+    for byte in bytes {
+        write!(key, "{byte:02x}").unwrap();
+    }
+    Ok(key)
 }
 
 pub(crate) fn reject_link(path: &Path) -> Result<()> {
@@ -260,9 +307,17 @@ mod tests {
         let path = tmp.path().join("link");
         std::os::unix::fs::symlink("missing", &path).unwrap();
         assert_eq!(
-            resolve_path(&path, 0).unwrap_err(),
+            resolve_path(&path, 0, &mut HashMap::new()).unwrap_err(),
             "too many symbolic links"
         );
+        let repeated = tmp.path().join("repeated");
+        std::os::unix::fs::symlink("link/../link", &repeated).unwrap();
+        let mut resolved = HashMap::new();
+        assert_eq!(
+            resolve_path(&repeated, 2, &mut resolved).unwrap(),
+            tmp.path().canonicalize().unwrap().join("missing")
+        );
+        assert_eq!(resolved.len(), 2);
     }
 
     #[test]
