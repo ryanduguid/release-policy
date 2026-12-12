@@ -453,36 +453,143 @@ class ReviewBoundaryTests(unittest.TestCase):
             rules = Path(directory) / "gitleaks.toml"
             rules.write_bytes(b"fabricated rules")
             pinned = mock.patch.object(review, "GITLEAKS_RULES_SHA256", hashlib.sha256(b"fabricated rules").hexdigest())
+            found_exe = Path(directory) / "bin" / "verified-betterleaks"
+            which_hit = mock.patch.object(review.shutil, "which", return_value=str(found_exe))
             with mock.patch.object(review.subprocess, "run", return_value=types.SimpleNamespace(returncode=0)) as run:
                 # Only the pinned Gitleaks rule file may stand in for the scan it replaces.
-                with self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                with which_hit, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
                     review.scan_context(snapshot(), "verified-betterleaks", rules)
                 run.assert_not_called()
-                with pinned:
+                # Bare executable lookup failure fails closed before spawning subprocess.
+                with pinned, mock.patch.object(review.shutil, "which", return_value=None):
+                    with self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                        review.scan_context(snapshot(), "missing-betterleaks", rules)
+                run.assert_not_called()
+                with pinned, which_hit:
                     review.scan_context(snapshot(), "verified-betterleaks", rules)
                 self.assertEqual(run.call_args.kwargs["stdout"], subprocess.DEVNULL)
                 # One scan for each rule file. Without the flag, an allow comment
                 # in PR source passes a credential.
                 commands = [call.args[0] for call in run.call_args_list]
                 self.assertEqual([Path(command[command.index("--config") + 1]) for command in commands],
-                                 [rules, ROOT / ".github/pr-review-betterleaks.toml"])
+                                 [rules.resolve(), ROOT / ".github/pr-review-betterleaks.toml"])
                 self.assertTrue(review.BETTERLEAKS_CONFIG.is_file())
                 source = "\n".join(f[field] for f in snapshot()["files"] for field in ("before", "after", "patch"))
                 for call in run.call_args_list:
+                    self.assertEqual(call.args[0][0], str(found_exe.resolve()))
                     self.assertEqual(call.args[0][1], "stdin")
-                    # The source, then its copy without the blank lines between fields.
-                    self.assertEqual(call.kwargs["input"], f"{source}\n\n{source.replace('\n\n', '\n')}".encode())
+                    # Neutral prefix neutralises binary-magic sniffing through offset 32773.
+                    self.assertEqual(
+                        call.kwargs["input"],
+                        review._BINARY_SNIFF_PADDING + f"{source}\n\n{source.replace('\n\n', '\n')}".encode(),
+                    )
+                    self.assertNotEqual(Path(call.kwargs["cwd"]).resolve(), Path.cwd().resolve())
                     self.assertIn("--redact", call.args[0])
                     self.assertIn("--ignore-gitleaks-allow", call.args[0])
-                encoded = {"files": [{"before": "", "after": f'blob = "{"ab" * 16}-staging"\n', "patch": ""}]}
+                # Relative executable paths resolve before cwd switches to the empty directory.
                 with pinned:
+                    review.scan_context(snapshot(), "./verified-betterleaks", rules)
+                self.assertEqual(run.call_args.args[0][0], str(Path("./verified-betterleaks").resolve()))
+                # Bare name with a relative PATH entry ahead of an absolute one picks the caller's first match.
+                rel_dir = Path(directory) / "tools"
+                abs_dir = Path(directory) / "abs_bin"
+                rel_dir.mkdir()
+                abs_dir.mkdir()
+                exe_name = "fake-scanner.cmd" if os.name == "nt" else "fake-scanner"
+                for folder in (rel_dir, abs_dir):
+                    candidate = folder / exe_name
+                    candidate.write_text("@echo off\n" if os.name == "nt" else "#!/bin/sh\n", encoding="utf-8")
+                    candidate.chmod(0o755)
+                prev_cwd = Path.cwd()
+                try:
+                    os.chdir(directory)
+                    with pinned, mock.patch.dict(os.environ, {"PATH": f"tools{os.pathsep}{abs_dir}"}):
+                        review.scan_context(snapshot(), exe_name, Path("gitleaks.toml"))
+                finally:
+                    os.chdir(prev_cwd)
+                self.assertEqual(run.call_args.args[0][0], str((rel_dir / exe_name).resolve()))
+                encoded = {"files": [{"before": "", "after": f'blob = "{"ab" * 16}-staging"\n', "patch": ""}]}
+                with pinned, which_hit:
                     review.scan_context(encoded, "verified-betterleaks", rules)
                 self.assertIn(b'"' + b"ab" * 16 + b"\n-staging", run.call_args.kwargs["input"])
             for codes in ((1, 0), (0, 1), (126, 0), (0, 126)):
                 results = [types.SimpleNamespace(returncode=code) for code in codes]
-                with pinned, mock.patch.object(review.subprocess, "run", side_effect=results):
+                with pinned, which_hit, mock.patch.object(review.subprocess, "run", side_effect=results):
                     with self.assertRaisesRegex(review.ReviewError, "secret_scan"):
                         review.scan_context(snapshot(), "verified-betterleaks", rules)
+
+    def test_scan_context_defeats_binary_magic_and_cwd_ignore(self):
+        import shutil
+        located = shutil.which("betterleaks")
+        if not located:
+            self.skipTest("betterleaks not installed on PATH")
+        executable = str(Path(located).resolve())
+        rules_bytes = review.BETTERLEAKS_CONFIG.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            rules = Path(directory) / "rules.toml"
+            rules.write_bytes(rules_bytes)
+            pinned = mock.patch.object(review, "GITLEAKS_RULES_SHA256", hashlib.sha256(rules_bytes).hexdigest())
+            token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+            # Leading and high-offset binary signatures (PDF, MZ, ZIP, DICOM@128, TAR@257, ISO@32769).
+            for magic in (
+                "%PDF-1.7\n",
+                "MZ\x90\x00\n",
+                "PK\x03\x04\n",
+                "A" * 127 + "DICM\n",
+                "A" * 256 + "ustar\n",
+                "A" * 32768 + "CD001\n",
+            ):
+                dirty = {"files": [{"before": f"{magic}token = {token}\n", "after": "", "patch": ""}]}
+                clean = {"files": [{"before": f"{magic}token = clean\n", "after": "", "patch": ""}]}
+                with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                    review.scan_context(dirty, executable, rules)
+                with pinned:
+                    review.scan_context(clean, executable, rules)
+            # Mid-stream binary magic must still detect the synthetic secret.
+            pad = ("a" * 99 + "\n") * 164
+            mid_snap = {"files": [{"before": f"{pad}\n\n%PDF-1.7\ntoken = {token}\n", "after": "", "patch": ""}]}
+            with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                review.scan_context(mid_snap, executable, rules)
+            # Ignore files in the caller's working directory must suppress unisolated stdin
+            # (control) whilst scan_context still rejects the exact same payload in isolation.
+            prev_cwd = Path.cwd()
+            try:
+                os.chdir(directory)
+                clean_rel = {"files": [{"before": "token = clean\n", "after": "", "patch": ""}]}
+                with pinned:
+                    review.scan_context(clean_rel, executable, Path("rules.toml"))
+                snap = {"files": [{"before": f"token = {token}\n", "after": "", "patch": ""}]}
+                raw_source = "\n".join(f[field] for f in snap["files"] for field in ("before", "after", "patch"))
+                payload = review._BINARY_SNIFF_PADDING + review.scanned_source(raw_source).encode()
+                report_path = Path(directory) / "report.json"
+                probe = subprocess.run(  # nosec B603
+                    [executable, "stdin", "--config", str(rules), "--ignore-gitleaks-allow",
+                     "--no-banner", "--redact", "--exit-code", "1",
+                     "--report-format", "json", "--report-path", str(report_path)],
+                    input=payload, cwd=directory, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, check=False, timeout=60,
+                )
+                self.assertEqual(probe.returncode, 1)
+                fingerprints = sorted({item["Fingerprint"] for item in json.loads(report_path.read_text(encoding="utf-8"))})
+                self.assertGreaterEqual(len(fingerprints), 1)
+                ignore_body = "\n".join(fingerprints) + "\n"
+                for ignore_name in (".gitleaksignore", ".betterleaksignore"):
+                    ignore_file = Path(directory) / ignore_name
+                    ignore_file.write_text(ignore_body, encoding="utf-8")
+                    try:
+                        control = subprocess.run(  # nosec B603
+                            [executable, "stdin", "--config", str(rules), "--ignore-gitleaks-allow",
+                             "--no-banner", "--redact", "--exit-code", "1"],
+                            input=payload, cwd=directory, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, check=False, timeout=60,
+                        )
+                        self.assertEqual(control.returncode, 0, f"{ignore_name} control should exempt unisolated scan")
+                        with pinned, self.assertRaisesRegex(review.ReviewError, "secret_scan"):
+                            review.scan_context(snap, executable, Path("rules.toml"))
+                    finally:
+                        ignore_file.unlink()
+            finally:
+                os.chdir(prev_cwd)
 
 
     def test_scan_adds_a_copy_that_betterleaks_reads_as_gitleaks_read_the_source(self):

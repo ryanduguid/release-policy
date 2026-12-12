@@ -59,15 +59,14 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
-[`v0.12.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.12.0)
+[`v0.12.1`](https://github.com/ryanduguid/release-policy/releases/tag/v0.12.1)
 is the latest release (11 December 2026), with the same 6 executables, SBOMs,
-provenance attestations and `SHA256SUMS`. It adds SHA256-pinned OSV-Scanner
-auditing, isolated `twine check --strict` wheel and sdist metadata checks and
-`check-wheel-contents --no-config` wheel checks to `release-python.yml` (with
-lockfile pin-family tracking) and hardens synthetic-secret redaction across the
-Python, Rust and Bash gates.
+provenance attestations and `SHA256SUMS`. It fixes Windows runner archive
+extraction when `unzip` is absent (`taiki-e/install-action` `v2.90.19` and a
+`7z` fallback in `scripts/gates.sh`) and hardens `scripts/pr_review.py` against
+binary-magic stdin sniffing and working-directory ignore files.
 
-Earlier releases from `v0.6.0` to `v0.11.0` are recorded in
+Earlier releases from `v0.6.0` to `v0.12.0` are recorded in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)
