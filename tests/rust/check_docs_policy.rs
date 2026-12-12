@@ -131,7 +131,7 @@ fn glob_and_markdown_parsing() {
     assert!(!glob_match("abc", "a*x"));
     assert!(!glob_match("abc", "ab"));
 
-    let md = "# Real Heading ###\n\
+    let md = "# \t  Real Heading ###\n\
               ```md\n## Fake\n    ```\n[x](y.md)\n```\n\
                  ~~~\n## Fake Tilde\n   ~~~~  \n\
               `[no](a.md)` `a```b` ``a```b`` unclosed ``tick\n\

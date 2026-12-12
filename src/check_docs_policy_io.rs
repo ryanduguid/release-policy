@@ -212,6 +212,18 @@ mod tests {
     use serde::Deserialize;
 
     #[test]
+    fn reject_destination_when_repository_root_is_not_canonical() {
+        let tmp = tempfile::tempdir().unwrap();
+        let child = tmp.path().join("child");
+        fs::create_dir(&child).unwrap();
+        let root = child.join("..");
+        assert_eq!(
+            resolve_within_repo(&root, "docs", "docs_root").unwrap_err(),
+            "docs_root must stay within repository: docs"
+        );
+    }
+
+    #[test]
     fn strict_json_and_path_helpers_cover_edge_cases() {
         let f = StrictJson::deserialize(
             serde::de::value::F64Deserializer::<serde::de::value::Error>::new(1.5),

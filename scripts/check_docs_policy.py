@@ -36,7 +36,7 @@ BASELINE_KEYS = frozenset({"version", "findings"})
 FINDING_KEYS = frozenset({"code", "path", "message"})
 
 FENCE_OPEN_RE = re.compile(r"^ {0,3}([`~])\1{2,}")
-HEADING_RE = re.compile(r"^#{1,6}[ \t]+(.+)$")
+HEADING_RE = re.compile(r"^#{1,6}[ \t](.+)$")
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 REVISION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@~^+:-]*$")

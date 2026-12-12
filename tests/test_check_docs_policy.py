@@ -156,7 +156,7 @@ class CheckDocsPolicyTests(unittest.TestCase):
 
     def test_markdown_parsing_fences_inline_code_and_links(self) -> None:
         md = (
-            "# Real Heading ###\n"
+            "# \t  Real Heading ###\n"
             "```markdown\n"
             "## Fake In Fence\n"
             "[broken](nope.md)\n"
