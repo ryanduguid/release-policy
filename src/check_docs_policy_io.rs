@@ -72,9 +72,9 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     let wide: Vec<_> = path.as_os_str().encode_wide().collect();
-    let prefix: Vec<_> = r"\\?\UNC\".encode_utf16().collect();
+    let prefix: Vec<_> = "\\\\?\\UNC\\".encode_utf16().collect();
     if wide.starts_with(&prefix) {
-        let mut unc = OsString::from(r"\\");
+        let mut unc = OsString::from("\\\\");
         unc.push(OsString::from_wide(&wide[prefix.len()..]));
         return PathBuf::from(unc);
     }
