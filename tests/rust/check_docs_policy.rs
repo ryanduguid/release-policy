@@ -163,6 +163,13 @@ fn clean_repo_passes_with_python_parity_and_alias() {
     assert_eq!(alias.code, 0);
     assert_eq!(alias.stdout, "documentation check: passed (core)\n");
 
+    for owner in ["docs/*.md", "docs/gu?de.md"] {
+        let mut config = base_config();
+        config["coverage"][0]["docs"] = json!([owner]);
+        repo.write("docs-standard.json", config.to_string());
+        assert_eq!(assert_parity(&["--repo", &root]).0, 0);
+    }
+
     // Minimal config exercises default fields
     repo.write(
         "minimal.json",
@@ -377,7 +384,8 @@ fn change_rules_track_moves_and_cannot_be_baselined() {
     assert!(assert_parity(&working).1.contains("changes to src/back.py"));
 }
 
-#[cfg(unix)]
+// The macOS runner rejects non-UTF-8 names at file creation.
+#[cfg(target_os = "linux")]
 #[test]
 fn validate_native_document_names_without_reopening_their_display_text() {
     use std::ffi::OsStr;

@@ -128,6 +128,11 @@ class CheckDocsPolicyTests(unittest.TestCase):
             self.assertEqual(payload["baselined_findings"], 0)
             self.assertEqual(payload["stale_baseline_entries"], 0)
 
+            for owner in ("docs/*.md", "docs/gu?de.md"):
+                coverage = [{"paths": ["src/**"], "docs": [owner]}]
+                _write(repo, "docs-standard.json", json.dumps(_base_config(coverage=coverage)))
+                self.assertEqual(_run_cli(["--repo", str(repo)])[0], 0)
+
             # Minimal config omitting optional keys exercises defaults
             minimal = {
                 "version": 1,
