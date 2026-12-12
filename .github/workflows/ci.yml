@@ -321,17 +321,15 @@ jobs:
           echo "${ACTIONLINT_SHA256}  actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" | sha256sum --check
           tar -xzf "actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" actionlint
 
-      # actionlint's bundled `job` context type does not yet model `workflow_sha`,
-      # which is used by the release workflows. rhysd/actionlint#707 is open to
-      # add it. Until that ships, ignore this one known false positive; remove the
-      # -ignore flag once #707 lands in a release. tests/data/init holds the
+      # The pinned actionlint lacks job.workflow_sha and job.workflow_ref.
+      # Remove this exception when it models both fields. tests/data/init holds the
       # callers `release-policy init` writes for consumers.
       - name: Actionlint the workflows
         if: matrix.python == '3.14'
         run: |
           ./actionlint \
             -shellcheck "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" \
-            -ignore 'property "workflow_sha" is not defined in object type \{check_run_id: number; container: \{id: string; network: string\}; services: \{string => \{id: string; network: string; ports: \{string => string\}\}\}; status: string\}' \
+            -ignore 'property "workflow_(sha|ref)" is not defined in object type \{check_run_id: number; container: \{id: string; network: string\}; services: \{string => \{id: string; network: string; ports: \{string => string\}\}\}; status: string\}' \
             .github/workflows/*.yml tests/data/init/*/release.yml
 
       - name: Set up Python

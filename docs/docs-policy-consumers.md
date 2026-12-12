@@ -30,12 +30,14 @@ jobs:
 | Input | Default | Purpose |
 | --- | --- | --- |
 | `config` | `docs-standard.json` | Repository-relative path to the documentation policy configuration JSON. |
-| `changed-from` | `""` | Optional Git base revision for `change_rules`. Resolved safely to a commit SHA and diffed with `git diff --name-only -z <sha>...HEAD`. |
+| `changed-from` | `""` | Optional Git base revision for `change_rules`. The check compares the merge base of that commit and `HEAD` with `HEAD`. |
 | `json-output` | `false` | Emit machine-readable JSON (`release-policy.documentation-check.v1`) instead of human-readable lines. |
 
 ## Configuration format
 
-Every path in the configuration must stay within the repository root. Unknown fields and duplicate JSON keys are rejected.
+Use repository-relative paths without `..` components. The checker rejects symbolic links in configured paths and whilst walking documentation. Relative Markdown links can use `..` within the repository. Unknown fields and duplicate JSON keys are rejected.
+
+Require independent review for changes to the caller workflow, policy configuration and baseline. The reusable workflow verifies its own commit pin. A pull request that changes consumer rules can still change what gets checked.
 
 ```json
 {
@@ -78,6 +80,10 @@ release-policy check-docs-policy --repo . --write-baseline docs-baseline.json
 ```
 
 `--changed-from` and `--working-tree` are mutually exclusive.
+
+Both modes check the old and new paths of a rename. A change to a watched path needs a matching document that was added or updated and still exists. Deleting the guide does not count. Working tree checks include untracked files that Git has not ignored.
+
+Baselines cover existing documentation findings only. The checker omits change-impact findings when writing a baseline and ignores them in older baselines.
 
 ## Exit codes
 

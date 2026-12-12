@@ -308,6 +308,102 @@ fn findings_baseline_stale_and_git_modes_match_python() {
 }
 
 #[test]
+fn change_rules_track_moves_and_cannot_be_baselined() {
+    let repo = make_clean_repo();
+    let root = repo.root().to_string_lossy().into_owned();
+    repo.write(
+        "docs/guide.md",
+        valid_doc("Jericho", "").replace('\n', "\r"),
+    );
+    assert_eq!(assert_parity(&["--repo", &root]).0, 0);
+    let base = repo.commit("initial");
+    repo.git(&["mv", "src/app.py", "app.py"]);
+    repo.git(&["rm", "docs/guide.md"]);
+    let working = ["--repo", &root, "--working-tree"];
+    assert!(assert_parity(&working).1.contains("changes to src/app.py"));
+    repo.commit("move source and remove guide");
+    let committed = ["--repo", &root, "--changed-from", &base];
+    let (code, out, _) = assert_parity(&committed);
+    assert_eq!(code, 1);
+    assert!(out.contains("changes to src/app.py"));
+    let mut write = committed.to_vec();
+    write.extend(["--write-baseline", "legacy.json"]);
+    assert_eq!(assert_parity(&write).0, 0);
+    let raw = std::fs::read_to_string(repo.path("legacy.json")).unwrap();
+    assert!(!raw.contains("missing-documentation-impact"));
+    let mut legacy: Value = serde_json::from_str(&raw).unwrap();
+    let rows = legacy["findings"].as_array_mut().unwrap();
+    assert!(!rows.is_empty());
+    rows.push(json!({
+        "code": "missing-documentation-impact", "path": "change_rules[1]",
+        "message": "changes to src/app.py require one of: docs/guide.md"
+    }));
+    repo.write("legacy.json", legacy.to_string());
+    let mut config = base_config();
+    config["baseline"] = json!("legacy.json");
+    repo.write("docs-standard.json", config.to_string());
+    let (code, out, _) = assert_parity(&committed);
+    assert_eq!(code, 1);
+    assert!(out.contains("missing-documentation-impact"));
+    repo.write("src/new.py", "pass\n");
+    repo.write("docs/guide.md", valid_doc("Guide", ""));
+    assert_eq!(assert_parity(&working).0, 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn reject_linked_documents_indexes_directories_and_baseline_parents() {
+    use std::os::unix::fs::symlink;
+
+    let outside = support::tempdir();
+    for name in [
+        "docs/.note.md",
+        "docs/sub/INDEX.md",
+        "docs/archive",
+        "docs-standard.json",
+    ] {
+        let repo = make_clean_repo();
+        let path = repo.path(name);
+        if path.is_file() {
+            std::fs::remove_file(&path).unwrap();
+        }
+        symlink(outside.path(), path).unwrap();
+        let (code, _, err) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+        assert_eq!(code, 2);
+        assert!(err.contains("symbolic links"), "{err}");
+    }
+    let repo = make_clean_repo();
+    symlink(outside.path(), repo.path("out")).unwrap();
+    for dest in ["out/result.json", "out/missing/../result.json"] {
+        let (code, _, _) = assert_parity(&[
+            "--repo",
+            &repo.root().to_string_lossy(),
+            "--write-baseline",
+            dest,
+        ]);
+        assert_eq!(code, 2);
+        assert!(!outside.path().join("result.json").exists());
+    }
+}
+
+#[test]
+fn baseline_destination_requires_a_directory_in_the_checkout() {
+    let repo = make_clean_repo();
+    let root = repo.root().to_string_lossy().into_owned();
+    for dest in [".", "missing/../result.json"] {
+        assert_eq!(
+            assert_parity(&["--repo", &root, "--write-baseline", dest]).0,
+            2
+        );
+    }
+    assert!(!repo.path("result.json").exists());
+    assert_eq!(
+        assert_parity(&["--repo", &root, "--config", "./docs-standard.json"]).0,
+        0
+    );
+}
+
+#[test]
 fn missing_docs_root_and_validation_errors() {
     let repo = Repo::new();
     let root = repo.root().to_string_lossy().into_owned();

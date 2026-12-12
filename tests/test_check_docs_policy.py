@@ -6,9 +6,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -332,6 +335,83 @@ class CheckDocsPolicyTests(unittest.TestCase):
                 mrun.return_value = subprocess.CompletedProcess([], 1, b"", b"boom")
                 with self.assertRaisesRegex(ValueError, "boom"):
                     dp._run_git_bytes(repo, ["diff"])
+
+    @unittest.skipIf(os.name == "nt", "requires POSIX links and FIFOs")
+    def test_only_read_regular_documents_in_the_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_clean_repo(Path(td))
+            args = ["--repo", str(repo)]
+            for link in ("docs/.note.md", "docs/sub/INDEX.md", "docs/archive", "docs-standard.json"):
+                with self.subTest(link=link):
+                    path = repo / link
+                    path.unlink(missing_ok=True)
+                    path.symlink_to(repo / "docs")
+                    code, _, err = _run_cli(args)
+                    self.assertEqual(code, 2)
+                    self.assertIn("symbolic links", err)
+                    path.unlink()
+                    self._make_clean_repo(repo)
+            os.mkfifo(repo / "docs/pipe.md")
+            code, _, err = _run_cli(args)
+            self.assertEqual(code, 2)
+            self.assertIn("regular file", err)
+
+    def test_impact_survives_rename_deletion_and_legacy_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_clean_repo(Path(td))
+            args = ["--repo", str(repo)]
+            _write(repo, "docs/guide.md", _valid_doc("Jericho").replace("\n", "\r"))
+            self.assertEqual(_run_cli(args)[0], 0)
+            _init_git(repo)
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "initial")
+            base = _git(repo, "rev-parse", "HEAD")
+            _git(repo, "mv", "src/app.py", "app.py")
+            _git(repo, "rm", "docs/guide.md")
+            working = [*args, "--working-tree"]
+            self.assertIn("changes to src/app.py", _run_cli(working)[1])
+            _git(repo, "commit", "-m", "move source and remove guide")
+            committed = [*args, "--changed-from", base]
+            self.assertIn("changes to src/app.py", _run_cli(committed)[1])
+            code, _, _ = _run_cli([*committed, "--write-baseline", "legacy.json"])
+            self.assertEqual(code, 0)
+            baseline = json.loads((repo / "legacy.json").read_text(encoding="utf-8"))
+            self.assertTrue(baseline["findings"])
+            self.assertNotIn("missing-documentation-impact", str(baseline))
+            baseline["findings"].append({
+                "code": "missing-documentation-impact", "path": "change_rules[1]",
+                "message": "changes to src/app.py require one of: docs/guide.md",
+            })
+            _write(repo, "legacy.json", json.dumps(baseline))
+            _write(repo, "docs-standard.json", json.dumps(_base_config(baseline="legacy.json")))
+            code, out, _ = _run_cli(committed)
+            self.assertEqual(code, 1)
+            self.assertIn("missing-documentation-impact", out)
+            _write(repo, "src/new.py", "pass\n")
+            _write(repo, "docs/guide.md", _valid_doc())
+            self.assertEqual(_run_cli(working)[0], 0)
+
+    @unittest.skipUnless(sys.platform == "linux", "the reusable workflow runs on Ubuntu")
+    def test_workflow_wraps_checker_output_and_preserves_status(self) -> None:
+        workflow = (ROOT / ".github/workflows/docs-policy.yml").read_text(encoding="utf-8")
+        step = textwrap.dedent(workflow.rsplit("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_clean_repo(Path(td) / "consumer")
+            scripts = Path(td) / "policy/scripts"
+            scripts.mkdir(parents=True)
+            shutil.copy(ROOT / "scripts/check_docs_policy.py", scripts)
+            _write(repo, "docs-standard.json", json.dumps(_base_config(profile="first\nsecond")))
+            for config, expected in [("docs-standard.json", 0), ("missing.json", 2)]:
+                result = subprocess.run(
+                    ["bash", "-c", step], cwd=repo, text=True, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, check=False,
+                    env=dict(os.environ, DOCS_CONFIG=config, DOCS_CHANGED_FROM="", DOCS_JSON="false"),
+                )
+                self.assertEqual(result.returncode, expected, result.stdout)
+                lines = result.stdout.splitlines()
+                self.assertRegex(lines[0], r"^::stop-commands::[a-f0-9-]{36}$")
+                self.assertEqual(lines[-1], f"::{lines[0].split('::')[-1]}::")
+                self.assertIn("second" if not expected else "missing configuration", result.stdout)
 
     def test_config_and_baseline_validation_errors(self) -> None:
         with tempfile.TemporaryDirectory() as td:

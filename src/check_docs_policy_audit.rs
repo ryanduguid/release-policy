@@ -4,10 +4,12 @@
 //! Repository audit rules for `check-docs-policy`.
 
 use crate::check_docs_policy::{Config, Finding, MappingRule};
-use crate::check_docs_policy_io::{canonical_path, io_err, to_posix_rel};
+use crate::check_docs_policy_io::{
+    canonical_path, io_err, reject_link, resolve_within_repo, to_posix_rel,
+};
 use crate::check_docs_policy_md::{local_target, matches_any, normalize_heading, parse_markdown};
 use crate::{Result, common::run, git_revision::resolve_commit};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -58,9 +60,17 @@ fn all_repo_paths(repo_root: &Path) -> Result<Vec<String>> {
     Ok(out)
 }
 
+fn doc_entries(dir: &Path) -> Result<Vec<fs::DirEntry>> {
+    let entries = sorted_dir_entries(dir)?;
+    for entry in &entries {
+        reject_link(&entry.path())?;
+    }
+    Ok(entries)
+}
+
 fn walk_docs_markdown(docs_root: &Path) -> Result<Vec<PathBuf>> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-        for entry in sorted_dir_entries(dir)? {
+        for entry in doc_entries(dir)? {
             let name = entry.file_name();
             let name_str = name.to_string_lossy();
             let path = entry.path();
@@ -81,10 +91,14 @@ fn walk_docs_markdown(docs_root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn get_parsed<'a>(
+    repo_root: &Path,
     path: &Path,
     cache: &'a mut ParsedCache,
 ) -> Result<&'a (BTreeSet<String>, Vec<String>)> {
-    let resolved = canonical_path(path)?;
+    let resolved = resolve_within_repo(repo_root, &to_posix_rel(path, repo_root)?, "document")?;
+    if !resolved.is_file() {
+        return Err("documentation path must be a regular file".into());
+    }
     if !cache.contains_key(&resolved) {
         let text = fs::read_to_string(&resolved).map_err(|e| e.to_string())?;
         cache.insert(resolved.clone(), parse_markdown(&text));
@@ -106,7 +120,7 @@ fn collect_linked_paths(
     repo_root: &Path,
     cache: &mut ParsedCache,
 ) -> Result<BTreeSet<String>> {
-    let targets = get_parsed(index, cache)?.1.clone();
+    let targets = get_parsed(repo_root, index, cache)?.1.clone();
     let mut linked = BTreeSet::new();
     for target in &targets {
         let (candidate, escaped) = local_target(index, target, repo_root)?;
@@ -179,7 +193,7 @@ fn audit_one_index(
     let linked = collect_linked_paths(&index, repo_root, cache)?;
     let index_canon = canonical_path(&index)?;
     let mut findings = Vec::new();
-    for entry in sorted_dir_entries(directory)? {
+    for entry in doc_entries(directory)? {
         let name_str = entry.file_name().to_string_lossy().into_owned();
         if name_str.starts_with('.') {
             continue;
@@ -213,10 +227,13 @@ fn audit_indexes(
         }]);
     }
     fn collect_dirs(dir: &Path, exempt: &[String], out: &mut Vec<PathBuf>) -> Result<()> {
-        for entry in sorted_dir_entries(dir)? {
+        for entry in doc_entries(dir)? {
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = entry.path();
-            if path.is_dir() && !name.starts_with('.') && !exempt.iter().any(|d| d == &name) {
+            if entry.file_type().map_err(io_err)?.is_dir()
+                && !name.starts_with('.')
+                && !exempt.iter().any(|d| d == &name)
+            {
                 out.push(path.clone());
                 collect_dirs(&path, exempt, out)?;
             }
@@ -280,7 +297,7 @@ fn audit_links_and_sections(
     for source in walk_docs_markdown(&docs_root)? {
         let relative = to_posix_rel(&source, repo_root)?;
         let (present_headings, targets) = {
-            let parsed = get_parsed(&source, cache)?;
+            let parsed = get_parsed(repo_root, &source, cache)?;
             (parsed.0.clone(), parsed.1.clone())
         };
         audit_file_links(&source, &relative, &targets, repo_root, &mut findings)?;
@@ -342,40 +359,65 @@ fn run_git_nul(repo_root: &Path, args: &[&str]) -> Result<Vec<String>> {
     Ok(paths)
 }
 
-fn changed_paths(repo_root: &Path, base: &str) -> Result<Vec<String>> {
-    if base.is_empty() || base.starts_with('-') {
-        return Err(format!("revision is not a commit in this checkout: {base}"));
+fn changed_paths(repo_root: &Path, base: Option<&str>) -> Result<BTreeMap<String, String>> {
+    let revision = match base {
+        Some(rev) if rev.is_empty() || rev.starts_with('-') => {
+            return Err(format!("revision is not a commit in this checkout: {rev}"));
+        }
+        Some(rev) => format!("{}...HEAD", resolve_commit(repo_root, rev)?),
+        None => "HEAD".into(),
+    };
+    // Report moves as a deletion and an addition so both paths trigger rules.
+    let fields = run_git_nul(
+        repo_root,
+        &[
+            "diff",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            &revision,
+            "--",
+        ],
+    )?;
+    let mut changes = BTreeMap::new();
+    for pair in fields.chunks_exact(2) {
+        changes.insert(pair[1].clone(), pair[0].clone());
     }
-    let sha = resolve_commit(repo_root, base)?;
-    let set: BTreeSet<String> = run_git_nul(
-        repo_root,
-        &["diff", "--name-only", "-z", &format!("{sha}...HEAD")],
-    )?
-    .into_iter()
-    .collect();
-    Ok(set.into_iter().collect())
+    if base.is_none() {
+        for path in run_git_nul(
+            repo_root,
+            &["ls-files", "--others", "--exclude-standard", "-z"],
+        )? {
+            changes.insert(path, "A".into());
+        }
+    }
+    Ok(changes)
 }
 
-fn working_tree_paths(repo_root: &Path) -> Result<Vec<String>> {
-    let mut set: BTreeSet<String> = run_git_nul(repo_root, &["diff", "--name-only", "-z", "HEAD"])?
-        .into_iter()
+fn audit_change_impact(
+    repo_root: &Path,
+    changed: &BTreeMap<String, String>,
+    rules: &[MappingRule],
+) -> Vec<Finding> {
+    let updated: Vec<_> = changed
+        .iter()
+        .filter_map(|(path, status)| {
+            (matches!(status.as_str(), "A" | "M" | "T")
+                && repo_root
+                    .join(path)
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file()))
+            .then_some(path)
+        })
         .collect();
-    set.extend(run_git_nul(
-        repo_root,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-    )?);
-    Ok(set.into_iter().collect())
-}
-
-fn audit_change_impact(changed: &[String], rules: &[MappingRule]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (idx, rule) in rules.iter().enumerate() {
         let code_changes: Vec<&str> = changed
-            .iter()
+            .keys()
             .filter(|p| matches_any(p, &rule.paths))
             .map(String::as_str)
             .collect();
-        if !code_changes.is_empty() && !changed.iter().any(|p| matches_any(p, &rule.docs)) {
+        if !code_changes.is_empty() && !updated.iter().any(|p| matches_any(p, &rule.docs)) {
             let sample: Vec<&str> = code_changes.into_iter().take(5).collect();
             findings.push(Finding {
                 code: "missing-documentation-impact".into(),
@@ -413,14 +455,10 @@ pub fn audit(
     if !config.coverage.is_empty() {
         findings.extend(audit_coverage(config, &all_repo_paths(repo_root)?));
     }
-    if let Some(base) = changed_from {
+    if changed_from.is_some() || working_tree {
         findings.extend(audit_change_impact(
-            &changed_paths(repo_root, base)?,
-            &config.change_rules,
-        ));
-    } else if working_tree {
-        findings.extend(audit_change_impact(
-            &working_tree_paths(repo_root)?,
+            repo_root,
+            &changed_paths(repo_root, changed_from)?,
             &config.change_rules,
         ));
     }
@@ -434,5 +472,8 @@ mod tests {
     #[test]
     fn sorted_dir_entries_reports_missing_dir() {
         assert!(sorted_dir_entries(Path::new("nonexistent-dir-for-test")).is_err());
+        let repo = tempfile::tempdir().unwrap();
+        let root = canonical_path(repo.path()).unwrap();
+        assert!(get_parsed(&root, &root.join("missing.md"), &mut HashMap::new()).is_err());
     }
 }

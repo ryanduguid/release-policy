@@ -146,8 +146,7 @@ pub fn parse_markdown(text: &str) -> (BTreeSet<String>, Vec<String>) {
     let mut found_targets = Vec::new();
     let mut fence: Option<(char, usize)> = None;
 
-    for raw_line in text.lines() {
-        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+    for line in text.split(['\r', '\n']) {
         if let Some((fchar, flen)) = fence {
             if is_closing_fence(line, fchar, flen) {
                 fence = None;

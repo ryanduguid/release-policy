@@ -134,6 +134,22 @@ pub(crate) fn to_posix_rel(path: &Path, repo_root: &Path) -> Result<String> {
     Ok(parts.join("/"))
 }
 
+pub(crate) fn reject_link(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    let linked = {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        path.symlink_metadata()
+            .is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    };
+    #[cfg(not(windows))]
+    let linked = crate::common::symlink(path);
+    if linked {
+        return Err("documentation paths must not traverse symbolic links".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn resolve_within_repo(
     repo_root: &Path,
     rel_path: &str,
@@ -143,10 +159,16 @@ pub(crate) fn resolve_within_repo(
         return Err(format!("{label} must be a non-empty relative path"));
     }
     let p = Path::new(rel_path);
-    if rel_path.starts_with('/') || rel_path.starts_with('\\') || p.is_absolute() {
-        return Err(format!("{label} must stay within repository: {rel_path}"));
+    let mut current = repo_root.to_path_buf();
+    for part in p.components() {
+        match part {
+            Component::CurDir => continue,
+            Component::Normal(name) if !rel_path.starts_with('\\') => current.push(name),
+            _ => return Err(format!("{label} must stay within repository: {rel_path}")),
+        }
+        reject_link(&current)?;
     }
-    let candidate = canonical_path(&repo_root.join(p))?;
+    let candidate = canonical_path(&current)?;
     if !candidate.starts_with(repo_root) {
         return Err(format!("{label} must stay within repository: {rel_path}"));
     }

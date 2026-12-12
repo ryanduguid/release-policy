@@ -76,7 +76,7 @@ pub struct Options {
 }
 
 fn validate_folder_index(value: &str) -> Result<()> {
-    if value.contains('/') || value.contains('\\') || value == "." || value == ".." {
+    if value.contains(['/', '\\', ':']) || value == "." || value == ".." {
         return Err(format!("folder_index must be a single file name: {value}"));
     }
     Ok(())
@@ -299,6 +299,9 @@ pub fn load_baseline(repo_root: &Path, relative_path: &str) -> Result<BTreeSet<F
         if code.is_empty() || path.is_empty() || message.is_empty() {
             return Err(format!("documentation baseline finding {n} is incomplete"));
         }
+        if code == "missing-documentation-impact" {
+            continue;
+        }
         result.insert(Finding {
             code: code.to_owned(),
             path: path.to_owned(),
@@ -322,11 +325,15 @@ fn sorted_json(value: &Value) -> Value {
     }
 }
 
-pub fn write_baseline(path: &Path, findings: &[Finding]) -> Result<()> {
+fn write_baseline(repo_root: &Path, path: &Path, findings: &[Finding]) -> Result<()> {
     let parent = path
         .parent()
         .ok_or("baseline path has no parent directory")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let parent = canonical_path(parent)?;
+    if !parent.starts_with(repo_root) {
+        return Err("baseline directory must stay within repository".into());
+    }
     let mut sorted = findings.to_vec();
     sorted.sort();
     let payload_val = sorted_json(&json!({
@@ -418,7 +425,7 @@ fn format_report(
 fn execute_command(opts: &Options) -> Result<(i32, String)> {
     let repo_root = canonical_path(&opts.repo)?;
     let config = load_config(&repo_root, &opts.config)?;
-    let all_findings = audit(
+    let mut all_findings = audit(
         &repo_root,
         &config,
         opts.changed_from.as_deref(),
@@ -426,7 +433,8 @@ fn execute_command(opts: &Options) -> Result<(i32, String)> {
     )?;
     if let Some(wb) = &opts.write_baseline {
         let baseline_path = resolve_within_repo(&repo_root, wb, "write-baseline")?;
-        write_baseline(&baseline_path, &all_findings)?;
+        all_findings.retain(|f| f.code != "missing-documentation-impact");
+        write_baseline(&repo_root, &baseline_path, &all_findings)?;
         return Ok((
             0,
             format!(

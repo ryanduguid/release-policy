@@ -52,12 +52,14 @@ jobs:
       - name: Require an immutable policy pin
         env:
           MODULE_SHA: ${{ job.workflow_sha }}
+          MODULE_REF: ${{ job.workflow_ref }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "job.workflow_sha is not a 40-hex policy commit" >&2; exit 1; }
           test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"
+          test "$MODULE_REF" = "ryanduguid/release-policy/.github/workflows/docs-policy.yml@$MODULE_SHA"
       - name: Run documentation policy check
         working-directory: consumer
         env:
@@ -74,4 +76,8 @@ jobs:
           if [[ "$DOCS_JSON" == "true" ]]; then
             args+=(--json)
           fi
-          python ../policy/scripts/check_docs_policy.py "${args[@]}"
+          # The checker reports consumer-controlled text on both output streams.
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          printf '::stop-commands::%s\n' "$marker"
+          trap 'printf "\n::%s::\n" "$marker"' EXIT
+          python -I ../policy/scripts/check_docs_policy.py "${args[@]}"
