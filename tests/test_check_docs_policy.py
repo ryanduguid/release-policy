@@ -344,6 +344,14 @@ class CheckDocsPolicyTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "boom"):
                     dp._run_git_bytes(repo, ["diff"])
 
+    def test_missing_repository_is_rejected_before_baseline_creation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            missing = Path(td) / "missing"
+            code, _, err = _run_cli(["--repo", str(missing), "--write-baseline", "probe.json"])
+            self.assertEqual(code, 2)
+            self.assertIn("--repo must name an existing directory", err)
+            self.assertFalse(missing.exists())
+
     def test_non_unicode_finding_keys_preserve_native_units(self) -> None:
         self.assertEqual(dp._finding_path("docs/\ufffd.md"), "docs/\ufffd.md")
         with mock.patch.object(os, "name", "nt"):

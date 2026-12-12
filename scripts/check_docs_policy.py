@@ -581,8 +581,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.changed_from is not None and args.working_tree:
         print("documentation check failed: --changed-from and --working-tree cannot be used together", file=sys.stderr)
         return 2
-    repo_root = Path(args.repo).resolve()
     try:
+        repo = Path(args.repo)
+        if not repo.is_dir():
+            raise ValueError("--repo must name an existing directory")
+        repo_root = repo.resolve()
         config = load_config(repo_root, args.config)
         all_findings = audit(repo_root, config, changed_from=args.changed_from, working_tree=args.working_tree)
         if args.write_baseline is not None:

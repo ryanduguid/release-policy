@@ -395,10 +395,17 @@ fn missing_sibling_repository_cannot_write_to_a_local_namesake() {
         let args = ["--repo", path, "--write-baseline", "probe.json"];
         let mut command = vec!["check-docs-policy"];
         command.extend(args);
-        assert_eq!(cli(cwd, &command, "").code, 2);
+        let result = cli(cwd, &command, "");
+        assert_eq!(result.code, 2);
+        assert!(
+            result
+                .stderr
+                .contains("--repo must name an existing directory")
+        );
         assert!(!repo.path("probe.json").exists());
-        if let Some((code, _, _)) = run_python(cwd, &args) {
+        if let Some((code, _, err)) = run_python(cwd, &args) {
             assert_eq!(code, 2);
+            assert_eq!(result.stderr.trim_end(), err.trim_end());
             assert!(!repo.path("probe.json").exists());
         }
     };
@@ -419,16 +426,21 @@ fn missing_sibling_repository_cannot_write_to_a_local_namesake() {
 fn root_index_exemption_is_literal_and_links_through_files_are_broken() {
     let repo = make_clean_repo();
     let mut config = base_config();
-    config["root_index"] = json!("./docs/HOME.md");
-    repo.write("docs-standard.json", config.to_string());
     repo.write(
         "docs/HOME.md",
         "# Home\n[old](INDEX.md) [bad](../README.md/x)\n",
     );
-    let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
-    assert_eq!(code, 1);
-    assert!(out.contains("missing-section: docs/HOME.md: missing section: Purpose"));
-    assert!(out.contains("broken-link: docs/HOME.md: target does not exist: ../README.md/x"));
+    for (index, missing) in [("./docs/HOME.md", true), ("docs/HOME.md", false)] {
+        config["root_index"] = json!(index);
+        repo.write("docs-standard.json", config.to_string());
+        let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            out.contains("missing-section: docs/HOME.md: missing section: Purpose"),
+            missing
+        );
+        assert!(out.contains("broken-link: docs/HOME.md: target does not exist: ../README.md/x"));
+    }
 }
 
 #[test]
@@ -479,9 +491,29 @@ fn a_legacy_finding_cannot_hide_a_different_native_filename() {
     let (code, out, _) = assert_parity(&args);
     assert_eq!(code, 1);
     assert!(out.contains("missing section: Purpose"));
-    // Both writers must agree on the same native name, too.
-    assert_eq!(assert_parity(&write).0, 0);
+    let written = cli(
+        repo.root(),
+        &[
+            "check-docs-policy",
+            "--repo",
+            &root,
+            "--write-baseline",
+            "old.json",
+        ],
+        "",
+    );
+    assert_eq!(written.code, 0);
     assert_eq!(assert_parity(&args).0, 0);
+    if let Some((code, _, _)) = run_python(
+        repo.root(),
+        &["--repo", &root, "--write-baseline", "python.json"],
+    ) {
+        assert_eq!(code, 0);
+        let read = |name| {
+            serde_json::from_slice::<Value>(&std::fs::read(repo.path(name)).unwrap()).unwrap()
+        };
+        assert_eq!(read("old.json"), read("python.json"));
+    }
 }
 
 #[cfg(any(target_os = "linux", windows))]

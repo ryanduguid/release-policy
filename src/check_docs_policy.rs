@@ -425,6 +425,9 @@ fn format_report(
 }
 
 fn execute_command(opts: &Options) -> Result<(i32, String)> {
+    if !opts.repo.is_dir() {
+        return Err("--repo must name an existing directory".into());
+    }
     let repo_root = existing_path(&opts.repo)?;
     let config = load_config(&repo_root, &opts.config)?;
     let mut all_findings = audit(

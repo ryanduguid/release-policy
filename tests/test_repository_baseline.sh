@@ -52,7 +52,7 @@ CANONICAL_SHA256 = {
     ".github/workflows/verify-skills.yml": "30b1eaf3e9c3b778d2144f0cd9eead1590e8ba95b8bc7b6a8a7e6a532b852610",
     ".github/workflows/virustotal-release.yml": "08893856bdfedaa6083f91bf4f5e47ddf1e5c78fb1701b45c034713846491551",
     ".github/workflows/docs-policy.yml": "29fb69b69de80667d1b3e8e23f58cc6f798202330506635c1d88ec1a385c3420",
-    "docs/docs-policy-consumers.md": "3a990257e5eb021bd65e6b723cd8ece58207695f57cce783c031a476509d3340",
+    "docs/docs-policy-consumers.md": "000558460ab4a70ad5da72ce92d85a3bd0d58f6cba3a13327212ff9852635353",
     "README.md": "d823025288ebe63c5351a8d3662d058cb953eabb21ce07f29aa4c3945190ca60",
     "docs/python-consumers.md": "f394075beb0d92788c54b37f212db574eaf42f6146d1ab938d7e691f30afd503",
     "docs/pypi-publishing.md": "666e5aea1e655141d07b2465d95707feb3fa920edaa5cc3f62fab4fd8978c101",
