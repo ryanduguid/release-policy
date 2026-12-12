@@ -72,7 +72,7 @@ class Finding:
     message: str
 
 
-FindingKey = tuple[str, str, str]
+ParsedCache = dict[Path, tuple[set[str], list[str]]]
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -311,17 +311,13 @@ def _expected_index(repo_root: Path, directory: Path, config: Config) -> Path:
     return (repo_root / config.root_index).resolve() if directory.resolve() == docs_root else directory / config.folder_index
 
 
-def _get_parsed(
-    repo_root: Path, path: Path, cache: dict[Path, tuple[set[str], list[str]]]
-) -> tuple[set[str], list[str]]:
+def _get_parsed(repo_root: Path, path: Path, cache: ParsedCache) -> tuple[set[str], list[str]]:
     resolved = _resolve_within_repo(repo_root, path.relative_to(repo_root).as_posix(), "document")
     if not resolved.is_file():
         raise ValueError("documentation path must be a regular file")
-    cached = cache.get(resolved)
-    if cached is None:
-        cached = parse_markdown(resolved.read_text(encoding="utf-8"))
-        cache[resolved] = cached
-    return cached
+    if resolved not in cache:
+        cache[resolved] = parse_markdown(resolved.read_text(encoding="utf-8"))
+    return cache[resolved]
 
 
 def _finding_path(relative: str) -> str:
@@ -333,9 +329,7 @@ def _finding_path(relative: str) -> str:
     return "//bytes/" + os.fsencode(relative).hex()
 
 
-def _audit_one_index(
-    repo_root: Path, directory: Path, config: Config, parsed_cache: dict[Path, tuple[set[str], list[str]]]
-) -> list[Finding]:
+def _audit_one_index(repo_root: Path, directory: Path, config: Config, parsed_cache: ParsedCache) -> list[Finding]:
     index = _expected_index(repo_root, directory, config)
     index_rel = _finding_path(index.relative_to(repo_root).as_posix())
     if not index.is_file():
@@ -379,9 +373,7 @@ def _walk_docs_markdown(docs_root: Path) -> list[Path]:
     return sorted(files)
 
 
-def audit_indexes(
-    repo_root: Path, config: Config, parsed_cache: dict[Path, tuple[set[str], list[str]]]
-) -> list[Finding]:
+def audit_indexes(repo_root: Path, config: Config, parsed_cache: ParsedCache) -> list[Finding]:
     docs_root = (repo_root / config.docs_root).resolve()
     if not docs_root.is_dir():
         return [Finding("missing-docs-root", config.docs_root, "configured docs root does not exist")]
@@ -393,9 +385,7 @@ def audit_indexes(
     return findings
 
 
-def audit_links_and_sections(
-    repo_root: Path, config: Config, parsed_cache: dict[Path, tuple[set[str], list[str]]]
-) -> list[Finding]:
+def audit_links_and_sections(repo_root: Path, config: Config, parsed_cache: ParsedCache) -> list[Finding]:
     docs_root = (repo_root / config.docs_root).resolve()
     if not docs_root.is_dir():
         return []
@@ -481,7 +471,7 @@ def audit_change_impact(
 
 
 def audit(repo_root: Path, config: Config, changed_from: str | None = None, working_tree: bool = False) -> list[Finding]:
-    parsed_cache: dict[Path, tuple[set[str], list[str]]] = {}
+    parsed_cache: ParsedCache = {}
     findings = audit_required_paths(repo_root, config)
     findings.extend(audit_indexes(repo_root, config, parsed_cache))
     findings.extend(audit_links_and_sections(repo_root, config, parsed_cache))
@@ -492,11 +482,7 @@ def audit(repo_root: Path, config: Config, changed_from: str | None = None, work
     return sorted(set(findings))
 
 
-def finding_key(finding: Finding) -> FindingKey:
-    return finding.code, finding.path, finding.message
-
-
-def load_baseline(repo_root: Path, relative_path: str) -> set[FindingKey]:
+def load_baseline(repo_root: Path, relative_path: str) -> set[Finding]:
     resolved = _resolve_within_repo(repo_root, relative_path, "baseline")
     raw = _load_json_strict(
         resolved, f"missing documentation baseline: {relative_path}", f"invalid JSON in documentation baseline {relative_path}"
@@ -510,7 +496,7 @@ def load_baseline(repo_root: Path, relative_path: str) -> set[FindingKey]:
     items = raw.get("findings")
     if not isinstance(items, list):
         raise ValueError(f"documentation baseline findings must be an array: {relative_path}")
-    result: set[FindingKey] = set()
+    result: set[Finding] = set()
     for index, item in enumerate(items, start=1):
         if not isinstance(item, dict):
             raise ValueError(f"documentation baseline finding {index} must be an object")
@@ -519,7 +505,7 @@ def load_baseline(repo_root: Path, relative_path: str) -> set[FindingKey]:
         if not all(isinstance(v, str) and v for v in (code, path, message)):
             raise ValueError(f"documentation baseline finding {index} is incomplete")
         if code != "missing-documentation-impact":
-            result.add((str(code), str(path), str(message)))
+            result.add(Finding(str(code), str(path), str(message)))
     return result
 
 
@@ -595,10 +581,10 @@ def main(argv: list[str] | None = None) -> int:
             write_baseline(output, legacy)
             print(f"documentation baseline: wrote {len(legacy)} finding(s) to {args.write_baseline}")
             return 0
-        baseline_keys = load_baseline(repo_root, config.baseline) if config.baseline else set()
-        findings = [f for f in all_findings if finding_key(f) not in baseline_keys]
+        baseline = load_baseline(repo_root, config.baseline) if config.baseline else set()
+        findings = [f for f in all_findings if f not in baseline]
         suppressed = len(all_findings) - len(findings)
-        stale_baseline = len(baseline_keys - {finding_key(f) for f in all_findings})
+        stale_baseline = len(baseline.difference(all_findings))
     except (OSError, ValueError) as error:
         print(f"documentation check failed: {error}", file=sys.stderr)
         return 2
