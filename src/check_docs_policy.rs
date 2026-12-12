@@ -192,6 +192,12 @@ fn parse_optional_config(
     repo_root: &Path,
     obj: &serde_json::Map<String, Value>,
 ) -> Result<OptionalConfig> {
+    let coverage = parse_mapping_rules(obj.get("coverage"), "coverage")?;
+    for owner in coverage.iter().flat_map(|rule| &rule.docs) {
+        if !owner.contains(['*', '?']) {
+            resolve_within_repo(repo_root, owner, "coverage")?;
+        }
+    }
     Ok(OptionalConfig {
         required_paths: parse_strings(obj.get("required_paths"), "required_paths", &[])?,
         index_exempt_directories: parse_strings(
@@ -210,7 +216,7 @@ fn parse_optional_config(
             DEFAULT_REQUIRED_SECTIONS,
         )?,
         baseline: parse_baseline_field(repo_root, obj)?,
-        coverage: parse_mapping_rules(obj.get("coverage"), "coverage")?,
+        coverage,
         change_rules: parse_mapping_rules(obj.get("change_rules"), "change_rules")?,
     })
 }

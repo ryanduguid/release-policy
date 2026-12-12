@@ -84,43 +84,31 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
     path
 }
 
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
 pub(crate) fn io_err(e: std::io::Error) -> String {
     e.to_string()
 }
 
 pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
-    let mut existing = path.to_path_buf();
-    let mut tail = Vec::new();
-    while !existing.exists() {
-        let Some(name) = existing.file_name() else {
-            break;
-        };
-        tail.push(name.to_os_string());
-        let _ = existing.pop();
+    if path.exists() {
+        return fs::canonicalize(path).map(strip_verbatim).map_err(io_err);
     }
-    let mut base = if existing.exists() {
-        strip_verbatim(fs::canonicalize(&existing).map_err(|e| e.to_string())?)
-    } else {
-        existing
-    };
-    for part in tail.into_iter().rev() {
-        base.push(part);
+    // Resolve existing prefixes before applying parents after a missing segment.
+    let mut base = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                base.pop();
+            }
+            _ => {
+                base.push(part);
+                if matches!(part, Component::Normal(_)) && base.exists() {
+                    base = strip_verbatim(fs::canonicalize(&base).map_err(io_err)?);
+                }
+            }
+        }
     }
-    Ok(normalize_lexical(&base))
+    Ok(base)
 }
 
 pub(crate) fn to_posix_rel(path: &Path, repo_root: &Path) -> Result<String> {
@@ -152,13 +140,14 @@ pub(crate) fn reject_link(path: &Path) -> Result<()> {
 
 pub(crate) fn resolve_within_repo(
     repo_root: &Path,
-    rel_path: &str,
+    relative: impl AsRef<Path>,
     label: &str,
 ) -> Result<PathBuf> {
+    let p = relative.as_ref();
+    let rel_path = p.to_string_lossy();
     if rel_path.is_empty() || rel_path.contains('\0') {
         return Err(format!("{label} must be a non-empty relative path"));
     }
-    let p = Path::new(rel_path);
     let mut current = repo_root.to_path_buf();
     for part in p.components() {
         match part {
@@ -234,7 +223,7 @@ mod tests {
         assert!(StrictJson::deserialize(bad_de).is_err());
 
         assert_eq!(
-            normalize_lexical(Path::new("./a/b/../c")),
+            canonical_path(Path::new("./a/b/../c")).unwrap(),
             PathBuf::from("a/c")
         );
         assert_eq!(canonical_path(Path::new("")).unwrap(), PathBuf::new());

@@ -95,7 +95,8 @@ fn get_parsed<'a>(
     path: &Path,
     cache: &'a mut ParsedCache,
 ) -> Result<&'a (BTreeSet<String>, Vec<String>)> {
-    let resolved = resolve_within_repo(repo_root, &to_posix_rel(path, repo_root)?, "document")?;
+    let relative = path.strip_prefix(repo_root).unwrap_or(path);
+    let resolved = resolve_within_repo(repo_root, relative, "document")?;
     if !resolved.is_file() {
         return Err("documentation path must be a regular file".into());
     }

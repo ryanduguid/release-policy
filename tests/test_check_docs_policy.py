@@ -155,6 +155,7 @@ class CheckDocsPolicyTests(unittest.TestCase):
         self.assertFalse(dp.glob_match("abc", "ab"))
 
     def test_markdown_parsing_fences_inline_code_and_links(self) -> None:
+        self.assertEqual(dp.parse_markdown("text\u2028## Purpose")[0], set())
         md = (
             "# \t  Real Heading ###\n"
             "```markdown\n"
@@ -338,6 +339,12 @@ class CheckDocsPolicyTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "boom"):
                     dp._run_git_bytes(repo, ["diff"])
 
+    def test_unreadable_directories_do_not_pass_silently(self) -> None:
+        with tempfile.TemporaryDirectory() as td, mock.patch("os.scandir", side_effect=PermissionError("unreadable")):
+            for walk in (dp._walk_docs, dp.all_repo_paths):
+                with self.assertRaisesRegex(PermissionError, "unreadable"):
+                    list(walk(Path(td)))
+
     @unittest.skipIf(os.name == "nt", "requires POSIX links and FIFOs")
     def test_only_read_regular_documents_in_the_checkout(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -353,6 +360,11 @@ class CheckDocsPolicyTests(unittest.TestCase):
                     self.assertIn("symbolic links", err)
                     path.unlink()
                     self._make_clean_repo(repo)
+            (repo / "owner.md").symlink_to("missing")
+            coverage = [{"paths": ["src/**"], "docs": ["owner.md"]}]
+            _write(repo, "docs-standard.json", json.dumps(_base_config(coverage=coverage)))
+            self.assertEqual(_run_cli(args)[0], 2)
+            self._make_clean_repo(repo)
             os.mkfifo(repo / "docs/pipe.md")
             code, _, err = _run_cli(args)
             self.assertEqual(code, 2)
@@ -398,7 +410,9 @@ class CheckDocsPolicyTests(unittest.TestCase):
             _git(repo, "add", ".")
             _git(repo, "commit", "-m", "update guide")
             (repo / "docs/guide.md").unlink()
-            self.assertNotIn("missing-documentation-impact", _run_cli(committed)[1])
+            code, out, _ = _run_cli(committed)
+            self.assertEqual(code, 0)
+            self.assertNotIn("missing-documentation-impact", out)
             _git(repo, "mv", "app.py", "src/back.py")
             self.assertIn("changes to src/back.py", _run_cli(working)[1])
 
@@ -411,8 +425,9 @@ class CheckDocsPolicyTests(unittest.TestCase):
             scripts = Path(td) / "policy/scripts"
             scripts.mkdir(parents=True)
             shutil.copy(ROOT / "scripts/check_docs_policy.py", scripts)
-            _write(repo, "docs-standard.json", json.dumps(_base_config(profile="first\nsecond")))
-            for config, expected in [("docs-standard.json", 0), ("missing.json", 2)]:
+            _write(repo, "docs-standard.json", json.dumps(_base_config(profile="first\n::notice::profile")))
+            _write(repo, "finding.json", json.dumps(_base_config(required_paths=["missing.md"])))
+            for config, expected in [("docs-standard.json", 0), ("finding.json", 1), ("missing.json", 2)]:
                 result = subprocess.run(
                     ["bash", "-c", step], cwd=repo, text=True, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, check=False,
@@ -422,7 +437,8 @@ class CheckDocsPolicyTests(unittest.TestCase):
                 lines = result.stdout.splitlines()
                 self.assertRegex(lines[0], r"^::stop-commands::[a-f0-9-]{36}$")
                 self.assertEqual(lines[-1], f"::{lines[0].split('::')[-1]}::")
-                self.assertIn("second" if not expected else "missing configuration", result.stdout)
+                message = ("::notice::profile", "missing-required-path", "missing configuration")[expected]
+                self.assertIn(message, "\n".join(lines[1:-1]))
 
     def test_config_and_baseline_validation_errors(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -316,6 +316,9 @@ fn findings_baseline_stale_and_git_modes_match_python() {
 fn change_rules_track_moves_and_cannot_be_baselined() {
     let repo = make_clean_repo();
     let root = repo.root().to_string_lossy().into_owned();
+    let guide = valid_doc("Guide", "").replace("## Purpose", "text\u{2028}## Purpose");
+    repo.write("docs/guide.md", guide);
+    assert_eq!(assert_parity(&["--repo", &root]).0, 1);
     for newline in ["\r", "\r\n"] {
         let guide = valid_doc("Jericho", "").replace("## Purpose", "## Purpose ###");
         repo.write("docs/guide.md", guide.replace('\n', newline));
@@ -367,13 +370,51 @@ fn change_rules_track_moves_and_cannot_be_baselined() {
     );
     repo.commit("update guide");
     std::fs::remove_file(repo.path("docs/guide.md")).unwrap();
-    assert!(
-        !assert_parity(&committed)
-            .1
-            .contains("missing-documentation-impact")
-    );
+    let (code, out, _) = assert_parity(&committed);
+    assert_eq!(code, 0);
+    assert!(!out.contains("missing-documentation-impact"));
     repo.git(&["mv", "app.py", "src/back.py"]);
     assert!(assert_parity(&working).1.contains("changes to src/back.py"));
+}
+
+#[cfg(unix)]
+#[test]
+fn validate_native_document_names_without_reopening_their_display_text() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let repo = make_clean_repo();
+    repo.write("docs/stubs/\u{fffd}.md", valid_doc("Valid", ""));
+    let other = repo.path("docs/stubs").join(OsStr::from_bytes(b"\xff.md"));
+    std::fs::write(other, "# Incomplete\n").unwrap();
+    let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+    assert_eq!(code, 1);
+    assert!(out.contains("Purpose"));
+}
+
+#[cfg(unix)]
+#[test]
+fn validate_coverage_owners_and_resolve_link_prefixes_before_parents() {
+    use std::os::unix::fs::symlink;
+
+    let repo = make_clean_repo();
+    let root = repo.root().to_string_lossy().into_owned();
+    symlink("missing", repo.path("owner.md")).unwrap();
+    let mut config = base_config();
+    config["coverage"][0]["docs"] = json!(["owner.md"]);
+    repo.write("docs-standard.json", config.to_string());
+    assert_eq!(assert_parity(&["--repo", &root]).0, 2);
+    repo.write("docs-standard.json", base_config().to_string());
+    let outside = support::tempdir();
+    std::fs::write(outside.path().join("ok"), "").unwrap();
+    symlink(outside.path(), repo.path("out")).unwrap();
+    repo.write(
+        "docs/guide.md",
+        valid_doc("Guide", "[link](../out/missing/../ok)"),
+    );
+    let (code, out, _) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 1);
+    assert!(out.contains("target escapes repository"));
 }
 
 #[cfg(unix)]

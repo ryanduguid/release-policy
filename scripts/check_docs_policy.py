@@ -178,13 +178,17 @@ def load_config(repo_root: Path, config_path: str) -> Config:
     required_paths = _strings(raw.get("required_paths"), "required_paths")
     for req in required_paths:
         _resolve_within_repo(repo_root, req, "required_paths")
+    coverage = _mapping_rules(raw.get("coverage"), "coverage")
+    for owner in (doc for rule in coverage for doc in rule.docs):
+        if "*" not in owner and "?" not in owner:
+            _resolve_within_repo(repo_root, owner, "coverage")
     return Config(
         version=version, profile=raw["profile"], docs_root=raw["docs_root"],
         root_index=raw["root_index"], folder_index=raw["folder_index"], required_paths=required_paths,
         index_exempt_directories=_strings(raw.get("index_exempt_directories"), "index_exempt_directories", DEFAULT_EXEMPT_DIRS),
         section_exemptions=_strings(raw.get("section_exemptions"), "section_exemptions"),
         required_sections=_strings(raw.get("required_sections"), "required_sections", DEFAULT_REQUIRED_SECTIONS),
-        baseline=baseline, coverage=_mapping_rules(raw.get("coverage"), "coverage"),
+        baseline=baseline, coverage=coverage,
         change_rules=_mapping_rules(raw.get("change_rules"), "change_rules"),
     )
 
@@ -242,7 +246,7 @@ def parse_markdown(text: str) -> tuple[set[str], list[str]]:
     found_targets: list[str] = []
     fence_char: str | None = None
     fence_length = 0
-    for line in text.splitlines():
+    for line in re.split(r"[\r\n]", text):
         if fence_char is None:
             open_match = FENCE_OPEN_RE.match(line)
             if open_match:
@@ -283,13 +287,16 @@ def local_target(source: Path, target: str, repo_root: Path) -> tuple[Path | Non
     return (candidate, not candidate.is_relative_to(repo_root))
 
 
+def _walk_error(error: OSError) -> None:
+    raise error
+
+
 def all_repo_paths(repo_root: Path) -> list[str]:
     result: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(repo_root):
-        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_WALK_DIRS)
-        base = Path(dirpath)
-        result.extend((base / name).relative_to(repo_root).as_posix() for name in sorted(dirnames))
-        result.extend((base / name).relative_to(repo_root).as_posix() for name in sorted(filenames))
+    for dirpath, dirnames, filenames in os.walk(repo_root, onerror=_walk_error):
+        dirnames[:] = [d for d in dirnames if d not in IGNORED_WALK_DIRS]
+        base = Path(dirpath).relative_to(repo_root)
+        result.extend((base / name).as_posix() for name in dirnames + filenames)
     return sorted(result)
 
 
@@ -346,7 +353,7 @@ def _audit_one_index(
 
 
 def _walk_docs(docs_root: Path) -> Iterator[tuple[Path, list[str], list[str]]]:
-    for dirpath, dirnames, filenames in os.walk(docs_root):
+    for dirpath, dirnames, filenames in os.walk(docs_root, onerror=_walk_error):
         base = Path(dirpath)
         for name in sorted(dirnames + filenames):
             _reject_link(base / name)
