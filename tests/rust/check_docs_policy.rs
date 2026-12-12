@@ -311,11 +311,11 @@ fn findings_baseline_stale_and_git_modes_match_python() {
 fn change_rules_track_moves_and_cannot_be_baselined() {
     let repo = make_clean_repo();
     let root = repo.root().to_string_lossy().into_owned();
-    repo.write(
-        "docs/guide.md",
-        valid_doc("Jericho", "").replace('\n', "\r"),
-    );
-    assert_eq!(assert_parity(&["--repo", &root]).0, 0);
+    for newline in ["\r", "\r\n"] {
+        let guide = valid_doc("Jericho", "").replace("## Purpose", "## Purpose ###");
+        repo.write("docs/guide.md", guide.replace('\n', newline));
+        assert_eq!(assert_parity(&["--repo", &root]).0, 0);
+    }
     let base = repo.commit("initial");
     repo.git(&["mv", "src/app.py", "app.py"]);
     repo.git(&["rm", "docs/guide.md"]);
@@ -326,9 +326,16 @@ fn change_rules_track_moves_and_cannot_be_baselined() {
     let (code, out, _) = assert_parity(&committed);
     assert_eq!(code, 1);
     assert!(out.contains("changes to src/app.py"));
-    let mut write = committed.to_vec();
-    write.extend(["--write-baseline", "legacy.json"]);
-    assert_eq!(assert_parity(&write).0, 0);
+    let write = [
+        "check-docs-policy",
+        "--repo",
+        &root,
+        "--changed-from",
+        &base,
+        "--write-baseline",
+        "legacy.json",
+    ];
+    assert_eq!(cli(repo.root(), &write, "").code, 0);
     let raw = std::fs::read_to_string(repo.path("legacy.json")).unwrap();
     assert!(!raw.contains("missing-documentation-impact"));
     let mut legacy: Value = serde_json::from_str(&raw).unwrap();
@@ -348,6 +355,20 @@ fn change_rules_track_moves_and_cannot_be_baselined() {
     repo.write("src/new.py", "pass\n");
     repo.write("docs/guide.md", valid_doc("Guide", ""));
     assert_eq!(assert_parity(&working).0, 0);
+    assert!(
+        assert_parity(&committed)
+            .1
+            .contains("missing-documentation-impact")
+    );
+    repo.commit("update guide");
+    std::fs::remove_file(repo.path("docs/guide.md")).unwrap();
+    assert!(
+        !assert_parity(&committed)
+            .1
+            .contains("missing-documentation-impact")
+    );
+    repo.git(&["mv", "app.py", "src/back.py"]);
+    assert!(assert_parity(&working).1.contains("changes to src/back.py"));
 }
 
 #[cfg(unix)]

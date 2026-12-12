@@ -461,16 +461,18 @@ def audit_change_impact(
     revision = "HEAD" if base is None else f"{resolve_commit(repo_root, base)}...HEAD"
     # Report moves as a deletion and an addition so both paths trigger rules.
     fields = _split_nul_paths(_run_git_bytes(
-        repo_root, ["diff", "--no-renames", "--name-status", "-z", revision, "--"]
+        repo_root, ["diff", "--no-renames", "--raw", "-z", revision, "--"]
     ))
-    changes = dict(zip(fields[1::2], fields[::2], strict=True))
+    # The destination mode describes the selected tree even if the checkout differs.
+    changes = {
+        path: header.split()[1] in {"100644", "100755"}
+        for header, path in zip(fields[::2], fields[1::2], strict=True)
+    }
     if base is None:
         untracked = _run_git_bytes(repo_root, ["ls-files", "--others", "--exclude-standard", "-z"])
-        changes.update(dict.fromkeys(_split_nul_paths(untracked), "A"))
-    updated = [
-        path for path, status in changes.items()
-        if status in {"A", "M", "T"} and (repo_root / path).is_file(follow_symlinks=False)
-    ]
+        for path in _split_nul_paths(untracked):
+            changes[path] = (repo_root / path).is_file(follow_symlinks=False)
+    updated = [path for path, regular in changes.items() if regular]
     findings: list[Finding] = []
     for index, rule in enumerate(rules, start=1):
         code_changes = sorted(path for path in changes if matches_any(path, rule.paths))

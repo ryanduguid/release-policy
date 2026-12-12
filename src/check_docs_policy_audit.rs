@@ -359,7 +359,7 @@ fn run_git_nul(repo_root: &Path, args: &[&str]) -> Result<Vec<String>> {
     Ok(paths)
 }
 
-fn changed_paths(repo_root: &Path, base: Option<&str>) -> Result<BTreeMap<String, String>> {
+fn changed_paths(repo_root: &Path, base: Option<&str>) -> Result<BTreeMap<String, bool>> {
     let revision = match base {
         Some(rev) if rev.is_empty() || rev.starts_with('-') => {
             return Err(format!("revision is not a commit in this checkout: {rev}"));
@@ -370,45 +370,36 @@ fn changed_paths(repo_root: &Path, base: Option<&str>) -> Result<BTreeMap<String
     // Report moves as a deletion and an addition so both paths trigger rules.
     let fields = run_git_nul(
         repo_root,
-        &[
-            "diff",
-            "--no-renames",
-            "--name-status",
-            "-z",
-            &revision,
-            "--",
-        ],
+        &["diff", "--no-renames", "--raw", "-z", &revision, "--"],
     )?;
     let mut changes = BTreeMap::new();
-    for pair in fields.chunks_exact(2) {
-        changes.insert(pair[1].clone(), pair[0].clone());
+    // The destination mode describes the selected tree even if the checkout differs.
+    for [header, path] in fields.as_chunks::<2>().0 {
+        let regular = matches!(
+            header.split_ascii_whitespace().nth(1),
+            Some("100644" | "100755")
+        );
+        changes.insert(path.clone(), regular);
     }
     if base.is_none() {
         for path in run_git_nul(
             repo_root,
             &["ls-files", "--others", "--exclude-standard", "-z"],
         )? {
-            changes.insert(path, "A".into());
+            let regular = repo_root
+                .join(&path)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file());
+            changes.insert(path, regular);
         }
     }
     Ok(changes)
 }
 
-fn audit_change_impact(
-    repo_root: &Path,
-    changed: &BTreeMap<String, String>,
-    rules: &[MappingRule],
-) -> Vec<Finding> {
+fn audit_change_impact(changed: &BTreeMap<String, bool>, rules: &[MappingRule]) -> Vec<Finding> {
     let updated: Vec<_> = changed
         .iter()
-        .filter_map(|(path, status)| {
-            (matches!(status.as_str(), "A" | "M" | "T")
-                && repo_root
-                    .join(path)
-                    .symlink_metadata()
-                    .is_ok_and(|m| m.is_file()))
-            .then_some(path)
-        })
+        .filter_map(|(path, regular)| regular.then_some(path))
         .collect();
     let mut findings = Vec::new();
     for (idx, rule) in rules.iter().enumerate() {
@@ -457,7 +448,6 @@ pub fn audit(
     }
     if changed_from.is_some() || working_tree {
         findings.extend(audit_change_impact(
-            repo_root,
             &changed_paths(repo_root, changed_from)?,
             &config.change_rules,
         ));

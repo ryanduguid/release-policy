@@ -360,8 +360,10 @@ class CheckDocsPolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo = self._make_clean_repo(Path(td))
             args = ["--repo", str(repo)]
-            _write(repo, "docs/guide.md", _valid_doc("Jericho").replace("\n", "\r"))
-            self.assertEqual(_run_cli(args)[0], 0)
+            for newline in ("\r", "\r\n"):
+                guide = _valid_doc("Jericho").replace("## Purpose", "## Purpose ###")
+                _write(repo, "docs/guide.md", guide.replace("\n", newline))
+                self.assertEqual(_run_cli(args)[0], 0)
             _init_git(repo)
             _git(repo, "add", ".")
             _git(repo, "commit", "-m", "initial")
@@ -390,6 +392,13 @@ class CheckDocsPolicyTests(unittest.TestCase):
             _write(repo, "src/new.py", "pass\n")
             _write(repo, "docs/guide.md", _valid_doc())
             self.assertEqual(_run_cli(working)[0], 0)
+            self.assertIn("missing-documentation-impact", _run_cli(committed)[1])
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "update guide")
+            (repo / "docs/guide.md").unlink()
+            self.assertNotIn("missing-documentation-impact", _run_cli(committed)[1])
+            _git(repo, "mv", "app.py", "src/back.py")
+            self.assertIn("changes to src/back.py", _run_cli(working)[1])
 
     @unittest.skipUnless(sys.platform == "linux", "the reusable workflow runs on Ubuntu")
     def test_workflow_wraps_checker_output_and_preserves_status(self) -> None:
