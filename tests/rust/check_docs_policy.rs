@@ -98,7 +98,10 @@ fn assert_parity(args: &[&str]) -> (i32, String, String) {
     let r_out = r.stdout.replace("\r\n", "\n");
     let r_err = r.stderr.replace("\r\n", "\n");
     if let Some((p_code, p_out, p_err)) = run_python(args) {
-        assert_eq!(r_code, p_code, "exit code mismatch for {args:?}");
+        assert_eq!(
+            r_code, p_code,
+            "exit code mismatch for {args:?}: {r_err} / {p_err}"
+        );
         if args.contains(&"--json") && r_code != 2 {
             let rv: Value = serde_json::from_str(&r_out).unwrap();
             let pv: Value = serde_json::from_str(&p_out).unwrap();
@@ -115,6 +118,8 @@ fn assert_parity(args: &[&str]) -> (i32, String, String) {
 
 #[test]
 fn glob_and_markdown_parsing() {
+    assert!(glob_match("[abc]*.md", "[abc]*"));
+    assert!(!glob_match("a.md", "[abc]*"));
     assert!(glob_match("a/b/c.md", "a/**/c.md"));
     assert!(glob_match("a/c.md", "a/**/c.md"));
     assert!(glob_match("a/x/y/z/c.md", "a/**/**/c.md"));

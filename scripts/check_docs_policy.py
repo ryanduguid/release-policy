@@ -9,11 +9,13 @@ import argparse
 import json
 import os
 import re
+import stat
 import subprocess  # nosec B404
 import sys
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -187,28 +189,9 @@ def load_config(repo_root: Path, config_path: str) -> Config:
     )
 
 
-def _segment_match(text: str, pattern: str) -> bool:
-    ti = pi = star_ti = 0
-    star_pi = -1
-    tlen, plen = len(text), len(pattern)
-    while ti < tlen:
-        if pi < plen and (pattern[pi] == "?" or pattern[pi] == text[ti]):
-            ti += 1
-            pi += 1
-        elif pi < plen and pattern[pi] == "*":
-            star_pi, star_ti, pi = pi, ti, pi + 1
-        elif star_pi != -1:
-            pi, star_ti = star_pi + 1, star_ti + 1
-            ti = star_ti
-        else:
-            return False
-    while pi < plen and pattern[pi] == "*":
-        pi += 1
-    return pi == plen
-
-
 def glob_match(path: str, pattern: str) -> bool:
-    path_segs, pat_segs = tuple(path.split("/")), tuple(pattern.split("/"))
+    # Only * and ? are special within a segment. Escape fnmatch's character classes.
+    path_segs, pat_segs = path.split("/"), pattern.replace("[", "[[]").split("/")
 
     @lru_cache(maxsize=None)
     def _match(pi: int, qi: int) -> bool:
@@ -216,7 +199,7 @@ def glob_match(path: str, pattern: str) -> bool:
             return pi == len(path_segs)
         if pat_segs[qi] == "**":
             return _match(pi, qi + 1) or (pi < len(path_segs) and _match(pi + 1, qi))
-        return pi < len(path_segs) and _segment_match(path_segs[pi], pat_segs[qi]) and _match(pi + 1, qi + 1)
+        return pi < len(path_segs) and fnmatchcase(path_segs[pi], pat_segs[qi]) and _match(pi + 1, qi + 1)
 
     return _match(0, 0)
 
@@ -385,15 +368,10 @@ def audit_indexes(
     if not docs_root.is_dir():
         return [Finding("missing-docs-root", config.docs_root, "configured docs root does not exist")]
     exempt = set(config.index_exempt_directories)
-    directories: list[Path] = []
+    findings: list[Finding] = []
     for directory, dirnames, _ in _walk_docs(docs_root):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in exempt)
-        if directory != docs_root:
-            directories.append(directory)
-    findings: list[Finding] = []
-    for directory in sorted(directories):
         findings.extend(_audit_one_index(repo_root, directory, config, parsed_cache))
-    findings.extend(_audit_one_index(repo_root, docs_root, config, parsed_cache))
     return findings
 
 
@@ -471,7 +449,7 @@ def audit_change_impact(
     if base is None:
         untracked = _run_git_bytes(repo_root, ["ls-files", "--others", "--exclude-standard", "-z"])
         for path in _split_nul_paths(untracked):
-            changes[path] = (repo_root / path).is_file(follow_symlinks=False)
+            changes[path] = stat.S_ISREG((repo_root / path).lstat().st_mode)
     updated = [path for path, regular in changes.items() if regular]
     findings: list[Finding] = []
     for index, rule in enumerate(rules, start=1):

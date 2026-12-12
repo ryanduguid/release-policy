@@ -141,7 +141,9 @@ class CheckDocsPolicyTests(unittest.TestCase):
             self.assertEqual(code, 1)  # adr/0001.md lacks sections without section_exemptions
             self.assertEqual(err, "")
 
-    def test_glob_match_and_segment_match(self) -> None:
+    def test_glob_match(self) -> None:
+        self.assertTrue(dp.glob_match("[abc]*.md", "[abc]*"))
+        self.assertFalse(dp.glob_match("a.md", "[abc]*"))
         self.assertTrue(dp.glob_match("a/b/c.md", "a/**/c.md"))
         self.assertTrue(dp.glob_match("a/c.md", "a/**/c.md"))
         self.assertTrue(dp.glob_match("a/x/y/z/c.md", "a/**/**/c.md"))

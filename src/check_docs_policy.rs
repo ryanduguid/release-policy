@@ -264,16 +264,11 @@ pub fn load_baseline(repo_root: &Path, relative_path: &str) -> Result<BTreeSet<F
         &format!("missing documentation baseline: {relative_path}"),
         &format!("invalid JSON in documentation baseline {relative_path}"),
     )?;
-    let Some(obj) = raw.as_object() else {
-        return Err(format!(
-            "unsupported documentation baseline: {relative_path}"
-        ));
-    };
+    let unsupported = || format!("unsupported documentation baseline: {relative_path}");
+    let obj = raw.as_object().ok_or_else(unsupported)?;
     reject_unknown_keys(obj, BASELINE_KEYS, "documentation baseline")?;
     if !is_exact_version_one(obj.get("version")) {
-        return Err(format!(
-            "unsupported documentation baseline: {relative_path}"
-        ));
+        return Err(unsupported());
     }
     let Some(items) = obj.get("findings").and_then(Value::as_array) else {
         return Err(format!(
