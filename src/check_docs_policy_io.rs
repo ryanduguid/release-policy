@@ -106,7 +106,6 @@ fn resolve_path(path: &Path, links_left: u8) -> Result<PathBuf> {
     let mut base = PathBuf::new();
     for part in path.components() {
         match part {
-            Component::CurDir => {}
             Component::ParentDir => {
                 base.pop();
             }
