@@ -54,6 +54,10 @@ name = "check_reviews"
 path = "tests/rust/check_reviews.rs"
 
 [[test]]
+name = "check_docs_policy"
+path = "tests/rust/check_docs_policy.rs"
+
+[[test]]
 name = "python_release"
 path = "tests/rust/python_release.rs"
 

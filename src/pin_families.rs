@@ -16,7 +16,7 @@ use crate::{Result, common::git, git_revision::resolve_commit, py};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub const FAMILIES: [(&str, &str); 7] = [
+pub const FAMILIES: [(&str, &str); 8] = [
     ("release-python", ".github/workflows/release-python.yml"),
     ("release-archive", ".github/workflows/release-archive.yml"),
     ("release-binary", ".github/workflows/release-binary.yml"),
@@ -27,6 +27,7 @@ pub const FAMILIES: [(&str, &str); 7] = [
         "virustotal-release",
         ".github/workflows/virustotal-release.yml",
     ),
+    ("docs-policy", ".github/workflows/docs-policy.yml"),
 ];
 
 pub const USAGE: &str = "Usage: release-policy pin-families OLD_COMMIT NEW_COMMIT";

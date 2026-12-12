@@ -288,3 +288,40 @@ impl CanariesArgs {
         code
     }
 }
+
+#[derive(Args)]
+pub struct DocsPolicyArgs {
+    #[arg(long, default_value = ".")]
+    repo: PathBuf,
+    #[arg(long, default_value = "docs-standard.json")]
+    config: String,
+    #[arg(long = "changed-from", allow_hyphen_values = true)]
+    changed_from: Option<String>,
+    #[arg(long = "working-tree")]
+    working_tree: bool,
+    #[arg(long = "write-baseline")]
+    write_baseline: Option<String>,
+    #[arg(long = "json")]
+    as_json: bool,
+}
+impl DocsPolicyArgs {
+    pub fn execute(self) -> i32 {
+        let (code, stdout, stderr) = release_policy::check_docs_policy::run_command(
+            &release_policy::check_docs_policy::Options {
+                repo: self.repo,
+                config: self.config,
+                changed_from: self.changed_from,
+                working_tree: self.working_tree,
+                write_baseline: self.write_baseline,
+                as_json: self.as_json,
+            },
+        );
+        if !stdout.is_empty() {
+            print(&stdout, false);
+        }
+        if !stderr.is_empty() {
+            print(&stderr, true);
+        }
+        code
+    }
+}
