@@ -68,7 +68,7 @@ fn make_clean_repo() -> Repo {
     repo
 }
 
-fn run_python(args: &[&str]) -> Option<(i32, String, String)> {
+fn run_python(cwd: &Path, args: &[&str]) -> Option<(i32, String, String)> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("scripts")
         .join("check_docs_policy.py");
@@ -79,6 +79,8 @@ fn run_python(args: &[&str]) -> Option<(i32, String, String)> {
             .is_ok_and(|o| o.status.success())
     })?;
     let out = Command::new(py)
+        .current_dir(cwd)
+        .env("PYTHONIOENCODING", "utf-8:backslashreplace")
         .arg(&script)
         .args(args)
         .output()
@@ -97,7 +99,7 @@ fn assert_parity(args: &[&str]) -> (i32, String, String) {
     let r_code = r.code;
     let r_out = r.stdout.replace("\r\n", "\n");
     let r_err = r.stderr.replace("\r\n", "\n");
-    if let Some((p_code, p_out, p_err)) = run_python(args) {
+    if let Some((p_code, p_out, p_err)) = run_python(Path::new(env!("CARGO_MANIFEST_DIR")), args) {
         assert_eq!(
             r_code, p_code,
             "exit code mismatch for {args:?}: {r_err} / {p_err}"
@@ -384,20 +386,75 @@ fn change_rules_track_moves_and_cannot_be_baselined() {
     assert!(assert_parity(&working).1.contains("changes to src/back.py"));
 }
 
+#[test]
+fn missing_sibling_repository_cannot_write_to_a_local_namesake() {
+    let repo = make_clean_repo();
+    let cwd = repo.root().parent().unwrap();
+    let sibling = format!("../{}", repo.root().file_name().unwrap().to_str().unwrap());
+    let args = ["--repo", &sibling, "--write-baseline", "probe.json"];
+    let mut command = vec!["check-docs-policy"];
+    command.extend(args);
+    assert_eq!(cli(cwd, &command, "").code, 2);
+    assert!(!repo.path("probe.json").exists());
+    if let Some((code, _, _)) = run_python(cwd, &args) {
+        assert_eq!(code, 2);
+        assert!(!repo.path("probe.json").exists());
+    }
+}
+
+#[test]
+fn heading_separators_use_unicode_whitespace() {
+    let repo = make_clean_repo();
+    for separator in ['\u{1c}', '\u{1d}', '\u{1e}', '\u{1f}', '\u{2003}'] {
+        let guide =
+            valid_doc("Guide", "").replace("`Related` _docs_", &format!("Related{separator}docs"));
+        repo.write("docs/guide.md", guide);
+        let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+        let missing = !separator.is_whitespace();
+        assert_eq!(code, i32::from(missing));
+        assert_eq!(out.contains("missing-section"), missing);
+    }
+}
+
 // The macOS runner rejects non-UTF-8 names at file creation.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[test]
 fn validate_native_document_names_without_reopening_their_display_text() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
     let repo = make_clean_repo();
-    repo.write("docs/stubs/\u{fffd}.md", valid_doc("Valid", ""));
-    let other = repo.path("docs/stubs").join(OsStr::from_bytes(b"\xff.md"));
-    std::fs::write(other, "# Incomplete\n").unwrap();
-    let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
-    assert_eq!(code, 1);
-    assert!(out.contains("Purpose"));
+    let display = "docs/stubs/\u{fffd}.md";
+    repo.write(display, valid_doc("Valid", ""));
+    #[cfg(target_os = "linux")]
+    let name = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"\xff.md")
+    };
+    #[cfg(windows)]
+    let name = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800, 46, 109, 100])
+    };
+    let other = repo.path("docs/stubs").join(name);
+    std::fs::write(&other, "# Incomplete\n").unwrap();
+    let root = repo.root().to_string_lossy();
+    let args = ["--repo", &root];
+    let result = cli(repo.root(), &["check-docs-policy", "--repo", &root], "");
+    assert_eq!(result.code, 1);
+    assert!(result.stdout.contains("Purpose"));
+    if let Some((code, out, _)) = run_python(repo.root(), &args) {
+        assert_eq!(code, 1);
+        assert!(out.contains("Purpose"));
+    }
+    std::fs::write(&other, valid_doc("Other", "")).unwrap();
+    std::fs::remove_file(repo.path(display)).unwrap();
+    let mut config = base_config();
+    for owner in [display, "docs/stubs/*\u{fffd}.md", "docs/stubs/?.md"] {
+        config["coverage"][0]["docs"] = json!([owner]);
+        repo.write("docs-standard.json", config.to_string());
+        let (code, out, _) = assert_parity(&args);
+        let missing = owner.contains('\u{fffd}');
+        assert_eq!(code, i32::from(missing));
+        assert_eq!(out.contains("missing-coverage-owner"), missing);
+    }
 }
 
 #[cfg(unix)]
@@ -419,6 +476,14 @@ fn validate_coverage_owners_and_resolve_link_prefixes_before_parents() {
     repo.write(
         "docs/guide.md",
         valid_doc("Guide", "[link](../out/missing/../ok)"),
+    );
+    let (code, out, _) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 1);
+    assert!(out.contains("target escapes repository"));
+    symlink("../absent", repo.path("dangling")).unwrap();
+    repo.write(
+        "docs/guide.md",
+        valid_doc("Guide", "[link](../dangling/missing/../../README.md)"),
     );
     let (code, out, _) = assert_parity(&["--repo", &root]);
     assert_eq!(code, 1);

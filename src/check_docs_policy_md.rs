@@ -24,7 +24,7 @@ fn segment_match(text: &str, pattern: &str) -> bool {
     let mut star_pi: Option<usize> = None;
     let mut star_ti = 0usize;
     while ti < t.len() {
-        if pi < p.len() && p[pi] != '*' && (p[pi] == '?' || p[pi] == t[ti]) {
+        if pi < p.len() && p[pi] != '*' && (p[pi] == '?' || (t[ti] != '\0' && p[pi] == t[ti])) {
             ti += 1;
             pi += 1;
         } else if pi < p.len() && p[pi] == '*' {

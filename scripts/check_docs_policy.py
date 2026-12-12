@@ -238,7 +238,9 @@ def _strip_inline_code(line: str) -> str:
 
 
 def normalize_heading(value: str) -> str:
-    return " ".join(re.sub(r"[`*_~]", "", value).strip().lower().split())
+    # Python also treats the four ASCII information separators as whitespace.
+    cleaned = re.sub(r"[`*_~]", "", value).lower()
+    return " ".join(re.findall(r"[\S\x1c-\x1f]+", cleaned))
 
 
 def parse_markdown(text: str) -> tuple[set[str], list[str]]:

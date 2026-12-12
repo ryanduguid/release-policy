@@ -5,7 +5,7 @@
 
 use crate::check_docs_policy::{Config, Finding, MappingRule};
 use crate::check_docs_policy_io::{
-    canonical_path, io_err, reject_link, resolve_within_repo, to_posix_rel,
+    canonical_path, glob_path, io_err, reject_link, resolve_within_repo, to_posix_rel,
 };
 use crate::check_docs_policy_md::{local_target, matches_any, normalize_heading, parse_markdown};
 use crate::{Result, common::run, git_revision::resolve_commit};
@@ -46,10 +46,10 @@ fn all_repo_paths(repo_root: &Path) -> Result<Vec<String>> {
                 if IGNORED_WALK_DIRS.contains(&name.to_string_lossy().as_ref()) {
                     continue;
                 }
-                out.push(to_posix_rel(&path, repo_root)?);
+                out.push(glob_path(&path, repo_root)?);
                 walk(&path, repo_root, out)?;
             } else {
-                out.push(to_posix_rel(&path, repo_root)?);
+                out.push(glob_path(&path, repo_root)?);
             }
         }
         Ok(())
@@ -120,7 +120,7 @@ fn collect_linked_paths(
     index: &Path,
     repo_root: &Path,
     cache: &mut ParsedCache,
-) -> Result<BTreeSet<String>> {
+) -> Result<BTreeSet<PathBuf>> {
     let targets = get_parsed(repo_root, index, cache)?.1.clone();
     let mut linked = BTreeSet::new();
     for target in &targets {
@@ -128,7 +128,7 @@ fn collect_linked_paths(
         if let Some(c) = candidate
             && !escaped
         {
-            linked.insert(to_posix_rel(&c, repo_root)?);
+            linked.insert(c);
         }
     }
     Ok(linked)
@@ -137,10 +137,9 @@ fn collect_linked_paths(
 fn audit_index_child(
     repo_root: &Path,
     child: &Path,
-    name_str: &str,
     index_canon: &Path,
     index_rel: &str,
-    linked: &BTreeSet<String>,
+    linked: &BTreeSet<PathBuf>,
     config: &Config,
 ) -> Result<Option<Finding>> {
     let child_rel = to_posix_rel(child, repo_root)?;
@@ -151,7 +150,7 @@ fn audit_index_child(
             .is_some_and(|e| e.eq_ignore_ascii_case("md"))
         && canonical_path(child)? != index_canon
     {
-        if !linked.contains(&child_rel) {
+        if !linked.contains(child) {
             return Ok(Some(Finding {
                 code: "unindexed-document".into(),
                 path: child_rel,
@@ -162,10 +161,10 @@ fn audit_index_child(
         && !config
             .index_exempt_directories
             .iter()
-            .any(|d| d == name_str)
+            .any(|d| child.file_name() == Some(d.as_ref()))
     {
         let child_index = expected_index(repo_root, child, config)?;
-        if !linked.contains(&to_posix_rel(&child_index, repo_root)?) {
+        if !linked.contains(&child_index) {
             return Ok(Some(Finding {
                 code: "unindexed-folder".into(),
                 path: child_rel,
@@ -202,7 +201,6 @@ fn audit_one_index(
         if let Some(finding) = audit_index_child(
             repo_root,
             &entry.path(),
-            &name_str,
             &index_canon,
             &index_rel,
             &linked,
@@ -229,11 +227,11 @@ fn audit_indexes(
     }
     fn collect_dirs(dir: &Path, exempt: &[String], out: &mut Vec<PathBuf>) -> Result<()> {
         for entry in doc_entries(dir)? {
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = entry.file_name();
             let path = entry.path();
             if entry.file_type().map_err(io_err)?.is_dir()
-                && !name.starts_with('.')
-                && !exempt.iter().any(|d| d == &name)
+                && !name.as_encoded_bytes().starts_with(b".")
+                && !exempt.iter().any(|d| name == d.as_str())
             {
                 out.push(path.clone());
                 collect_dirs(&path, exempt, out)?;
@@ -306,9 +304,9 @@ fn audit_links_and_sections(
             .file_name()
             .and_then(|n| n.to_str())
             .is_some_and(|n| n == config.folder_index);
-        if relative == config.root_index
+        if source == repo_root.join(&config.root_index)
             || is_folder_index
-            || matches_any(&relative, &config.section_exemptions)
+            || matches_any(&glob_path(&source, repo_root)?, &config.section_exemptions)
         {
             continue;
         }

@@ -69,12 +69,17 @@ impl<'de> de::Deserialize<'de> for StrictJson {
 
 #[cfg(windows)]
 fn strip_verbatim(path: PathBuf) -> PathBuf {
-    let s = path.to_string_lossy();
-    if let Some(unc) = s.strip_prefix("\\\\?\\UNC\\") {
-        return PathBuf::from(format!("\\\\{unc}"));
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let wide: Vec<_> = path.as_os_str().encode_wide().collect();
+    let prefix: Vec<_> = r"\\?\UNC\".encode_utf16().collect();
+    if wide.starts_with(&prefix) {
+        let mut unc = OsString::from(r"\\");
+        unc.push(OsString::from_wide(&wide[prefix.len()..]));
+        return PathBuf::from(unc);
     }
-    if let Some(rest) = s.strip_prefix("\\\\?\\") {
-        return PathBuf::from(rest);
+    if wide.starts_with(&prefix[..4]) {
+        return PathBuf::from(OsString::from_wide(&wide[4..]));
     }
     path
 }
@@ -89,10 +94,15 @@ pub(crate) fn io_err(e: std::io::Error) -> String {
 }
 
 pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
-    if path.exists() {
+    resolve_path(path, 40)
+}
+
+fn resolve_path(path: &Path, links_left: u8) -> Result<PathBuf> {
+    if path.try_exists().map_err(io_err)? {
         return fs::canonicalize(path).map(strip_verbatim).map_err(io_err);
     }
-    // Resolve existing prefixes before applying parents after a missing segment.
+    // Anchor parents at the working directory even if the full path is absent.
+    let path = std::env::current_dir().map_err(io_err)?.join(path);
     let mut base = PathBuf::new();
     for part in path.components() {
         match part {
@@ -100,26 +110,58 @@ pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
             Component::ParentDir => {
                 base.pop();
             }
-            _ => {
-                base.push(part);
-                if matches!(part, Component::Normal(_)) && base.exists() {
+            Component::Normal(name) => {
+                base.push(name);
+                if base.try_exists().map_err(io_err)? {
                     base = strip_verbatim(fs::canonicalize(&base).map_err(io_err)?);
+                } else if base.is_symlink() {
+                    // A dangling link still changes the meaning of subsequent parents.
+                    let target = fs::read_link(&base).map_err(io_err)?;
+                    base.pop();
+                    let remaining = links_left.checked_sub(1).ok_or("too many symbolic links")?;
+                    base = resolve_path(&base.join(target), remaining)?;
                 }
             }
+            _ => base.push(part),
         }
     }
     Ok(base)
 }
 
-pub(crate) fn to_posix_rel(path: &Path, repo_root: &Path) -> Result<String> {
+// A native unit without a Unicode scalar can match a wildcard, but never a
+// literal U+FFFD. NUL cannot occur in a filename. Use it only for matching.
+fn glob_component(name: &std::ffi::OsStr) -> String {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        char::decode_utf16(name.encode_wide())
+            .map(|c| c.unwrap_or('\0'))
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        let mut key = String::new();
+        for chunk in name.as_encoded_bytes().utf8_chunks() {
+            key.push_str(chunk.valid());
+            key.extend(chunk.invalid().iter().map(|_| '\0'));
+        }
+        key
+    }
+}
+
+pub(crate) fn glob_path(path: &Path, repo_root: &Path) -> Result<String> {
     let rel = path
         .strip_prefix(repo_root)
         .map_err(|_| format!("path escapes repository: {}", path.display()))?;
     let parts: Vec<String> = rel
         .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .map(|c| glob_component(c.as_os_str()))
         .collect();
     Ok(parts.join("/"))
+}
+
+pub(crate) fn to_posix_rel(path: &Path, repo_root: &Path) -> Result<String> {
+    Ok(glob_path(path, repo_root)?.replace('\0', "\u{fffd}"))
 }
 
 pub(crate) fn reject_link(path: &Path) -> Result<()> {
@@ -213,6 +255,18 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn dangling_links_have_a_resolution_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("link");
+        std::os::unix::fs::symlink("missing", &path).unwrap();
+        assert_eq!(
+            resolve_path(&path, 0).unwrap_err(),
+            "too many symbolic links"
+        );
+    }
+
+    #[test]
     fn strict_json_and_path_helpers_cover_edge_cases() {
         let f = StrictJson::deserialize(
             serde::de::value::F64Deserializer::<serde::de::value::Error>::new(1.5),
@@ -222,14 +276,18 @@ mod tests {
         let bad_de = serde::de::value::BytesDeserializer::<serde::de::value::Error>::new(b"x");
         assert!(StrictJson::deserialize(bad_de).is_err());
 
+        let tmp = tempfile::tempdir().unwrap();
+        let root = canonical_path(tmp.path()).unwrap();
         assert_eq!(
-            canonical_path(Path::new("./a/b/../c")).unwrap(),
-            PathBuf::from("a/c")
+            canonical_path(&root.join("a/b/../c")).unwrap(),
+            root.join("a/c")
         );
-        assert_eq!(canonical_path(Path::new("")).unwrap(), PathBuf::new());
+        assert_eq!(
+            canonical_path(Path::new("")).unwrap(),
+            canonical_path(Path::new(".")).unwrap()
+        );
         assert!(to_posix_rel(Path::new("/outside"), Path::new("/repo")).is_err());
 
-        let tmp = tempfile::tempdir().unwrap();
         assert!(load_json_strict(tmp.path(), "missing", "invalid").is_err());
 
         #[cfg(windows)]

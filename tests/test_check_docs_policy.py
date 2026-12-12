@@ -345,10 +345,20 @@ class CheckDocsPolicyTests(unittest.TestCase):
                     dp._run_git_bytes(repo, ["diff"])
 
     def test_unreadable_directories_do_not_pass_silently(self) -> None:
-        with tempfile.TemporaryDirectory() as td, mock.patch("os.scandir", side_effect=PermissionError("unreadable")):
-            for walk in (dp._walk_docs, dp.all_repo_paths):
-                with self.assertRaisesRegex(PermissionError, "unreadable"):
-                    list(walk(Path(td)))
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_clean_repo(Path(td))
+            scandir = os.scandir
+
+            def scan(path):
+                if Path(path) == blocked:
+                    raise PermissionError("unreadable")
+                return scandir(path)
+
+            for blocked in (repo / "docs", repo / "src"):
+                with self.subTest(blocked=blocked), mock.patch("os.scandir", side_effect=scan):
+                    code, _, err = _run_cli(["--repo", str(repo)])
+                    self.assertEqual(code, 2)
+                    self.assertIn("unreadable", err)
 
     @unittest.skipIf(os.name == "nt", "requires POSIX links and FIFOs")
     def test_only_read_regular_documents_in_the_checkout(self) -> None:
