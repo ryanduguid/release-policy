@@ -106,15 +106,28 @@ fn exists(path: &Path) -> Result<bool> {
 }
 
 pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
-    resolve_path(path, 40, &mut HashMap::new())
+    resolve_path(path, 40, &mut HashMap::new(), false)
+}
+
+pub(crate) fn link_path(path: &Path) -> Result<(PathBuf, bool)> {
+    // The first filesystem lookup decides reachability, including I/O errors.
+    // Resolve a missing target only to distinguish an escape from a missing file.
+    let reachable = exists(path)?;
+    let target = if reachable {
+        existing_path(path)?
+    } else {
+        resolve_path(path, 40, &mut HashMap::new(), true)?
+    };
+    Ok((target, reachable))
 }
 
 fn resolve_path(
     path: &Path,
     links_left: u8,
     resolved: &mut HashMap<PathBuf, PathBuf>,
+    broken_link: bool,
 ) -> Result<PathBuf> {
-    if exists(path)? {
+    if !broken_link && exists(path)? {
         return existing_path(path);
     }
     // Anchor parents at the working directory even if the full path is absent.
@@ -129,14 +142,32 @@ fn resolve_path(
                 base.push(name);
                 if let Some(known) = resolved.get(&base) {
                     base = known.clone();
-                } else if exists(&base)? {
+                    continue;
+                }
+                // A cycle reached only by collapsing ".." is unreachable.
+                let present = match exists(&base) {
+                    Err(_) if broken_link => continue,
+                    result => result?,
+                };
+                if present {
                     base = existing_path(&base)?;
                 } else if base.is_symlink() {
                     // A dangling link still changes the meaning of subsequent parents.
+                    if broken_link && links_left == 0 {
+                        continue;
+                    }
                     let target = fs::read_link(&base).map_err(io_err)?;
                     let remaining = links_left.checked_sub(1).ok_or("too many symbolic links")?;
-                    let destination =
-                        resolve_path(&base.with_file_name(target), remaining, resolved)?;
+                    if broken_link {
+                        // Keep an in-progress link literal if its missing target points back.
+                        resolved.insert(base.clone(), base.clone());
+                    }
+                    let destination = resolve_path(
+                        &base.with_file_name(target),
+                        remaining,
+                        resolved,
+                        broken_link,
+                    )?;
                     resolved.insert(base, destination.clone());
                     base = destination;
                 }
@@ -307,19 +338,19 @@ mod tests {
         let path = tmp.path().join("link");
         std::os::unix::fs::symlink("missing", &path).unwrap();
         assert_eq!(
-            resolve_path(&path, 0, &mut HashMap::new()).unwrap_err(),
+            resolve_path(&path, 0, &mut HashMap::new(), false).unwrap_err(),
             "too many symbolic links"
         );
         let repeated = tmp.path().join("repeated");
         std::os::unix::fs::symlink("link/../link", &repeated).unwrap();
         let mut resolved = HashMap::new();
         assert_eq!(
-            resolve_path(&repeated, 2, &mut resolved).unwrap(),
+            resolve_path(&repeated, 2, &mut resolved, false).unwrap(),
             tmp.path().canonicalize().unwrap().join("missing")
         );
         assert_eq!(resolved.len(), 2);
         assert_eq!(
-            resolve_path(&path, 0, &mut resolved).unwrap(),
+            resolve_path(&path, 0, &mut resolved, false).unwrap(),
             tmp.path().canonicalize().unwrap().join("missing")
         );
     }

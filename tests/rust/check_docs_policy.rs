@@ -459,11 +459,40 @@ fn a_broken_target_cannot_become_valid_by_collapsing_parents() {
     assert!(out.contains("broken-link: docs/INDEX.md: target does not exist: ../bad-guide"));
     assert!(out.contains("unindexed-document: docs/guide.md:"));
     symlink("cycle", repo.path("cycle")).unwrap();
-    repo.write("docs/guide.md", valid_doc("Guide", "[loop](../cycle)"));
-    assert_eq!(
-        assert_parity(&["--repo", &repo.root().to_string_lossy()]).0,
-        2
-    );
+    symlink("missing/../self", repo.path("self")).unwrap();
+    for i in 0..=40 {
+        symlink(
+            format!("missing/../link{}", i + 1),
+            repo.path(&format!("link{i}")),
+        )
+        .unwrap();
+    }
+    let root = repo.root().to_string_lossy();
+    for link in [
+        "../bad/../cycle",
+        "../missing/../cycle",
+        "../bad/../cycle/../..",
+        "../self",
+        "../link0",
+    ] {
+        repo.write(
+            "docs/guide.md",
+            valid_doc("Guide", &format!("[broken]({link})")),
+        );
+        let (code, out, _) = assert_parity(&["--repo", &root]);
+        assert_eq!(code, 1);
+        assert!(out.contains("broken-link: docs/guide.md: target "));
+    }
+    repo.write("probe.json", "keep");
+    for link in ["../cycle", "../cycle/../.."] {
+        repo.write(
+            "docs/guide.md",
+            valid_doc("Guide", &format!("[loop]({link})")),
+        );
+        let args = ["--repo", &root, "--write-baseline", "probe.json"];
+        assert_eq!(assert_parity(&args).0, 2);
+        assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
+    }
 }
 
 #[test]

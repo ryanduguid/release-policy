@@ -4,7 +4,7 @@
 //! Glob matching, Markdown parsing and local link target resolution for `check-docs-policy`.
 
 use crate::Result;
-use crate::check_docs_policy_io::canonical_path;
+use crate::check_docs_policy_io::link_path;
 use regex::Regex;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -239,12 +239,11 @@ pub(crate) fn local_target(source: &Path, target: &str, repo_root: &Path) -> Res
         return Ok(Link::Broken("target does not exist"));
     }
     let path = source.parent().unwrap_or(repo_root).join(cleaned);
-    let candidate = canonical_path(&path)?;
+    let (candidate, reachable) = link_path(&path)?;
     if !candidate.starts_with(repo_root) {
         return Ok(Link::Broken("target escapes repository"));
     }
-    // Resolving missing components before ".." can yield an existing path.
-    if !path.exists() {
+    if !reachable {
         return Ok(Link::Broken("target does not exist"));
     }
     Ok(Link::Local(candidate))

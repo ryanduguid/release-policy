@@ -378,8 +378,18 @@ class CheckDocsPolicyTests(unittest.TestCase):
             self.assertIn("broken-link: docs/INDEX.md: target does not exist: ../bad-guide", out)
             self.assertIn("unindexed-document: docs/guide.md:", out)
             (repo / "cycle").symlink_to("cycle")
-            _write(repo, "docs/guide.md", _valid_doc("Guide", "[loop](../cycle)"))
-            self.assertEqual(_run_cli(["--repo", str(repo)])[0], 2)
+            (repo / "self").symlink_to("missing/../self")
+            _write(repo, "docs/guide.md", _valid_doc("Guide", "[broken](../bad/../cycle)"))
+            code, out, _ = _run_cli(["--repo", str(repo)])
+            self.assertEqual(code, 1)
+            self.assertIn("broken-link: docs/guide.md: target does not exist: ../bad/../cycle", out)
+            _write(repo, "docs/guide.md", _valid_doc("Guide", "[broken](../self)"))
+            self.assertEqual(_run_cli(["--repo", str(repo)])[0], 1)
+            sentinel = _write(repo, "probe.json", "keep")
+            for link in ("../cycle", "../cycle/../.."):
+                _write(repo, "docs/guide.md", _valid_doc("Guide", f"[loop]({link})"))
+                self.assertEqual(_run_cli(["--repo", str(repo), "--write-baseline", "probe.json"])[0], 2)
+                self.assertEqual(sentinel.read_bytes(), b"keep")
 
     def test_encoded_nul_in_a_link_is_a_finding(self) -> None:
         with tempfile.TemporaryDirectory() as td:

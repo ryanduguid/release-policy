@@ -286,13 +286,18 @@ def local_target(source: Path, target: str, repo_root: Path) -> tuple[Path | Non
     if cleaned.startswith(("/", "\\")) or Path(cleaned).is_absolute():
         return None, "target escapes repository"
     path = os.path.join(source.parent, cleaned)
+    # Ask the filesystem first. Non-strict resolution can hide a loop before "..".
     try:
-        candidate = Path(path).resolve()
-        if not candidate.is_relative_to(repo_root):
-            return None, "target escapes repository"
-        # Non-strict resolution can erase a failed component before "..".
         os.stat(path)
-    except (FileNotFoundError, NotADirectoryError, ValueError):
+        reachable = True
+    except (FileNotFoundError, NotADirectoryError):
+        reachable = False
+    except ValueError:
+        return None, "target does not exist"
+    candidate = Path(path).resolve()
+    if not candidate.is_relative_to(repo_root):
+        return None, "target escapes repository"
+    if not reachable:
         return None, "target does not exist"
     return candidate, None
 
