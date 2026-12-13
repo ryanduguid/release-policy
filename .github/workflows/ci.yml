@@ -134,6 +134,7 @@ jobs:
         run: >-
           bash scripts/audit_lockfiles.sh "$LANE" "$RUNNER_TEMP/advisory-db"
           Cargo.lock fuzz/Cargo.lock canaries/disposable-binary-canary/Cargo.lock
+          .github/mutation-score/Cargo.lock
 
   python-audit:
     name: audit the Python lockfiles against OSV
