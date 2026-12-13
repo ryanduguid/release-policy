@@ -277,16 +277,22 @@ def parse_markdown(text: str) -> tuple[set[str], list[str]]:
     return found_headings, found_targets
 
 
-def local_target(source: Path, target: str, repo_root: Path) -> tuple[Path | None, bool]:
+def local_target(source: Path, target: str, repo_root: Path) -> tuple[Path | None, str | None]:
     if not target or target.startswith(("#", "//")) or SCHEME_RE.match(target):
-        return None, False
+        return None, None
     cleaned = unquote(target.split("#", 1)[0].split("?", 1)[0])
     if not cleaned:
-        return None, False
+        return None, None
     if cleaned.startswith(("/", "\\")) or Path(cleaned).is_absolute():
-        return None, True
-    candidate = (source.parent / cleaned).resolve()
-    return (candidate, not candidate.is_relative_to(repo_root))
+        return None, "target escapes repository"
+    path = os.path.join(source.parent, cleaned)
+    candidate = Path(path).resolve()
+    if not candidate.is_relative_to(repo_root):
+        return None, "target escapes repository"
+    # Non-strict resolution can erase a failed component before "..".
+    if not os.path.exists(path):
+        return None, "target does not exist"
+    return candidate, None
 
 
 def _walk_error(error: OSError) -> None:
@@ -338,8 +344,7 @@ def _audit_one_index(repo_root: Path, directory: Path, config: Config, parsed_ca
     linked = {
         c.relative_to(repo_root).as_posix()
         for t in targets
-        for c, esc in (local_target(index, t, repo_root),)
-        if c is not None and not esc
+        if (c := local_target(index, t, repo_root)[0]) is not None
     }
     exempt = set(config.index_exempt_directories)
     findings: list[Finding] = []
@@ -396,11 +401,9 @@ def audit_links_and_sections(repo_root: Path, config: Config, parsed_cache: Pars
         relative = _finding_path(name)
         present_headings, targets = _get_parsed(repo_root, source, parsed_cache)
         for target in targets:
-            candidate, escaped = local_target(source, target, repo_root)
-            if escaped:
-                findings.append(Finding("broken-link", relative, f"target escapes repository: {target}"))
-            elif candidate is not None and not candidate.exists():
-                findings.append(Finding("broken-link", relative, f"target does not exist: {target}"))
+            _, problem = local_target(source, target, repo_root)
+            if problem:
+                findings.append(Finding("broken-link", relative, f"{problem}: {target}"))
         if name == config.root_index or source.name == config.folder_index or matches_any(name, config.section_exemptions):
             continue
         for normalized, display in required.items():
@@ -569,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         repo = Path(args.repo)
-        if not repo.is_dir():
+        if not args.repo or not repo.is_dir():
             raise ValueError("--repo must name an existing directory")
         repo_root = repo.resolve()
         config = load_config(repo_root, args.config)

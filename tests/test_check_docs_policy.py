@@ -352,6 +352,32 @@ class CheckDocsPolicyTests(unittest.TestCase):
             self.assertIn("--repo must name an existing directory", err)
             self.assertFalse(missing.exists())
 
+    def test_empty_repository_never_selects_the_working_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_clean_repo(Path(td))
+            probe = repo / "probe.json"
+            probe.write_bytes(b"keep")
+            with contextlib.chdir(repo):
+                code, _, err = _run_cli(["--repo", "", "--write-baseline", "probe.json"])
+            self.assertEqual(probe.read_bytes(), b"keep")
+            self.assertEqual(code, 2)
+            self.assertIn("--repo must name an existing directory", err)
+
+    @unittest.skipIf(os.name == "nt", "requires POSIX symlinks")
+    def test_broken_parent_traversal_cannot_supply_an_index_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_clean_repo(Path(td))
+            (repo / "bad").symlink_to("README.md/x/..")
+            (repo / "bad-guide").symlink_to("docs/guide.md/x/..")
+            _write(repo, "docs/guide.md", _valid_doc("Guide", "[broken](../bad)"))
+            index = repo / "docs/INDEX.md"
+            _write(repo, "docs/INDEX.md", index.read_text(encoding="utf-8").replace("(guide.md)", "(../bad-guide)"))
+            code, out, _ = _run_cli(["--repo", str(repo)])
+            self.assertEqual(code, 1)
+            self.assertIn("broken-link: docs/guide.md: target does not exist: ../bad", out)
+            self.assertIn("broken-link: docs/INDEX.md: target does not exist: ../bad-guide", out)
+            self.assertIn("unindexed-document: docs/guide.md:", out)
+
     def test_non_unicode_finding_keys_preserve_native_units(self) -> None:
         self.assertEqual(dp._finding_path("docs/\ufffd.md"), "docs/\ufffd.md")
         with mock.patch.object(os, "name", "nt"):

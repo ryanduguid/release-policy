@@ -423,6 +423,43 @@ fn missing_sibling_repository_cannot_write_to_a_local_namesake() {
 }
 
 #[test]
+fn an_empty_repository_does_not_select_the_working_directory() {
+    let repo = make_clean_repo();
+    repo.write("probe.json", "keep");
+    let args = ["--repo", "", "--write-baseline", "probe.json"];
+    let mut command = vec!["check-docs-policy"];
+    command.extend(args);
+    let result = cli(repo.root(), &command, "");
+    assert_eq!(result.code, 2);
+    assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
+    if let Some((code, _, err)) = run_python(repo.root(), &args) {
+        assert_eq!(code, 2);
+        assert_eq!(result.stderr.trim_end(), err.trim_end());
+        assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_target_cannot_become_valid_by_collapsing_parents() {
+    use std::os::unix::fs::symlink;
+    let repo = make_clean_repo();
+    symlink("README.md/x/..", repo.path("bad")).unwrap();
+    symlink("docs/guide.md/x/..", repo.path("bad-guide")).unwrap();
+    repo.write("docs/guide.md", valid_doc("Guide", "[broken](../bad)"));
+    let index = std::fs::read_to_string(repo.path("docs/INDEX.md")).unwrap();
+    repo.write(
+        "docs/INDEX.md",
+        index.replace("(guide.md)", "(../bad-guide)"),
+    );
+    let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+    assert_eq!(code, 1);
+    assert!(out.contains("broken-link: docs/guide.md: target does not exist: ../bad"));
+    assert!(out.contains("broken-link: docs/INDEX.md: target does not exist: ../bad-guide"));
+    assert!(out.contains("unindexed-document: docs/guide.md:"));
+}
+
+#[test]
 fn root_index_exemption_is_literal_and_links_through_files_are_broken() {
     let repo = make_clean_repo();
     let mut config = base_config();

@@ -7,7 +7,9 @@ use crate::check_docs_policy::{Config, Finding, MappingRule};
 use crate::check_docs_policy_io::{
     canonical_path, glob_path, io_err, reject_link, resolve_within_repo, to_posix_rel,
 };
-use crate::check_docs_policy_md::{local_target, matches_any, normalize_heading, parse_markdown};
+use crate::check_docs_policy_md::{
+    Link, local_target, matches_any, normalize_heading, parse_markdown,
+};
 use crate::{Result, common::run, git_revision::resolve_commit};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -124,11 +126,8 @@ fn collect_linked_paths(
     let targets = get_parsed(repo_root, index, cache)?.1.clone();
     let mut linked = BTreeSet::new();
     for target in &targets {
-        let (candidate, escaped) = local_target(index, target, repo_root)?;
-        if let Some(c) = candidate
-            && !escaped
-        {
-            linked.insert(c);
+        if let Link::Local(path) = local_target(index, target, repo_root)? {
+            linked.insert(path);
         }
     }
     Ok(linked)
@@ -257,20 +256,11 @@ fn audit_file_links(
     findings: &mut Vec<Finding>,
 ) -> Result<()> {
     for target in targets {
-        let (candidate, escaped) = local_target(source, target, repo_root)?;
-        if escaped {
+        if let Link::Broken(problem) = local_target(source, target, repo_root)? {
             findings.push(Finding {
                 code: "broken-link".into(),
                 path: relative.to_owned(),
-                message: format!("target escapes repository: {target}"),
-            });
-        } else if let Some(c) = candidate
-            && !c.exists()
-        {
-            findings.push(Finding {
-                code: "broken-link".into(),
-                path: relative.to_owned(),
-                message: format!("target does not exist: {target}"),
+                message: format!("{problem}: {target}"),
             });
         }
     }

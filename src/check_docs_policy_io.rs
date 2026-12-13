@@ -318,6 +318,10 @@ mod tests {
             tmp.path().canonicalize().unwrap().join("missing")
         );
         assert_eq!(resolved.len(), 2);
+        assert_eq!(
+            resolve_path(&path, 0, &mut resolved).unwrap(),
+            tmp.path().canonicalize().unwrap().join("missing")
+        );
     }
 
     #[test]

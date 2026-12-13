@@ -206,17 +206,19 @@ fn percent_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub(crate) fn local_target(
-    source: &Path,
-    target: &str,
-    repo_root: &Path,
-) -> Result<(Option<PathBuf>, bool)> {
+pub(crate) enum Link {
+    Ignored,
+    Local(PathBuf),
+    Broken(&'static str),
+}
+
+pub(crate) fn local_target(source: &Path, target: &str, repo_root: &Path) -> Result<Link> {
     if target.is_empty()
         || target.starts_with('#')
         || target.starts_with("//")
         || SCHEME_RE.is_match(target)
     {
-        return Ok((None, false));
+        return Ok(Link::Ignored);
     }
     let cleaned = percent_decode(
         target
@@ -228,13 +230,19 @@ pub(crate) fn local_target(
             .unwrap_or(""),
     );
     if cleaned.is_empty() {
-        return Ok((None, false));
+        return Ok(Link::Ignored);
     }
     if cleaned.starts_with('/') || cleaned.starts_with('\\') || Path::new(&cleaned).is_absolute() {
-        return Ok((None, true));
+        return Ok(Link::Broken("target escapes repository"));
     }
-    let parent = source.parent().unwrap_or(repo_root);
-    let candidate = canonical_path(&parent.join(&cleaned))?;
-    let escaped = !candidate.starts_with(repo_root);
-    Ok((Some(candidate), escaped))
+    let path = source.parent().unwrap_or(repo_root).join(cleaned);
+    let candidate = canonical_path(&path)?;
+    if !candidate.starts_with(repo_root) {
+        return Ok(Link::Broken("target escapes repository"));
+    }
+    // Resolving missing components before ".." can yield an existing path.
+    if !path.exists() {
+        return Ok(Link::Broken("target does not exist"));
+    }
+    Ok(Link::Local(candidate))
 }
