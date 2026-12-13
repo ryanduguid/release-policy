@@ -384,7 +384,9 @@ class CheckDocsPolicyTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("broken-link: docs/guide.md: target does not exist: ../bad/../cycle", out)
             _write(repo, "docs/guide.md", _valid_doc("Guide", "[broken](../self)"))
-            self.assertEqual(_run_cli(["--repo", str(repo)])[0], 1)
+            code, out, _ = _run_cli(["--repo", str(repo)])
+            self.assertEqual(code, 1)
+            self.assertIn("broken-link: docs/guide.md: target does not exist: ../self", out)
             sentinel = _write(repo, "probe.json", "keep")
             for link in ("../cycle", "../cycle/../.."):
                 _write(repo, "docs/guide.md", _valid_doc("Guide", f"[loop]({link})"))

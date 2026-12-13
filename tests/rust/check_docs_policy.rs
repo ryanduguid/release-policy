@@ -460,20 +460,12 @@ fn a_broken_target_cannot_become_valid_by_collapsing_parents() {
     assert!(out.contains("unindexed-document: docs/guide.md:"));
     symlink("cycle", repo.path("cycle")).unwrap();
     symlink("missing/../self", repo.path("self")).unwrap();
-    for i in 0..=40 {
-        symlink(
-            format!("missing/../link{}", i + 1),
-            repo.path(&format!("link{i}")),
-        )
-        .unwrap();
-    }
     let root = repo.root().to_string_lossy();
     for link in [
         "../bad/../cycle",
         "../missing/../cycle",
         "../bad/../cycle/../..",
         "../self",
-        "../link0",
     ] {
         repo.write(
             "docs/guide.md",
@@ -492,6 +484,66 @@ fn a_broken_target_cannot_become_valid_by_collapsing_parents() {
         let args = ["--repo", &root, "--write-baseline", "probe.json"];
         assert_eq!(assert_parity(&args).0, 2);
         assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_missing_file_below_a_case_variant_of_the_root_is_not_an_escape() {
+    let repo = make_clean_repo();
+    let root = repo.root();
+    let name = root.file_name().unwrap().to_string_lossy().to_uppercase();
+    let link = format!("../../{name}/absent.md");
+    repo.write(
+        "docs/guide.md",
+        valid_doc("Guide", &format!("[missing]({link})")),
+    );
+    let (code, out, _) = assert_parity(&["--repo", &root.to_string_lossy()]);
+    assert_eq!(code, 1);
+    assert!(out.contains("broken-link: docs/guide.md: target does not exist:"));
+}
+
+#[cfg(unix)]
+#[test]
+fn broken_link_baselines_are_interchangeable_after_aliases_and_long_chains() {
+    use std::os::unix::fs::symlink;
+    let repo = make_clean_repo();
+    symlink("cycle", repo.path("cycle")).unwrap();
+    symlink("cycle/../..", repo.path("alias")).unwrap();
+    for i in 0..40 {
+        symlink(
+            format!("missing/../link{}", i + 1),
+            repo.path(&format!("link{i}")),
+        )
+        .unwrap();
+    }
+    symlink("../absent", repo.path("link40")).unwrap();
+    let links = ["../missing/../alias", "../link0"];
+    repo.write(
+        "docs/guide.md",
+        valid_doc("Guide", "[alias](../missing/../alias) [chain](../link0)"),
+    );
+    let root = repo.root().to_string_lossy();
+    let (code, out, _) = assert_parity(&["--repo", &root]);
+    assert_eq!(code, 1);
+    for link in links {
+        assert!(out.contains(&format!("target escapes repository: {link}")));
+    }
+    let mut config = base_config();
+    config["baseline"] = json!("old.json");
+    repo.write("docs-standard.json", config.to_string());
+    let write = ["--write-baseline", "old.json"];
+    let rust = cli(
+        repo.root(),
+        &["check-docs-policy", "--write-baseline", "old.json"],
+        "",
+    );
+    assert_eq!(rust.code, 0);
+    let check = ["--repo", &root, "--json"];
+    assert_eq!(assert_parity(&check).0, 0);
+    if let Some((code, _, _)) = run_python(repo.root(), &write) {
+        assert_eq!(code, 0);
+        assert_eq!(assert_parity(&check).0, 0);
     }
 }
 

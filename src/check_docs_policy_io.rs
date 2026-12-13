@@ -105,29 +105,75 @@ fn exists(path: &Path) -> Result<bool> {
     }
 }
 
-pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
-    resolve_path(path, 40, &mut HashMap::new(), false)
+pub(crate) fn link_path(path: &Path) -> Result<(PathBuf, bool)> {
+    // Only the native lookup can establish reachability or stop a baseline write.
+    if exists(path)? {
+        return Ok((existing_path(path)?, true));
+    }
+    Ok((missing_target(path), false))
 }
 
-pub(crate) fn link_path(path: &Path) -> Result<(PathBuf, bool)> {
-    // The first filesystem lookup decides reachability, including I/O errors.
-    // Resolve a missing target only to distinguish an escape from a missing file.
-    let reachable = exists(path)?;
-    let target = if reachable {
-        existing_path(path)?
-    } else {
-        resolve_path(path, 40, &mut HashMap::new(), true)?
-    };
-    Ok((target, reachable))
+// Match Python's non-strict diagnostic for an already broken Markdown link.
+// Expand aliases without following them through a loop. Remembering completed
+// targets avoids expanding the same dangling chain for each subsequent "..".
+fn missing_target(path: &Path) -> PathBuf {
+    enum Step {
+        Part(std::ffi::OsString),
+        Remember(PathBuf),
+    }
+
+    fn push_path(stack: &mut Vec<Step>, path: &Path) {
+        stack.extend(
+            path.components()
+                .rev()
+                .map(|c| Step::Part(c.as_os_str().to_owned())),
+        );
+    }
+
+    let mut base = PathBuf::new();
+    let mut resolved = HashMap::new();
+    let mut stack = Vec::new();
+    push_path(&mut stack, path);
+    while let Some(step) = stack.pop() {
+        match step {
+            Step::Remember(link) => {
+                resolved.insert(link, base.clone());
+            }
+            Step::Part(part) if part == ".." => {
+                base.pop();
+            }
+            Step::Part(part) => {
+                base.push(part);
+                if let Some(known) = resolved.get(&base) {
+                    base = known.clone();
+                } else if let Ok(target) = fs::read_link(&base) {
+                    // Re-entering a link before its target is resolved leaves it literal.
+                    resolved.insert(base.clone(), base.clone());
+                    stack.push(Step::Remember(base.clone()));
+                    base.pop();
+                    push_path(&mut stack, &strip_verbatim(target));
+                } else if cfg!(windows)
+                    && let Ok(actual) = existing_path(&base)
+                {
+                    // Path::starts_with needs the stored spelling of existing Windows parents.
+                    base = actual;
+                }
+            }
+        }
+    }
+    base
+}
+
+pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
+    resolve_path(path, 40, &mut HashMap::new())
 }
 
 fn resolve_path(
     path: &Path,
     links_left: u8,
     resolved: &mut HashMap<PathBuf, PathBuf>,
-    broken_link: bool,
 ) -> Result<PathBuf> {
-    if !broken_link && exists(path)? {
+    if exists(path)? {
         return existing_path(path);
     }
     // Anchor parents at the working directory even if the full path is absent.
@@ -142,27 +188,14 @@ fn resolve_path(
                 base.push(name);
                 if let Some(known) = resolved.get(&base) {
                     base = known.clone();
-                    continue;
-                }
-                // A cycle reached only by collapsing ".." is unreachable.
-                let present = match exists(&base) {
-                    Err(_) if broken_link => continue,
-                    result => result?,
-                };
-                if present {
+                } else if exists(&base)? {
                     base = existing_path(&base)?;
                 } else if base.is_symlink() {
                     // A dangling link still changes the meaning of subsequent parents.
-                    if broken_link && links_left == 0 {
-                        continue;
-                    }
-                    let target = base.with_file_name(fs::read_link(&base).map_err(io_err)?);
+                    let target = fs::read_link(&base).map_err(io_err)?;
                     let remaining = links_left.checked_sub(1).ok_or("too many symbolic links")?;
-                    if broken_link {
-                        // Keep an in-progress link literal if its missing target points back.
-                        resolved.insert(base.clone(), base.clone());
-                    }
-                    let destination = resolve_path(&target, remaining, resolved, broken_link)?;
+                    let destination =
+                        resolve_path(&base.with_file_name(target), remaining, resolved)?;
                     resolved.insert(base, destination.clone());
                     base = destination;
                 }
@@ -333,19 +366,19 @@ mod tests {
         let path = tmp.path().join("link");
         std::os::unix::fs::symlink("missing", &path).unwrap();
         assert_eq!(
-            resolve_path(&path, 0, &mut HashMap::new(), false).unwrap_err(),
+            resolve_path(&path, 0, &mut HashMap::new()).unwrap_err(),
             "too many symbolic links"
         );
         let repeated = tmp.path().join("repeated");
         std::os::unix::fs::symlink("link/../link", &repeated).unwrap();
         let mut resolved = HashMap::new();
         assert_eq!(
-            resolve_path(&repeated, 2, &mut resolved, false).unwrap(),
+            resolve_path(&repeated, 2, &mut resolved).unwrap(),
             tmp.path().canonicalize().unwrap().join("missing")
         );
         assert_eq!(resolved.len(), 2);
         assert_eq!(
-            resolve_path(&path, 0, &mut resolved, false).unwrap(),
+            resolve_path(&path, 0, &mut resolved).unwrap(),
             tmp.path().canonicalize().unwrap().join("missing")
         );
     }
