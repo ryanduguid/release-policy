@@ -286,11 +286,13 @@ def local_target(source: Path, target: str, repo_root: Path) -> tuple[Path | Non
     if cleaned.startswith(("/", "\\")) or Path(cleaned).is_absolute():
         return None, "target escapes repository"
     path = os.path.join(source.parent, cleaned)
-    candidate = Path(path).resolve()
-    if not candidate.is_relative_to(repo_root):
-        return None, "target escapes repository"
-    # Non-strict resolution can erase a failed component before "..".
-    if not os.path.exists(path):
+    try:
+        candidate = Path(path).resolve()
+        if not candidate.is_relative_to(repo_root):
+            return None, "target escapes repository"
+        # Non-strict resolution can erase a failed component before "..".
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError, ValueError):
         return None, "target does not exist"
     return candidate, None
 
@@ -341,11 +343,7 @@ def _audit_one_index(repo_root: Path, directory: Path, config: Config, parsed_ca
     if not index.is_file():
         return [Finding("missing-index", index_rel, "documentation folder lacks its configured index")]
     _, targets = _get_parsed(repo_root, index, parsed_cache)
-    linked = {
-        c.relative_to(repo_root).as_posix()
-        for t in targets
-        if (c := local_target(index, t, repo_root)[0]) is not None
-    }
+    linked = {p.as_posix() for t in targets if (p := local_target(index, t, repo_root)[0])}
     exempt = set(config.index_exempt_directories)
     findings: list[Finding] = []
     for child in sorted(directory.iterdir()):
@@ -353,11 +351,10 @@ def _audit_one_index(repo_root: Path, directory: Path, config: Config, parsed_ca
             continue
         child_rel = child.relative_to(repo_root).as_posix()
         if child.is_file() and child.suffix.lower() == ".md" and child.resolve() != index.resolve():
-            if child_rel not in linked:
+            if child.as_posix() not in linked:
                 findings.append(Finding("unindexed-document", _finding_path(child_rel), f"not linked from {index_rel}"))
         elif child.is_dir() and child.name not in exempt:
-            child_index_rel = _expected_index(repo_root, child, config).relative_to(repo_root).as_posix()
-            if child_index_rel not in linked:
+            if _expected_index(repo_root, child, config).as_posix() not in linked:
                 findings.append(Finding("unindexed-folder", _finding_path(child_rel), f"folder index not linked from {index_rel}"))
     return findings
 

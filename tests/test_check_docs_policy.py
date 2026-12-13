@@ -377,6 +377,17 @@ class CheckDocsPolicyTests(unittest.TestCase):
             self.assertIn("broken-link: docs/guide.md: target does not exist: ../bad", out)
             self.assertIn("broken-link: docs/INDEX.md: target does not exist: ../bad-guide", out)
             self.assertIn("unindexed-document: docs/guide.md:", out)
+            (repo / "cycle").symlink_to("cycle")
+            _write(repo, "docs/guide.md", _valid_doc("Guide", "[loop](../cycle)"))
+            self.assertEqual(_run_cli(["--repo", str(repo)])[0], 2)
+
+    def test_encoded_nul_in_a_link_is_a_finding(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_clean_repo(Path(td))
+            _write(repo, "docs/guide.md", _valid_doc("Guide", "[bad](bad%00.md)"))
+            code, out, _ = _run_cli(["--repo", str(repo)])
+            self.assertEqual(code, 1)
+            self.assertIn("broken-link: docs/guide.md: target does not exist: bad%00.md", out)
 
     def test_non_unicode_finding_keys_preserve_native_units(self) -> None:
         self.assertEqual(dp._finding_path("docs/\ufffd.md"), "docs/\ufffd.md")

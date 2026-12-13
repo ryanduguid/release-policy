@@ -235,6 +235,9 @@ pub(crate) fn local_target(source: &Path, target: &str, repo_root: &Path) -> Res
     if cleaned.starts_with('/') || cleaned.starts_with('\\') || Path::new(&cleaned).is_absolute() {
         return Ok(Link::Broken("target escapes repository"));
     }
+    if cleaned.contains('\0') {
+        return Ok(Link::Broken("target does not exist"));
+    }
     let path = source.parent().unwrap_or(repo_root).join(cleaned);
     let candidate = canonical_path(&path)?;
     if !candidate.starts_with(repo_root) {

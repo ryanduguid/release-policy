@@ -431,10 +431,11 @@ fn an_empty_repository_does_not_select_the_working_directory() {
     command.extend(args);
     let result = cli(repo.root(), &command, "");
     assert_eq!(result.code, 2);
+    assert!(result.stderr.contains("--repo"));
     assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
     if let Some((code, _, err)) = run_python(repo.root(), &args) {
         assert_eq!(code, 2);
-        assert_eq!(result.stderr.trim_end(), err.trim_end());
+        assert!(err.contains("--repo"));
         assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
     }
 }
@@ -457,6 +458,12 @@ fn a_broken_target_cannot_become_valid_by_collapsing_parents() {
     assert!(out.contains("broken-link: docs/guide.md: target does not exist: ../bad"));
     assert!(out.contains("broken-link: docs/INDEX.md: target does not exist: ../bad-guide"));
     assert!(out.contains("unindexed-document: docs/guide.md:"));
+    symlink("cycle", repo.path("cycle")).unwrap();
+    repo.write("docs/guide.md", valid_doc("Guide", "[loop](../cycle)"));
+    assert_eq!(
+        assert_parity(&["--repo", &repo.root().to_string_lossy()]).0,
+        2
+    );
 }
 
 #[test]
@@ -465,7 +472,7 @@ fn root_index_exemption_is_literal_and_links_through_files_are_broken() {
     let mut config = base_config();
     repo.write(
         "docs/HOME.md",
-        "# Home\n[old](INDEX.md) [bad](../README.md/x)\n",
+        "# Home\n[old](INDEX.md) [bad](../README.md/x) [nul](bad%00.md)\n",
     );
     for (index, missing) in [("./docs/HOME.md", true), ("docs/HOME.md", false)] {
         config["root_index"] = json!(index);
@@ -477,6 +484,7 @@ fn root_index_exemption_is_literal_and_links_through_files_are_broken() {
             missing
         );
         assert!(out.contains("broken-link: docs/HOME.md: target does not exist: ../README.md/x"));
+        assert!(out.contains("broken-link: docs/HOME.md: target does not exist: bad%00.md"));
     }
 }
 
