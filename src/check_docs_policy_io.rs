@@ -156,18 +156,13 @@ fn resolve_path(
                     if broken_link && links_left == 0 {
                         continue;
                     }
-                    let target = fs::read_link(&base).map_err(io_err)?;
+                    let target = base.with_file_name(fs::read_link(&base).map_err(io_err)?);
                     let remaining = links_left.checked_sub(1).ok_or("too many symbolic links")?;
                     if broken_link {
                         // Keep an in-progress link literal if its missing target points back.
                         resolved.insert(base.clone(), base.clone());
                     }
-                    let destination = resolve_path(
-                        &base.with_file_name(target),
-                        remaining,
-                        resolved,
-                        broken_link,
-                    )?;
+                    let destination = resolve_path(&target, remaining, resolved, broken_link)?;
                     resolved.insert(base, destination.clone());
                     base = destination;
                 }

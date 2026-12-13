@@ -297,9 +297,7 @@ def local_target(source: Path, target: str, repo_root: Path) -> tuple[Path | Non
     candidate = Path(path).resolve()
     if not candidate.is_relative_to(repo_root):
         return None, "target escapes repository"
-    if not reachable:
-        return None, "target does not exist"
-    return candidate, None
+    return (candidate, None) if reachable else (None, "target does not exist")
 
 
 def _walk_error(error: OSError) -> None:
