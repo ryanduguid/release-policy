@@ -59,14 +59,15 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
-[`v0.12.1`](https://github.com/ryanduguid/release-policy/releases/tag/v0.12.1)
-is the latest release (11 December 2026), with the same 6 executables, SBOMs,
-provenance attestations and `SHA256SUMS`. It fixes Windows runner archive
-extraction when `unzip` is absent (`taiki-e/install-action` `v2.90.19` and a
-`7z` fallback in `scripts/gates.sh`) and hardens `scripts/pr_review.py` against
-binary-magic stdin sniffing and working-directory ignore files.
+[`v0.13.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.13.0)
+is the latest release (14 December 2026), with the same 6 executables, SBOMs,
+provenance attestations and `SHA256SUMS`. It adds the reusable
+[`docs-policy.yml`](docs/docs-policy-consumers.md) workflow and the
+`release-policy check-docs-policy` command, which check documentation structure,
+folder indexes, local links, required sections, ownership and change-impact
+rules from one `docs-standard.json` file.
 
-Earlier releases from `v0.6.0` to `v0.12.0` are recorded in
+Earlier releases from `v0.6.0` to `v0.12.1` are recorded in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)

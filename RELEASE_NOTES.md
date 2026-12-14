@@ -1,3 +1,14 @@
+# v0.13.0
+
+Released 14 December 2026.
+
+No caller-facing workflow inputs, outputs or job IDs/names changed in the existing workflow families since `v0.12.1`. Callers who want documentation policy checks can pin the new `docs-policy.yml` family to `v0.13.0`'s commit; see [docs/docs-policy-consumers.md](docs/docs-policy-consumers.md).
+
+Changes:
+
+- Added the reusable documentation policy workflow `.github/workflows/docs-policy.yml` (inputs `config`, `changed-from` and `json-output`) and the `release-policy check-docs-policy` command (`src/check_docs_policy*.rs`, with the `scripts/check_docs_policy.py` port kept in parity). It checks required files, folder indexes, local Markdown links, required headings, ownership coverage and change-impact rules from a versioned `docs-standard.json`, supports legacy baselines shared between the workflow and the CLI, and rejects unknown fields, duplicate keys, `..` components and symbolic links before writing. `src/pin_families.rs` tracks `docs-policy` as a re-pin family. (#400)
+- Published the verified mutation score for `llms.txt` validation as a README badge linked to `.github/mutation-score/report.md`, and added the manual `mutation-score.yml` workflow for later measurements. (#407)
+
 # v0.12.1
 
 Released 11 December 2026.
