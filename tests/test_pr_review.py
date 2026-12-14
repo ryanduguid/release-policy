@@ -929,7 +929,7 @@ class ReviewBoundaryTests(unittest.TestCase):
                     review.request_json("https://api.github.com/test", "")
                 self.assertEqual(str(caught.exception), "http_401")
                 logged = captured.getvalue()
-                self.assertIn(f"empty-key-case-{index} [redacted]", logged)
+                self.assertIn(f'"empty-key-case-{index} [redacted]"', logged)
                 self.assertFalse(token in logged, "synthetic token leaked to stderr with empty key")
                 self.assertFalse(token in str(caught.exception), "synthetic token leaked to exception")
 
