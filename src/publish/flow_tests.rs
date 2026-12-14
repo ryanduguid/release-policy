@@ -197,6 +197,7 @@ fn flow_never_undrafts_when_tag_moves_after_build() {
     let moved = format!("{SHA2}\trefs/tags/v1.2.3^{{}}\n");
     for (family, recheck_out, expected_commit) in [
         (Family::Archives, moved.as_str(), SHA2),
+        (Family::Archives, "", ""),
         (Family::Binaries, moved.as_str(), SHA2),
         (Family::Binaries, "", ""),
     ] {

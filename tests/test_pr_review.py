@@ -901,7 +901,7 @@ class ReviewBoundaryTests(unittest.TestCase):
         token_families = (
             ("sk", "-ant-"), ("gh", "p_"), ("gh", "o_"), ("gh", "u_"),
             ("gh", "s_"), ("gh", "r_"), ("github", "_pat_"),
-            # Fine-grained shape: an underscore splits the 22- and 59-character parts.
+            # Fine-grained shape: 22-char + '_' + 59-char (29 'B's + make_token's 30-char suffix).
             ("github", "_pat_", "11", "A" * 20, "_", "B" * 29),
         )
         opener = mock.Mock()
@@ -921,6 +921,8 @@ class ReviewBoundaryTests(unittest.TestCase):
             # HTTPError, empty key: every recognisable token family is scrubbed.
             for index, parts in enumerate(token_families):
                 token = make_token(parts, f"empty{index}")
+                if len(parts) > 2:
+                    self.assertEqual(len(token), len("github_pat_") + 22 + 1 + 59)
                 body = f'{{"message":"empty-key-case-{index} {token}"}}'.encode()
                 opener.open.side_effect = HTTPError("url", 401, "Unauthorized", {}, io.BytesIO(body))
                 captured = io.StringIO()
