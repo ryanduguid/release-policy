@@ -194,34 +194,22 @@ fn flow_cleans_up_on_sha_or_release_list_or_patch_failure() {
 fn flow_never_undrafts_when_tag_moves_after_build() {
     let created_ok = release_json(7, "v1.2.3", "v1.2.3", true, Some("Release notes.\n"));
     let cleanup = release_json(7, "v1.2.3", "v1.2.3", true, None);
+    let moved = format!("{SHA2}\trefs/tags/v1.2.3^{{}}\n");
     for (family, recheck_out, expected_commit) in [
-        (
-            Family::Archives,
-            format!("{SHA2}\trefs/tags/v1.2.3^{{}}\n"),
-            SHA2,
-        ),
-        (
-            Family::Binaries,
-            format!("{SHA2}\trefs/tags/v1.2.3^{{}}\n"),
-            SHA2,
-        ),
-        (Family::Binaries, String::new(), ""),
+        (Family::Archives, moved.as_str(), SHA2),
+        (Family::Binaries, moved.as_str(), SHA2),
+        (Family::Binaries, "", ""),
     ] {
         let fix = Fixture::new(family);
-        let consumer = fix.consumer();
-        let assets = fix.assets_json(family);
+        let (consumer, assets) = (fix.consumer(), fix.assets_json(family));
         let draft_ok = json!({"id":7,"tag_name":"v1.2.3","name":"v1.2.3","draft":true,"prerelease":false,"body":"Release notes.\n","assets":assets}).to_string();
         let mut seq = vec![
             ok(&format!("{SHA1}\trefs/tags/v1.2.3^{{}}\n")),
             ok(&created_ok),
         ];
-        for _ in 0..assets.as_array().unwrap().len() {
-            seq.push(ok(""));
-        }
-        seq.extend([ok(&draft_ok), ok(&recheck_out), ok(&cleanup), ok("")]);
-        let mut cmd = MockCmd::new(seq);
-        let mut undrafted = false;
-        let mut deleted = false;
+        seq.extend((0..assets.as_array().unwrap().len()).map(|_| ok("")));
+        seq.extend([ok(&draft_ok), ok(recheck_out), ok(&cleanup), ok("")]);
+        let (mut cmd, mut undrafted, mut deleted) = (MockCmd::new(seq), false, false);
         let err = run_with(
             &params_for(family, &consumer),
             &fix.config(),
@@ -238,8 +226,7 @@ fn flow_never_undrafts_when_tag_moves_after_build() {
             err,
             format!("remote tag v1.2.3 resolved to '{expected_commit}', expected {SHA1}")
         );
-        assert!(!undrafted);
-        assert!(deleted);
+        assert!(!undrafted && deleted);
     }
 }
 
