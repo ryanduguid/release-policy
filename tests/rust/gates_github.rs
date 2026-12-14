@@ -22,6 +22,18 @@ fn synthetic_token() -> String {
     ["gh", "p_", "canary", "0000000000000000000000000000"].concat()
 }
 
+fn synthetic_fine_grained_token() -> String {
+    [
+        "github",
+        "_pat_",
+        "11",
+        &"A".repeat(20),
+        "_",
+        &"B".repeat(59),
+    ]
+    .concat()
+}
+
 /// `gates <gate>` with `env` against a fake `gh` answering `rules`: the
 /// binary gives `expected` (status, stdout, stderr) and never prints the
 /// token. On Unix the shell function, against the same answers, gives the
@@ -46,10 +58,10 @@ fn ask(
         (fake, vars)
     };
     let token = synthetic_token();
-    let bearer = format!("Bearer {token}");
+    let fine_grained = synthetic_fine_grained_token();
     let (fake, vars) = run(&[
         ("GH_TOKEN", token.as_str()),
-        ("GITHUB_TOKEN", token.as_str()),
+        ("GITHUB_TOKEN", fine_grained.as_str()),
     ]);
     let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let out = support::cli_env(root.path(), &[&["gates"], gate].concat(), "", &vars);
@@ -58,14 +70,17 @@ fn ask(
         expected,
         "{gate:?}"
     );
-    assert!(
-        !out.stdout.contains(&token) && !out.stdout.contains(&bearer),
-        "{gate:?}: the synthetic credential appeared on stdout"
-    );
-    assert!(
-        !out.stderr.contains(&token) && !out.stderr.contains(&bearer),
-        "{gate:?}: the synthetic credential appeared on stderr"
-    );
+    for secret in [&token, &fine_grained] {
+        let bearer = format!("Bearer {secret}");
+        assert!(
+            !out.stdout.contains(secret.as_str()) && !out.stdout.contains(&bearer),
+            "{gate:?}: the synthetic credential appeared on stdout"
+        );
+        assert!(
+            !out.stderr.contains(secret.as_str()) && !out.stderr.contains(&bearer),
+            "{gate:?}: the synthetic credential appeared on stderr"
+        );
+    }
     let calls = fake.calls();
     #[cfg(unix)]
     {

@@ -224,6 +224,7 @@ class SnapshotTests(unittest.TestCase):
     def test_cli_redacts_failed_status_delivery(self) -> None:
         args = self.cli_args()
         self.proof()
+        pat = "".join(("github", "_pat_", "11", "A" * 20, "_", "B" * 59))
         output = io.StringIO()
         stdout = io.StringIO()
         with (
@@ -233,7 +234,10 @@ class SnapshotTests(unittest.TestCase):
                 policy.subprocess,
                 "run",
                 return_value=subprocess.CompletedProcess(
-                    [], 1, b"private status output", b"private status error"
+                    [],
+                    1,
+                    f"private status output Bearer {pat}".encode(),
+                    f"private status error Bearer {pat}".encode(),
                 ),
             ) as run,
             redirect_stderr(output),
@@ -262,11 +266,21 @@ class SnapshotTests(unittest.TestCase):
         )
         self.assertEqual(stdout.getvalue(), "")
         self.assertEqual(output.getvalue(), "Attribution status validation could not complete\n")
+        self.assertNotIn(pat, stdout.getvalue())
+        self.assertNotIn(pat, output.getvalue())
 
     def test_cli_redacts_failed_or_malformed_api_reads(self) -> None:
+        pat = "".join(("github", "_pat_", "11", "A" * 20, "_", "B" * 59))
         for response in (
-            subprocess.CompletedProcess([], 1, b"private API output", b"private API error"),
-            subprocess.CompletedProcess([], 0, b"private malformed API content", b""),
+            subprocess.CompletedProcess(
+                [],
+                1,
+                f"private API output Bearer {pat}".encode(),
+                f"private API error Bearer {pat}".encode(),
+            ),
+            subprocess.CompletedProcess(
+                [], 0, f"private malformed API content Bearer {pat}".encode(), b""
+            ),
         ):
             output = io.StringIO()
             stdout = io.StringIO()
@@ -287,6 +301,8 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(
                 output.getvalue(), "Attribution status validation could not complete\n"
             )
+            self.assertNotIn(pat, stdout.getvalue())
+            self.assertNotIn(pat, output.getvalue())
 
     def test_cli_entry_point_finishes_a_clean_scan(self) -> None:
         self.proof()

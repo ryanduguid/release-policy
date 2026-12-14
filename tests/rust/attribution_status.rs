@@ -163,8 +163,19 @@ fn run(fake: &FakeGh, args: &[String]) -> support::Output {
     fake.run(Path::new("."), &args, "")
 }
 
-fn synthetic_token() -> String {
-    ["gh", "p_", "canary", "0000000000000000000000000000"].concat()
+fn synthetic_tokens() -> [String; 2] {
+    [
+        ["gh", "p_", "canary", "0000000000000000000000000000"].concat(),
+        [
+            "github",
+            "_pat_",
+            "11",
+            &"A".repeat(20),
+            "_",
+            &"B".repeat(59),
+        ]
+        .concat(),
+    ]
 }
 
 fn run_with_token(fake: &FakeGh, args: &[String], token: &str) -> support::Output {
@@ -381,56 +392,18 @@ fn failed_and_unreadable_api_responses_never_pass() {
 
 #[test]
 fn cli_redacts_failed_status_delivery() {
-    let token = synthetic_token();
-    let bearer = format!("Bearer {token}");
-    let f = Fixture::new();
-    f.proof(json!({}));
-    let fetch = ["api".to_owned(), format!("repos/{REPOSITORY}/pulls/1")];
-    let fake = FakeGh::new(json!([
-        {"args": fetch, "stdout": payload(json!({})).to_string(), "stderr": "", "code": 0},
-        {"args": status_args("success"), "stdout": format!("private status output {bearer}"), "stderr": format!("private status error {bearer}"), "code": 1},
-    ]));
-    let out = run_with_token(&fake, &f.cli_args("finish"), &token);
-    assert_eq!(out.code, 1);
-    assert_eq!(fake.calls().last().unwrap(), &status_args("success"));
-    assert_eq!(out.stdout, "");
-    assert_eq!(
-        out.stderr,
-        "Attribution status validation could not complete\n"
-    );
-    assert!(
-        !out.stdout.contains(&token) && !out.stdout.contains(&bearer),
-        "synthetic credential leaked to stdout"
-    );
-    assert!(
-        !out.stderr.contains(&token) && !out.stderr.contains(&bearer),
-        "synthetic credential leaked to stderr"
-    );
-}
-
-#[test]
-fn cli_redacts_failed_or_malformed_api_reads() {
-    let token = synthetic_token();
-    let bearer = format!("Bearer {token}");
-    let endpoint = format!("repos/{REPOSITORY}/pulls/1");
-    for (stdout, stderr, code) in [
-        (
-            format!("private API output {bearer}"),
-            format!("private API error {bearer}"),
-            1,
-        ),
-        (
-            format!("private malformed API content {bearer}"),
-            String::new(),
-            0,
-        ),
-    ] {
+    for token in synthetic_tokens() {
+        let bearer = format!("Bearer {token}");
         let f = Fixture::new();
-        std::fs::remove_file(&f.snapshot).unwrap();
-        let fake = FakeGh::new(json!([rule(&["api", &endpoint], &stdout, &stderr, code)]));
-        let out = run_with_token(&fake, &f.cli_args("prepare"), &token);
+        f.proof(json!({}));
+        let fetch = ["api".to_owned(), format!("repos/{REPOSITORY}/pulls/1")];
+        let fake = FakeGh::new(json!([
+            {"args": fetch, "stdout": payload(json!({})).to_string(), "stderr": "", "code": 0},
+            {"args": status_args("success"), "stdout": format!("private status output {bearer}"), "stderr": format!("private status error {bearer}"), "code": 1},
+        ]));
+        let out = run_with_token(&fake, &f.cli_args("finish"), &token);
         assert_eq!(out.code, 1);
-        assert_eq!(fake.calls(), [["api".to_owned(), endpoint.clone()]]);
+        assert_eq!(fake.calls().last().unwrap(), &status_args("success"));
         assert_eq!(out.stdout, "");
         assert_eq!(
             out.stderr,
@@ -444,6 +417,46 @@ fn cli_redacts_failed_or_malformed_api_reads() {
             !out.stderr.contains(&token) && !out.stderr.contains(&bearer),
             "synthetic credential leaked to stderr"
         );
+    }
+}
+
+#[test]
+fn cli_redacts_failed_or_malformed_api_reads() {
+    let endpoint = format!("repos/{REPOSITORY}/pulls/1");
+    for token in synthetic_tokens() {
+        let bearer = format!("Bearer {token}");
+        for (stdout, stderr, code) in [
+            (
+                format!("private API output {bearer}"),
+                format!("private API error {bearer}"),
+                1,
+            ),
+            (
+                format!("private malformed API content {bearer}"),
+                String::new(),
+                0,
+            ),
+        ] {
+            let f = Fixture::new();
+            std::fs::remove_file(&f.snapshot).unwrap();
+            let fake = FakeGh::new(json!([rule(&["api", &endpoint], &stdout, &stderr, code)]));
+            let out = run_with_token(&fake, &f.cli_args("prepare"), &token);
+            assert_eq!(out.code, 1);
+            assert_eq!(fake.calls(), [["api".to_owned(), endpoint.clone()]]);
+            assert_eq!(out.stdout, "");
+            assert_eq!(
+                out.stderr,
+                "Attribution status validation could not complete\n"
+            );
+            assert!(
+                !out.stdout.contains(&token) && !out.stdout.contains(&bearer),
+                "synthetic credential leaked to stdout"
+            );
+            assert!(
+                !out.stderr.contains(&token) && !out.stderr.contains(&bearer),
+                "synthetic credential leaked to stderr"
+            );
+        }
     }
 }
 

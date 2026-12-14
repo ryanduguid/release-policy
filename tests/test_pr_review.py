@@ -901,6 +901,8 @@ class ReviewBoundaryTests(unittest.TestCase):
         token_families = (
             ("sk", "-ant-"), ("gh", "p_"), ("gh", "o_"), ("gh", "u_"),
             ("gh", "s_"), ("gh", "r_"), ("github", "_pat_"),
+            # Fine-grained shape: an underscore splits the 22- and 59-character parts.
+            ("github", "_pat_", "11", "A" * 20, "_", "B" * 29),
         )
         opener = mock.Mock()
         with mock.patch.object(review, "build_opener", return_value=opener):
