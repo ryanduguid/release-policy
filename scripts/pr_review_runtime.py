@@ -46,8 +46,8 @@ _DECIMAL_DIGITS = re.compile(r"[0-9]+\Z")
 _JSON_ESCAPE = re.compile(
     r"\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\"\\/bfnrt])"
 )
-# Try the bracket once per hash run, even when the run ends without one.
-_WORKFLOW_DELIM = re.compile(r":{2,}+|(?<!#)#{2,}+\[")
+# Consume the entire hash run even when there is no opening bracket.
+_WORKFLOW_DELIM = re.compile(r":{2,}|#{2,}\[?")
 _MONEY = Context(prec=700)
 Fetch = Callable[[str], Any]
 
@@ -209,7 +209,9 @@ def _sanitised_api_error(error: HTTPError, key: str) -> str:
     spans.extend((raw_to_dec[s], raw_to_dec[e - 1] + 1) for s, e in _find_spans(raw_text, key))
     safe_len = max(0, len(text) - (len(key) + 256)) if truncated else len(text)
     collapsed = " ".join(_apply_spans(text, spans, safe_len).splitlines())
-    return _WORKFLOW_DELIM.sub(lambda m: " ".join(m[0]), collapsed)[:4096]
+    return _WORKFLOW_DELIM.sub(
+        lambda m: m[0] if m[0].endswith("#") else " ".join(m[0]), collapsed
+    )[:4096]
 
 
 def _parse_api_json(body: bytes) -> Any:
