@@ -76,19 +76,13 @@ fn parse_eocd(raw: &[u8]) -> AuditResult<Eocd> {
         return Err(AuditError::fail("ZIP64 archives are not supported"));
     }
     let cd_start = cd_start as usize;
-    let cd_end = checked_end(
-        cd_start,
-        cd_size as usize,
-        eocd,
-        "malformed ZIP central directory bounds",
-    )?;
-    if cd_end != eocd {
+    if cd_start.checked_add(cd_size as usize) != Some(eocd) {
         return Err(AuditError::fail("malformed ZIP central directory bounds"));
     }
     Ok(Eocd {
         total: total as usize,
         cd_start,
-        cd_end,
+        cd_end: eocd,
     })
 }
 
@@ -100,9 +94,11 @@ fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>, name: &str) -> AuditResult
     }
     let l_flags = u16_le(raw, off + 6);
     let l_method = u16_le(raw, off + 8);
-    let l_crc = u32_le(raw, off + 14);
-    let l_comp = u32_le(raw, off + 18) as usize;
-    let l_uncomp = u32_le(raw, off + 22) as usize;
+    let local_sizes = (
+        u32_le(raw, off + 14),
+        u32_le(raw, off + 18) as usize,
+        u32_le(raw, off + 22) as usize,
+    );
     let l_name_len = u16_le(raw, off + 26) as usize;
     let l_extra_len = u16_le(raw, off + 28) as usize;
     let name_end = checked_end(hdr_end, l_name_len, raw.len(), "malformed ZIP local header")?;
@@ -119,21 +115,31 @@ fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>, name: &str) -> AuditResult
         "ZIP member exceeds archive bounds",
     )?;
     let descriptor = meta.flags & 0x0008 != 0;
-    let sizes_ok = if descriptor {
-        l_crc == 0 && l_comp == 0 && l_uncomp == 0
+    let expected_sizes = if descriptor {
+        (0, 0, 0)
     } else {
-        l_crc == meta.crc && l_comp == meta.comp_size && l_uncomp == meta.uncomp_size
+        (meta.crc, meta.comp_size, meta.uncomp_size)
     };
     if &raw[hdr_end..name_end] != meta.raw_name
         || l_flags != meta.flags
         || l_method != meta.method
-        || !sizes_ok
+        || local_sizes != expected_sizes
     {
         return Err(AuditError::fail(
             "ZIP local header disagrees with central directory",
         ));
     }
     check_zip_extra(&raw[name_end..data_start], name, "canary archive").map_err(io_fail)?;
+    check_entry_end(raw, meta, data_end, descriptor)?;
+    Ok((data_start, data_end))
+}
+
+fn check_entry_end(
+    raw: &[u8],
+    meta: &ZipMeta<'_>,
+    data_end: usize,
+    descriptor: bool,
+) -> AuditResult<()> {
     let entry_end = if descriptor {
         let end = checked_end(data_end, 16, raw.len(), "missing ZIP data descriptor")?;
         let field = &raw[data_end..end];
@@ -155,7 +161,7 @@ fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>, name: &str) -> AuditResult
             "bytes after ZIP member belong to no entry",
         ));
     }
-    Ok((data_start, data_end))
+    Ok(())
 }
 
 fn read_zip_local_data(
@@ -222,24 +228,10 @@ fn parse_cd_entry<'a>(
     let extra_len = u16_le(raw, *cd_pos + 30) as usize;
     let comment_len = u16_le(raw, *cd_pos + 32) as usize;
     let ext_attr = u32_le(raw, *cd_pos + 38);
-    let name_end = checked_end(
-        hdr_end,
-        name_len,
-        cd_end,
-        "truncated ZIP central directory entry",
-    )?;
-    let extra_end = checked_end(
-        name_end,
-        extra_len,
-        cd_end,
-        "truncated ZIP central directory entry",
-    )?;
-    let entry_end = checked_end(
-        extra_end,
-        comment_len,
-        cd_end,
-        "truncated ZIP central directory entry",
-    )?;
+    let truncated = "truncated ZIP central directory entry";
+    let name_end = checked_end(hdr_end, name_len, cd_end, truncated)?;
+    let extra_end = checked_end(name_end, extra_len, cd_end, truncated)?;
+    let entry_end = checked_end(extra_end, comment_len, cd_end, truncated)?;
     let raw_name = &raw[hdr_end..name_end];
     let name =
         std::str::from_utf8(raw_name).map_err(|_| AuditError::fail("non-UTF-8 ZIP member name"))?;

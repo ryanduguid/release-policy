@@ -124,11 +124,12 @@ fn check_target_binaries(
     work: &Path,
     extracted: &Path,
     names: &[&str],
-    (target, kind): (&str, TargetKind),
+    target: (&str, TargetKind),
     readobj: Option<&Path>,
     runner: &mut dyn CommandRunner,
     io: &mut Io<'_>,
 ) -> AuditResult<()> {
+    let (target, kind) = target;
     for name in names {
         let file_name = if kind == TargetKind::WindowsMsvc {
             format!("{name}.exe")

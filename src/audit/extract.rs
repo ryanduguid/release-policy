@@ -249,10 +249,24 @@ fn parse_pax_records(data: &[u8]) -> AuditResult<(Option<String>, Option<usize>)
     Ok((path, size))
 }
 
+#[derive(Default)]
 struct TarState {
     pax_path: Option<String>,
     pax_size: Option<usize>,
     gnu_name: Option<String>,
+}
+
+impl TarState {
+    fn read_pax(&mut self, stream: &mut dyn Read, size: usize, global: bool) -> AuditResult<()> {
+        let raw = read_tar_payload(stream, size, MAX_TAR_META_BYTES)?;
+        let (path, pax_size) = parse_pax_records(&raw)?;
+        if !global {
+            (self.pax_path, self.pax_size) = (path, pax_size);
+        } else if path.is_some() || pax_size.is_some() {
+            return Err(AuditError::fail("refusing global PAX path or size"));
+        }
+        Ok(())
+    }
 }
 
 fn tar_header_name(block: &[u8; 512]) -> AuditResult<String> {
@@ -290,27 +304,13 @@ fn handle_tar_block(
     }
     let size = size_u64 as usize;
     match typeflag {
-        b'x' => {
-            let raw = read_tar_payload(stream, size, MAX_TAR_META_BYTES)?;
-            (state.pax_path, state.pax_size) = parse_pax_records(&raw)?;
-        }
-        b'g' => {
-            let raw = read_tar_payload(stream, size, MAX_TAR_META_BYTES)?;
-            let (path, size) = parse_pax_records(&raw)?;
-            if path.is_some() || size.is_some() {
-                return Err(AuditError::fail("refusing global PAX path or size"));
-            }
-        }
+        b'x' | b'g' => state.read_pax(stream, size, typeflag == b'g')?,
         b'L' => {
             let raw = read_tar_payload(stream, size, MAX_TAR_META_BYTES)?;
             state.gnu_name = Some(header_str(&raw)?);
         }
         b'5' => {
-            let _ = (
-                state.pax_path.take(),
-                state.pax_size.take(),
-                state.gnu_name.take(),
-            );
+            *state = TarState::default();
             skip_tar_payload(stream, size, MAX_DECOMPRESSED_BYTES)?;
         }
         b'0' | 0 => {
@@ -344,11 +344,7 @@ pub fn extract_tar_gz_bounded(
         inner: gz,
         left: max_decompressed,
     };
-    let mut state = TarState {
-        pax_path: None,
-        pax_size: None,
-        gnu_name: None,
-    };
+    let mut state = TarState::default();
     let mut block = [0u8; 512];
     while read_exact_or_eof(&mut stream, &mut block)? {
         if block.iter().all(|&b| b == 0) {
