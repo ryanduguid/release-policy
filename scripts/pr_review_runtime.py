@@ -46,7 +46,7 @@ _DECIMAL_DIGITS = re.compile(r"[0-9]+\Z")
 _JSON_ESCAPE = re.compile(
     r"\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\"\\/bfnrt])"
 )
-_WORKFLOW_DELIM = re.compile(r":{2,}|#{2,}\[")
+_WORKFLOW_DELIM = re.compile(r":{2,}+|#{2,}+\[")
 _MONEY = Context(prec=700)
 Fetch = Callable[[str], Any]
 
@@ -93,12 +93,14 @@ def digest(value: Any) -> str:
 
 
 def write_json(path: Path, value: Any) -> None:
-    path.write_bytes(canonical(value) + b"\n")
+    # Operator CLI flags (--policy, --snapshot, --report) choose local file paths.
+    path.write_bytes(canonical(value) + b"\n")  # NOSONAR
 
 
 def read_json(path: Path) -> Any:
-    require(path.stat().st_size <= MAX_RESPONSE_BYTES, "oversized_json")
-    return json.loads(path.read_bytes())
+    # Operator CLI flags (--policy, --snapshot, --report) choose local file paths.
+    require(path.stat().st_size <= MAX_RESPONSE_BYTES, "oversized_json")  # NOSONAR
+    return json.loads(path.read_bytes())  # NOSONAR
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -268,7 +270,7 @@ def validate_policy(policy: dict[str, Any]) -> None:
         value = policy[field]
         require(type(value) in (int, float) and math.isfinite(value) and 0 < value <= ceiling,
                 "invalid_budget_or_size_limit")
-    require(all(type(policy[field]) is int for field in ("max_chunks", "chunk_bytes", "output_tokens")),
+    require(all(type(policy[field]) is int for field in ("max_chunks", "chunk_bytes", "output_tokens")),  # pylint: disable=unidiomatic-typecheck
             "non_integer_size_limit")
     require(isinstance(policy["instructions"], str) and len(policy["instructions"]) <= 8000,
             "invalid_review_instructions")
@@ -298,7 +300,7 @@ def verify_snapshot(snapshot: dict[str, Any], policy: dict[str, Any], policy_sha
             and snapshot["engine_sha"] == PR_AGENT_SHA, "snapshot_policy_mismatch")
     require(snapshot["context_hash"] == digest({k: v for k, v in snapshot.items() if k != "context_hash"}),
             "snapshot_hash_mismatch")
-    require(_REPOSITORY.fullmatch(snapshot["repository"]) and type(snapshot["pr"]) is int
+    require(_REPOSITORY.fullmatch(snapshot["repository"]) and type(snapshot["pr"]) is int  # pylint: disable=unidiomatic-typecheck
             and snapshot["pr"] > 0, "invalid_pr")
     require(all(_FULL_SHA.fullmatch(snapshot[side]) for side in ("head", "base", "merge_base")), "invalid_commit")
     require(snapshot["scanner_version"] == SCANNER_VERSION, "missing_secret_scan")
@@ -337,7 +339,7 @@ def validate_review(review: dict[str, Any], group: list[dict[str, Any]]) -> None
         require(set(issue) == set(REVIEW_SCHEMA["properties"]["review"]["properties"]["key_issues_to_review"]["items"]["required"]),
                 "invalid_issue_schema")
         path = issue["relevant_file"]
-        require(path in files and type(issue["start_line"]) is int and type(issue["end_line"]) is int
+        require(path in files and type(issue["start_line"]) is int and type(issue["end_line"]) is int  # pylint: disable=unidiomatic-typecheck
                 and 1 <= issue["start_line"] <= issue["end_line"] <= files[path], "invalid_finding_location")
         require(isinstance(issue["issue_header"], str) and re.match(r"\[P[0-3]\] .+", issue["issue_header"])
                 and isinstance(issue["issue_content"], str) and 0 < len(issue["issue_content"]) <= 4000,
@@ -437,7 +439,7 @@ def anonymous(path: str) -> Any:
 
 
 def pr_metadata(fetch: Fetch, repo: str, number: int) -> dict[str, Any]:
-    require(_REPOSITORY.fullmatch(repo) and type(number) is int and number > 0, "invalid_pr")
+    require(_REPOSITORY.fullmatch(repo) and type(number) is int and number > 0, "invalid_pr")  # pylint: disable=unidiomatic-typecheck
     pr = fetch(f"repos/{repo}/pulls/{number}")
     require(pr["base"]["repo"]["full_name"].casefold() == repo.casefold(), "wrong_repository")
     require(pr["base"]["repo"]["private"] is False, "private_routes_not_qualified")
