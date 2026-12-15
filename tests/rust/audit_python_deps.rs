@@ -301,6 +301,42 @@ fn resolve_uv_lock_matches_workspace_rules_and_rejects_ambiguous_or_escaped_path
 }
 
 #[test]
+fn resolve_uv_lock_covers_curdir_recursive_and_absolute_workspace_globs() {
+    let dir = tempdir();
+
+    // Non-Normal component (`./`) and recursive `**` matching both 0 and 1 intermediate dirs.
+    let rec_ws = dir.path().join("rec-ws");
+    std::fs::create_dir_all(rec_ws.join("packages").join("demo")).unwrap();
+    std::fs::create_dir_all(rec_ws.join("packages").join("nested").join("demo")).unwrap();
+    std::fs::write(
+        rec_ws.join("pyproject.toml"),
+        "[tool.uv.workspace]\nmembers = [\"./packages/**/demo\"]\n",
+    )
+    .unwrap();
+    std::fs::write(rec_ws.join("uv.lock"), "version = 1\n").unwrap();
+    let expected = release_policy::py::resolve(&rec_ws.join("uv.lock"));
+    for rel in ["packages/demo", "packages/nested/demo"] {
+        let got = resolve_uv_lock(&rec_ws, rel).unwrap();
+        assert_eq!(release_policy::py::resolve(Path::new(&got)), expected);
+    }
+
+    // Absolute workspace glob pattern is refused.
+    let abs_ws = dir.path().join("abs-ws");
+    std::fs::create_dir_all(abs_ws.join("pkg")).unwrap();
+    std::fs::write(
+        abs_ws.join("pyproject.toml"),
+        "[tool.uv.workspace]\nmembers = [\"/abs/pkg\"]\n",
+    )
+    .unwrap();
+    assert!(
+        resolve_uv_lock(&abs_ws, "pkg")
+            .unwrap_err()
+            .message
+            .contains("workspace glob must be relative")
+    );
+}
+
+#[test]
 fn audit_python_deps_covers_all_orchestration_and_retry_cases() {
     let dir = tempdir();
     let req = dir.path().join("requirements-clean.txt");

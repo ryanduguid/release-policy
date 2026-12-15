@@ -191,10 +191,7 @@ fn read_tar_payload(reader: &mut dyn Read, size: usize, max_size: usize) -> Audi
     Ok(data)
 }
 
-fn skip_tar_payload(reader: &mut dyn Read, size: usize, max_size: usize) -> AuditResult<()> {
-    if size > max_size {
-        return Err(AuditError::fail("tar entry exceeds size limit"));
-    }
+fn skip_tar_payload(reader: &mut dyn Read, size: usize) -> AuditResult<()> {
     let total = size.next_multiple_of(512);
     let copied = io::copy(&mut reader.take(total as u64), &mut io::sink()).map_err(io_fail)?;
     if copied != total as u64 {
@@ -311,7 +308,7 @@ fn handle_tar_block(
         }
         b'5' => {
             *state = TarState::default();
-            skip_tar_payload(stream, size, MAX_DECOMPRESSED_BYTES)?;
+            skip_tar_payload(stream, size)?;
         }
         b'0' | 0 => {
             let name = match state.pax_path.take().or(state.gnu_name.take()) {

@@ -553,6 +553,25 @@ fn canary_audit_fails_closed_on_tampered_unsigned_empty_and_malformed_inputs() {
     );
     std::fs::write(&sums_path, &sums_orig).unwrap();
 
+    // SHA256SUMS listing an unsafe target-suffixed archive name fails before download.
+    std::fs::write(
+        &sums_path,
+        format!("{}  -bad-x86_64-apple-darwin.tar.gz\n", "0".repeat(64)),
+    )
+    .unwrap();
+    let mut r_unsafe_arc = MockCanaryRunner::new(fx.release.clone(), "clean");
+    let e_unsafe_arc = audit_binary_canaries_with(
+        &fx.manifest,
+        &fx.root.join("w-unsafe-arc"),
+        &fx.root.join("db-unsafe-arc"),
+        env,
+        &mut r_unsafe_arc,
+        &mut io,
+    )
+    .unwrap_err();
+    assert!(e_unsafe_arc.message.contains("unsafe target archive name"));
+    std::fs::write(&sums_path, &sums_orig).unwrap();
+
     // Archive without any executable fails.
     write_tar_gz(&target_arc, &[("LICENSE", "", b'0', b"licence\n")]);
     fx.write_sums(true);
@@ -1553,5 +1572,68 @@ fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
             .unwrap_err()
             .message
             .contains("did not consume")
+    );
+}
+
+#[test]
+fn extractor_rejects_duplicate_members_and_unowned_zip_gaps() {
+    let dir = tempdir();
+    let dest = dir.path().join("out");
+    std::fs::create_dir(&dest).unwrap();
+
+    // Duplicate tar destination fails create_new check.
+    let dup_tar = dir.path().join("dup.tar.gz");
+    write_tar_gz(
+        &dup_tar,
+        &[("dup", "", b'0', b"a"), ("dup", "", b'0', b"b")],
+    );
+    assert!(
+        extract_archive(&dup_tar, &dest)
+            .unwrap_err()
+            .message
+            .contains("cannot create archive member")
+    );
+
+    let base = build_zip(&[("a", b"hi", 0, 0)]);
+    let cd = base.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    let eocd = base.windows(4).rposition(|w| w == b"PK\x05\x06").unwrap();
+
+    // Unowned byte between member end and central directory.
+    let mut after = [&base[..cd], &[0xAA][..], &base[cd..]].concat();
+    let a_eocd = eocd + 1;
+    after[a_eocd + 16..a_eocd + 20].copy_from_slice(&((cd + 1) as u32).to_le_bytes());
+    let p_after = dir.path().join("gap-after.zip");
+    std::fs::write(&p_after, &after).unwrap();
+    assert!(
+        extract_archive(&p_after, &dest)
+            .unwrap_err()
+            .message
+            .contains("bytes after ZIP member belong to no entry")
+    );
+
+    // Extra padding byte inside central directory causes entry count mismatch.
+    let mut cd_pad = [&base[..eocd], &[0x00][..], &base[eocd..]].concat();
+    let cd_sz = (eocd - cd + 1) as u32;
+    cd_pad[eocd + 1 + 12..eocd + 1 + 16].copy_from_slice(&cd_sz.to_le_bytes());
+    let p_pad = dir.path().join("cd-pad.zip");
+    std::fs::write(&p_pad, &cd_pad).unwrap();
+    assert!(
+        extract_archive(&p_pad, &dest)
+            .unwrap_err()
+            .message
+            .contains("central directory entry count mismatch")
+    );
+
+    // Leading junk byte before first local header.
+    let mut lead = [&[0xAA][..], base.as_slice()].concat();
+    lead[cd + 1 + 42..cd + 1 + 46].copy_from_slice(&1u32.to_le_bytes());
+    lead[eocd + 1 + 16..eocd + 1 + 20].copy_from_slice(&((cd + 1) as u32).to_le_bytes());
+    let p_lead = dir.path().join("lead.zip");
+    std::fs::write(&p_lead, &lead).unwrap();
+    assert!(
+        extract_archive(&p_lead, &dest)
+            .unwrap_err()
+            .message
+            .contains("bytes before ZIP members belong to no entry")
     );
 }
