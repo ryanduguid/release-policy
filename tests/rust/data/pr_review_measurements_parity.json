@@ -1,0 +1,81 @@
+{
+ "cases": {
+  "bad_attempt": {
+   "code": 1,
+   "stderr": "Measurement stopped; invalid or conflicting evidence\n",
+   "stdout": ""
+  },
+  "bad_spec": {
+   "code": 1,
+   "stderr": "Measurement stopped; invalid or conflicting evidence\n",
+   "stdout": ""
+  },
+  "completed_pair": {
+   "code": 0,
+   "output": "{\"accounting_complete\":true,\"attempts\":1,\"duplicate_evidence_copies\":0,\"fully_completed_pairs\":1,\"human_accuracy\":\"not_measured\",\"known_billed_subtotal_usd\":\"0.3\",\"models\":{\"claude-opus-5-5\":{\"accepted_per_planned_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"accepted_per_received_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"counts\":{\"attempted\":1,\"indeterminate\":0,\"invalid\":0,\"known_bills\":1,\"normal_stop\":1,\"not_checked\":0,\"planned\":1,\"received\":1,\"unknown_bills\":0,\"unstarted\":0,\"valid\":1},\"known_billed_subtotal_usd\":\"0.1\",\"rejections\":{}},\"claude-sonnet-5-5\":{\"accepted_per_planned_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"accepted_per_received_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"counts\":{\"attempted\":1,\"indeterminate\":0,\"invalid\":0,\"known_bills\":1,\"normal_stop\":1,\"not_checked\":0,\"planned\":1,\"received\":1,\"unknown_bills\":0,\"unstarted\":0,\"valid\":1},\"known_billed_subtotal_usd\":\"0.2\",\"rejections\":{}}},\"qualification\":\"operational_observations_only\",\"repeated_generation_occurrences\":0,\"schema\":\"review_measurements_v2\",\"unknown_bills\":0}\n",
+   "stderr": "",
+   "stdout": "Operational receipt summary saved; human accuracy is unmeasured\n"
+  },
+  "conflict": {
+   "code": 1,
+   "stderr": "Measurement stopped; invalid or conflicting evidence\n",
+   "stdout": ""
+  },
+  "dedup_numeric_eq": {
+   "code": 0,
+   "output": "{\"accounting_complete\":true,\"attempts\":2,\"duplicate_evidence_copies\":1,\"fully_completed_pairs\":0,\"human_accuracy\":\"not_measured\",\"known_billed_subtotal_usd\":\"0.2\",\"models\":{\"claude-opus-5-5\":{\"accepted_per_planned_call\":{\"denominator\":2,\"fraction\":1.0,\"numerator\":2},\"accepted_per_received_call\":{\"denominator\":2,\"fraction\":1.0,\"numerator\":2},\"counts\":{\"attempted\":2,\"indeterminate\":0,\"invalid\":0,\"known_bills\":2,\"normal_stop\":2,\"not_checked\":0,\"planned\":2,\"received\":2,\"unknown_bills\":0,\"unstarted\":0,\"valid\":2},\"known_billed_subtotal_usd\":\"0.2\",\"rejections\":{}},\"claude-sonnet-5-5\":{\"accepted_per_planned_call\":{\"denominator\":2,\"fraction\":0.0,\"numerator\":0},\"accepted_per_received_call\":{\"denominator\":0,\"fraction\":null,\"numerator\":0},\"counts\":{\"attempted\":0,\"indeterminate\":0,\"invalid\":0,\"known_bills\":0,\"normal_stop\":0,\"not_checked\":2,\"planned\":2,\"received\":0,\"unknown_bills\":0,\"unstarted\":2,\"valid\":0},\"known_billed_subtotal_usd\":\"0\",\"rejections\":{}}},\"qualification\":\"operational_observations_only\",\"repeated_generation_occurrences\":1,\"schema\":\"review_measurements_v2\",\"unknown_bills\":0}\n",
+   "stderr": "",
+   "stdout": "Operational receipt summary saved; human accuracy is unmeasured\n"
+  },
+  "duplicate_keys": {
+   "code": 1,
+   "stderr": "Measurement stopped; invalid or conflicting evidence\n",
+   "stdout": ""
+  },
+  "extreme_1e100": {
+   "code": 0,
+   "output": "{\"accounting_complete\":true,\"attempts\":1,\"duplicate_evidence_copies\":0,\"fully_completed_pairs\":0,\"human_accuracy\":\"not_measured\",\"known_billed_subtotal_usd\":\"10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.1\",\"models\":{\"claude-opus-5-5\":{\"accepted_per_planned_call\":{\"denominator\":1,\"fraction\":0.0,\"numerator\":0},\"accepted_per_received_call\":{\"denominator\":1,\"fraction\":0.0,\"numerator\":0},\"counts\":{\"attempted\":1,\"indeterminate\":0,\"invalid\":1,\"known_bills\":1,\"normal_stop\":1,\"not_checked\":0,\"planned\":1,\"received\":1,\"unknown_bills\":0,\"unstarted\":0,\"valid\":0},\"known_billed_subtotal_usd\":\"10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\",\"rejections\":{\"strict_schema\":1}},\"claude-sonnet-5-5\":{\"accepted_per_planned_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"accepted_per_received_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"counts\":{\"attempted\":1,\"indeterminate\":0,\"invalid\":0,\"known_bills\":1,\"normal_stop\":1,\"not_checked\":0,\"planned\":1,\"received\":1,\"unknown_bills\":0,\"unstarted\":0,\"valid\":1},\"known_billed_subtotal_usd\":\"0.1\",\"rejections\":{}}},\"qualification\":\"operational_observations_only\",\"repeated_generation_occurrences\":0,\"schema\":\"review_measurements_v2\",\"unknown_bills\":0}\n",
+   "stderr": "",
+   "stdout": "Operational receipt summary saved; human accuracy is unmeasured\n"
+  },
+  "missing_file": {
+   "code": 1,
+   "stderr": "Measurement stopped; invalid or conflicting evidence\n",
+   "stdout": ""
+  },
+  "multi_chunk_mixed": {
+   "code": 0,
+   "output": "{\"accounting_complete\":false,\"attempts\":2,\"duplicate_evidence_copies\":0,\"fully_completed_pairs\":1,\"human_accuracy\":\"not_measured\",\"known_billed_subtotal_usd\":\"0.30066\",\"models\":{\"claude-opus-5-5\":{\"accepted_per_planned_call\":{\"denominator\":3,\"fraction\":0.6666666666666666,\"numerator\":2},\"accepted_per_received_call\":{\"denominator\":2,\"fraction\":1.0,\"numerator\":2},\"counts\":{\"attempted\":3,\"indeterminate\":0,\"invalid\":0,\"known_bills\":2,\"normal_stop\":2,\"not_checked\":1,\"planned\":3,\"received\":2,\"unknown_bills\":1,\"unstarted\":0,\"valid\":2},\"known_billed_subtotal_usd\":\"0.10044\",\"rejections\":{}},\"claude-sonnet-5-5\":{\"accepted_per_planned_call\":{\"denominator\":3,\"fraction\":0.3333333333333333,\"numerator\":1},\"accepted_per_received_call\":{\"denominator\":3,\"fraction\":0.3333333333333333,\"numerator\":1},\"counts\":{\"attempted\":3,\"indeterminate\":1,\"invalid\":1,\"known_bills\":2,\"normal_stop\":3,\"not_checked\":0,\"planned\":3,\"received\":3,\"unknown_bills\":1,\"unstarted\":0,\"valid\":1},\"known_billed_subtotal_usd\":\"0.20022\",\"rejections\":{\"json_syntax\":1,\"unexpected_runtime\":1}}},\"qualification\":\"operational_observations_only\",\"repeated_generation_occurrences\":1,\"schema\":\"review_measurements_v2\",\"unknown_bills\":2}\n",
+   "stderr": "",
+   "stdout": "Operational receipt summary saved; human accuracy is unmeasured\n"
+  },
+  "overwrite_hardlink": {
+   "code": 1,
+   "stderr": "Measurement stopped; invalid or conflicting evidence\n",
+   "stdout": ""
+  },
+  "overwrite_same": {
+   "code": 1,
+   "stderr": "Measurement stopped; invalid or conflicting evidence\n",
+   "stdout": ""
+  },
+  "signed_and_scaled_zeros": {
+   "code": 0,
+   "output": "{\"accounting_complete\":true,\"attempts\":1,\"duplicate_evidence_copies\":0,\"fully_completed_pairs\":1,\"human_accuracy\":\"not_measured\",\"known_billed_subtotal_usd\":\"0E-10\",\"models\":{\"claude-opus-5-5\":{\"accepted_per_planned_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"accepted_per_received_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"counts\":{\"attempted\":1,\"indeterminate\":0,\"invalid\":0,\"known_bills\":1,\"normal_stop\":1,\"not_checked\":0,\"planned\":1,\"received\":1,\"unknown_bills\":0,\"unstarted\":0,\"valid\":1},\"known_billed_subtotal_usd\":\"0.0\",\"rejections\":{}},\"claude-sonnet-5-5\":{\"accepted_per_planned_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"accepted_per_received_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"counts\":{\"attempted\":1,\"indeterminate\":0,\"invalid\":0,\"known_bills\":1,\"normal_stop\":1,\"not_checked\":0,\"planned\":1,\"received\":1,\"unknown_bills\":0,\"unstarted\":0,\"valid\":1},\"known_billed_subtotal_usd\":\"0E-10\",\"rejections\":{}}},\"qualification\":\"operational_observations_only\",\"repeated_generation_occurrences\":0,\"schema\":\"review_measurements_v2\",\"unknown_bills\":0}\n",
+   "stderr": "",
+   "stdout": "Operational receipt summary saved; human accuracy is unmeasured\n"
+  },
+  "single_partial": {
+   "code": 0,
+   "output": "{\"accounting_complete\":true,\"attempts\":1,\"duplicate_evidence_copies\":0,\"fully_completed_pairs\":0,\"human_accuracy\":\"not_measured\",\"known_billed_subtotal_usd\":\"0.1\",\"models\":{\"claude-opus-5-5\":{\"accepted_per_planned_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"accepted_per_received_call\":{\"denominator\":1,\"fraction\":1.0,\"numerator\":1},\"counts\":{\"attempted\":1,\"indeterminate\":0,\"invalid\":0,\"known_bills\":1,\"normal_stop\":1,\"not_checked\":0,\"planned\":1,\"received\":1,\"unknown_bills\":0,\"unstarted\":0,\"valid\":1},\"known_billed_subtotal_usd\":\"0.1\",\"rejections\":{}},\"claude-sonnet-5-5\":{\"accepted_per_planned_call\":{\"denominator\":1,\"fraction\":0.0,\"numerator\":0},\"accepted_per_received_call\":{\"denominator\":0,\"fraction\":null,\"numerator\":0},\"counts\":{\"attempted\":0,\"indeterminate\":0,\"invalid\":0,\"known_bills\":0,\"normal_stop\":0,\"not_checked\":1,\"planned\":1,\"received\":0,\"unknown_bills\":0,\"unstarted\":1,\"valid\":0},\"known_billed_subtotal_usd\":\"0\",\"rejections\":{}}},\"qualification\":\"operational_observations_only\",\"repeated_generation_occurrences\":0,\"schema\":\"review_measurements_v2\",\"unknown_bills\":0}\n",
+   "stderr": "",
+   "stdout": "Operational receipt summary saved; human accuracy is unmeasured\n"
+  },
+  "subnormal_sum": {
+   "code": 0,
+   "output": "{\"accounting_complete\":true,\"attempts\":2,\"duplicate_evidence_copies\":0,\"fully_completed_pairs\":0,\"human_accuracy\":\"not_measured\",\"known_billed_subtotal_usd\":\"1.0E-323\",\"models\":{\"claude-opus-5-5\":{\"accepted_per_planned_call\":{\"denominator\":2,\"fraction\":1.0,\"numerator\":2},\"accepted_per_received_call\":{\"denominator\":2,\"fraction\":1.0,\"numerator\":2},\"counts\":{\"attempted\":2,\"indeterminate\":0,\"invalid\":0,\"known_bills\":2,\"normal_stop\":2,\"not_checked\":0,\"planned\":2,\"received\":2,\"unknown_bills\":0,\"unstarted\":0,\"valid\":2},\"known_billed_subtotal_usd\":\"1.0E-323\",\"rejections\":{}},\"claude-sonnet-5-5\":{\"accepted_per_planned_call\":{\"denominator\":2,\"fraction\":0.0,\"numerator\":0},\"accepted_per_received_call\":{\"denominator\":0,\"fraction\":null,\"numerator\":0},\"counts\":{\"attempted\":0,\"indeterminate\":0,\"invalid\":0,\"known_bills\":0,\"normal_stop\":0,\"not_checked\":2,\"planned\":2,\"received\":0,\"unknown_bills\":0,\"unstarted\":2,\"valid\":0},\"known_billed_subtotal_usd\":\"0\",\"rejections\":{}}},\"qualification\":\"operational_observations_only\",\"repeated_generation_occurrences\":1,\"schema\":\"review_measurements_v2\",\"unknown_bills\":0}\n",
+   "stderr": "",
+   "stdout": "Operational receipt summary saved; human accuracy is unmeasured\n"
+  }
+ }
+}

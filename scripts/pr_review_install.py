@@ -18,7 +18,7 @@ from urllib.request import Request, build_opener
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from pr_review import PR_AGENT_SHA, NoRedirect, ReviewError, require
+from pr_review_runtime import PR_AGENT_SHA, NoRedirect, ReviewError, require
 
 EXCEPTIONS = {"html2text": "2024.2.26"}
 

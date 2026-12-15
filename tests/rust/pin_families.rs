@@ -266,6 +266,33 @@ fn the_real_docs_policy_family_tracks_gates_sh() {
 }
 
 #[test]
+fn the_real_pr_review_workflow_tracks_gates_and_engine_scripts() {
+    let found =
+        pin_families::inputs(".github/workflows/pr-review.yml", "HEAD", checkout()).unwrap();
+    assert_eq!(
+        found,
+        set(&[
+            ".github/workflows/pr-review-central.yml",
+            ".github/workflows/pr-review.yml",
+            "scripts/gates.sh",
+            "scripts/install_pr_review_scanner.sh",
+            "scripts/pr_review_agent.py",
+            "scripts/pr_review_install.py",
+            "scripts/pr_review_receipts.py",
+            "scripts/pr_review_runtime.py",
+        ])
+    );
+    for retired in [
+        "scripts/pr_review.py",
+        "scripts/pr_review_public.py",
+        "scripts/pr_review_measurements.py",
+        "scripts/pr_review_benchmark.py",
+    ] {
+        assert!(!found.contains(retired), "{retired}: {found:?}");
+    }
+}
+
+#[test]
 fn only_the_moved_families_are_named() {
     let (repo, _) = fixture();
     assert_eq!(

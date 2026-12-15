@@ -28,7 +28,7 @@ use crate::common;
 
 pub const BENCHMARK_SCHEMA: &str = "benchmark_batch_v2";
 pub const SOURCE_FILES: [&str; 3] = [
-    "pr_review.py",
+    "pr_review_runtime.py",
     "pr_review_agent.py",
     "pr_review_receipts.py",
 ];

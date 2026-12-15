@@ -1,7 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit, integration and live differential parity tests for `release-policy pr-review`
+//! Unit, integration and frozen Python parity tests for `release-policy pr-review`
 //! (`capture`, `publish`, `fail`, REST transport, error redaction and Betterleaks scanner).
 
 mod support;
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use release_policy::common::sha256;
+use release_policy::common::{sha256, text_bytes};
 use release_policy::pr_review::capture::{
     CaptureOptions, capture_disposition, collect, file_content, identity, percent_encode_path,
     pr_metadata, resolve_event, run_capture,
@@ -1974,7 +1974,7 @@ fn run_capture_disposition_publish_fail_and_actions_status_guards() {
         "invalid_failure_identity"
     );
 
-    // run_publish missing report & !jobs_ok
+    // run_publish missing report & !jobs_ok, plus publish write/POST failure
     let _ = fs::remove_file(&report_path);
     with_env(
         &[
@@ -1998,44 +1998,44 @@ fn run_capture_disposition_publish_fail_and_actions_status_guards() {
                 .code(),
                 "review_execution_incomplete"
             );
-        },
-    );
 
-    // publish write failure (missing parent dir) and status POST failure
-    let absent_summary = dir.path().join("absent/summary.md");
-    assert_eq!(
-        publish(
-            &snap,
-            Some(&rep),
-            PolicyRef {
-                policy: &policy,
-                sha: &policy_sha()
-            },
-            &mut fake_fetch(),
-            &mut |_, _| Ok(json!({})),
-            true,
-            Some(&absent_summary),
-        )
-        .unwrap_err()
-        .code(),
-        "invalid_input_or_runtime"
-    );
-    assert_eq!(
-        publish(
-            &snap,
-            Some(&rep),
-            PolicyRef {
-                policy: &policy,
-                sha: &policy_sha()
-            },
-            &mut fake_fetch(),
-            &mut |_, _| Err(ReviewError::new("http_500")),
-            true,
-            None,
-        )
-        .unwrap_err()
-        .code(),
-        "http_500"
+            // publish write failure (missing parent dir) and status POST failure
+            let absent_summary = dir.path().join("absent/summary.md");
+            assert_eq!(
+                publish(
+                    &snap,
+                    Some(&rep),
+                    PolicyRef {
+                        policy: &policy,
+                        sha: &policy_sha()
+                    },
+                    &mut fake_fetch(),
+                    &mut |_, _| Ok(json!({})),
+                    true,
+                    Some(&absent_summary),
+                )
+                .unwrap_err()
+                .code(),
+                "invalid_input_or_runtime"
+            );
+            assert_eq!(
+                publish(
+                    &snap,
+                    Some(&rep),
+                    PolicyRef {
+                        policy: &policy,
+                        sha: &policy_sha()
+                    },
+                    &mut fake_fetch(),
+                    &mut |_, _| Err(ReviewError::new("http_500")),
+                    true,
+                    None,
+                )
+                .unwrap_err()
+                .code(),
+                "http_500"
+            );
+        },
     );
 
     // html_escape & render_summary
@@ -2733,10 +2733,39 @@ fn scanner_source_transform_path_resolution_isolation_and_timeout() {
     assert_eq!(GITLEAKS_RULES_SHA256.len(), 64);
 }
 
+fn assert_snapshot_matches_frozen(actual: &Value, frozen: &Value) {
+    let mut act = actual.clone();
+    let act_date = act["date"].as_str().unwrap().to_owned();
+    assert_eq!(act_date.len(), 10);
+    let mut act_check = actual.clone();
+    act_check.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(
+        actual["context_hash"].as_str().unwrap(),
+        digest(&act_check).unwrap()
+    );
+    act["date"] = frozen["date"].clone();
+    act.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(
+        digest(&act).unwrap(),
+        frozen["context_hash"].as_str().unwrap()
+    );
+    let mut frz = frozen.clone();
+    frz.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(canonical(&act).unwrap(), canonical(&frz).unwrap());
+}
+
+fn frozen_outcome(entry: &Value) -> (i32, String, String) {
+    (
+        i32::try_from(entry["code"].as_i64().unwrap()).unwrap(),
+        entry["stdout"].as_str().unwrap().to_owned(),
+        entry["stderr"].as_str().unwrap().to_owned(),
+    )
+}
+
 #[test]
-fn live_differential_parity_python_vs_rust_capture_publish_fail() {
-    let py = find_python();
+fn frozen_python_parity_capture_publish_fail() {
     let root = repo_root();
+    let golden = read_json(&root.join("tests/rust/data/pr_review_core_parity.json")).unwrap();
     let dir = tempdir();
     let policy_path = dir.path().join("policy.json");
     write_json(&policy_path, &load_policy()).unwrap();
@@ -2744,75 +2773,7 @@ fn live_differential_parity_python_vs_rust_capture_publish_fail() {
     fs::write(&rules_path, b"synthetic gitleaks rules\n").unwrap();
     let rules_sha = sha256(b"synthetic gitleaks rules\n");
     let bl_cfg = root.join(DEFAULT_BETTERLEAKS_CONFIG);
-    let (scanner_exe, scanner_log) =
-        make_fake_scanner_with_code(dir.path(), "diff-bl", &[0, 0, 0, 0]);
-
-    // Helper running scripts/pr_review.py against the same loopback HTTP server & rules SHA
-    let run_py = |api_origin: &str, patch_sha: bool, argv: &[&str], env: &[(&str, &str)]| {
-        let script = format!(
-            r#"import os, sys, urllib.request
-sys.path.insert(0, {scripts:?})
-import pr_review as r
-origin = {origin:?}
-if {patch_sha}:
-    r.GITLEAKS_RULES_SHA256 = {rules_sha:?}
-def _req(url, key, payload=None, **kw):
-    assert url.startswith("https://api.github.com/"), url
-    local = origin + url.removeprefix("https://api.github.com/")
-    headers = {{"Accept": "application/json", "User-Agent": "independent-pr-review/1"}}
-    if key:
-        headers["Authorization"] = f"Bearer {{key}}"
-    if payload is not None:
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(local, data=None if payload is None else r.canonical(payload), headers=headers)
-    try:
-        with urllib.request.build_opener(r.NoRedirect()).open(req, timeout=30) as resp:
-            body = resp.read(r.MAX_RESPONSE_BYTES + 1)
-        r.require(len(body) <= r.MAX_RESPONSE_BYTES, "oversized_api_response")
-        return r.json.loads(body)
-    except r.HTTPError as err:
-        try:
-            detail = r._sanitised_api_error(err, key)
-            if detail:
-                print(f"API error body: {{detail}}", file=sys.stderr)
-            raise r.ReviewError(f"http_{{err.code}}") from None
-        finally:
-            err.close()
-r.request_json = _req
-sys.exit(r.main(sys.argv[1:]))
-"#,
-            scripts = root.join("scripts").to_string_lossy().to_string(),
-            origin = api_origin,
-            patch_sha = if patch_sha { "True" } else { "False" },
-            rules_sha = rules_sha,
-        );
-        let mut cmd = Command::new(&py);
-        cmd.arg("-c").arg(script).args(argv).current_dir(dir.path());
-        for key in [
-            "GITHUB_ACTIONS",
-            "GITHUB_RUN_ATTEMPT",
-            "GITHUB_REPOSITORY",
-            "GITHUB_REPOSITORY_ID",
-            "GITHUB_RUN_ID",
-            "GITHUB_SERVER_URL",
-            "GITHUB_OUTPUT",
-            "GITHUB_STEP_SUMMARY",
-            "GITHUB_EVENT_PATH",
-            "GITHUB_EVENT_NAME",
-            "GH_TOKEN",
-        ] {
-            cmd.env_remove(key);
-        }
-        for (k, v) in env {
-            cmd.env(k, v);
-        }
-        let out = cmd.output().unwrap();
-        (
-            out.status.code().unwrap_or(-1),
-            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
-            String::from_utf8(out.stderr).unwrap().replace("\r\n", "\n"),
-        )
-    };
+    let (scanner_exe, scanner_log) = make_fake_scanner_with_code(dir.path(), "diff-bl", &[0, 0]);
 
     let run_rs = |argv: &[&str], env: &[(&str, &str)]| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_release-policy"));
@@ -2843,38 +2804,22 @@ sys.exit(r.main(sys.argv[1:]))
         )
     };
 
-    // 1. Live differential capture (open PR, --publish-pending, full snapshot + scanner)
-    let capture_responses = || {
-        vec![
-            http_json("200 OK", &metadata()),
-            http_json("201 Created", &json!({"state": "pending"})),
-            http_json("200 OK", &metadata()),
-            http_json("200 OK", &json!([file_change()])),
-            http_json(
-                "200 OK",
-                &json!({"merge_base_commit": {"sha": merge_base()}}),
-            ),
-            http_json("200 OK", &source_blob("return False\n")),
-            http_json("200 OK", &source_blob("return True\n")),
-            http_json("200 OK", &metadata()),
-        ]
-    };
-    let py_srv = MockServer::start(capture_responses());
-    let rs_srv = MockServer::start(capture_responses());
-    let py_snap = dir.path().join("py.snapshot.json");
+    // 1. Frozen parity capture (open PR, --publish-pending, full snapshot + scanner)
+    let rs_srv = MockServer::start(vec![
+        http_json("200 OK", &metadata()),
+        http_json("201 Created", &json!({"state": "pending"})),
+        http_json("200 OK", &metadata()),
+        http_json("200 OK", &json!([file_change()])),
+        http_json(
+            "200 OK",
+            &json!({"merge_base_commit": {"sha": merge_base()}}),
+        ),
+        http_json("200 OK", &source_blob("return False\n")),
+        http_json("200 OK", &source_blob("return True\n")),
+        http_json("200 OK", &metadata()),
+    ]);
     let rs_snap = dir.path().join("rs.snapshot.json");
-    let py_out_file = dir.path().join("py.output");
     let rs_out_file = dir.path().join("rs.output");
-    let shared_env_py = [
-        ("GITHUB_ACTIONS", "true"),
-        ("GITHUB_SERVER_URL", "https://github.com"),
-        ("GITHUB_REPOSITORY", REPO),
-        ("GITHUB_REPOSITORY_ID", "123"),
-        ("GITHUB_RUN_ID", "456"),
-        ("GITHUB_RUN_ATTEMPT", "1"),
-        ("GH_TOKEN", "synthetic-gh-token"),
-        ("GITHUB_OUTPUT", py_out_file.to_str().unwrap()),
-    ];
     let shared_env_rs = [
         ("GITHUB_ACTIONS", "true"),
         ("GITHUB_SERVER_URL", "https://github.com"),
@@ -2886,27 +2831,6 @@ sys.exit(r.main(sys.argv[1:]))
         ("GITHUB_OUTPUT", rs_out_file.to_str().unwrap()),
     ];
     let psha = policy_sha();
-    let py_res = run_py(
-        &py_srv.origin,
-        true,
-        &[
-            "capture",
-            "--publish-pending",
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--snapshot",
-            py_snap.to_str().unwrap(),
-            "--pr",
-            "7",
-            "--betterleaks",
-            scanner_exe.to_str().unwrap(),
-            "--gitleaks-rules",
-            rules_path.to_str().unwrap(),
-        ],
-        &shared_env_py,
-    );
     let rs_res = run_rs(
         &[
             "pr-review",
@@ -2933,24 +2857,24 @@ sys.exit(r.main(sys.argv[1:]))
         ],
         &shared_env_rs,
     );
-    assert_eq!(rs_res, (0, String::new(), String::new()));
-    assert_eq!(py_res, rs_res);
-    assert_eq!(fs::read(&py_snap).unwrap(), fs::read(&rs_snap).unwrap());
+    let g_open = &golden["open_capture"];
+    assert_eq!(rs_res, frozen_outcome(g_open));
+    assert_snapshot_matches_frozen(&read_json(&rs_snap).unwrap(), &g_open["snapshot"]);
     assert_eq!(
-        fs::read(identity_path(&py_snap)).unwrap(),
-        fs::read(identity_path(&rs_snap)).unwrap()
+        read_json(&identity_path(&rs_snap)).unwrap(),
+        g_open["identity"]
     );
     assert_eq!(
-        fs::read(&py_out_file).unwrap(),
-        fs::read(&rs_out_file).unwrap()
+        fs::read(&rs_out_file).unwrap(),
+        text_bytes(g_open["github_output"].as_str().unwrap())
     );
-    let py_reqs = py_srv.finish();
     let rs_reqs = rs_srv.finish();
-    assert_eq!(py_reqs.len(), rs_reqs.len());
-    for (p, r) in py_reqs.iter().zip(&rs_reqs) {
-        assert_eq!(p.method, r.method);
-        assert_eq!(p.target, r.target);
-        assert_eq!(p.body, r.body);
+    let g_reqs = g_open["requests"].as_array().unwrap();
+    assert_eq!(rs_reqs.len(), g_reqs.len());
+    for (g, r) in g_reqs.iter().zip(&rs_reqs) {
+        assert_eq!(g["method"].as_str().unwrap(), r.method);
+        assert_eq!(g["target"].as_str().unwrap(), r.target);
+        assert_eq!(g["body"].as_str().unwrap().as_bytes(), r.body.as_slice());
         assert!(
             r.headers
                 .iter()
@@ -2963,51 +2887,23 @@ sys.exit(r.main(sys.argv[1:]))
         assert!(!r.headers.iter().any(|(k, _)| k == "anthropic-version"));
         assert!(!r.headers.iter().any(|(k, _)| k == "accept-encoding"));
     }
-    // Verify both Python and Rust fed identical stdin hashes to fake betterleaks
     let scan_entries: Vec<Value> = fs::read_to_string(&scanner_log)
         .unwrap()
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(scan_entries.len(), 4);
+    assert_eq!(scan_entries.len(), 2);
     assert_eq!(
         scan_entries[0]["stdin_sha256"],
-        scan_entries[2]["stdin_sha256"]
+        g_open["scanner_stdin_sha256"]
     );
 
-    // 2. Closed PR differential capture
+    // 2. Closed PR frozen parity capture
     let mut closed = metadata();
     closed["state"] = json!("closed");
-    let py_srv_c = MockServer::start(vec![http_json("200 OK", &closed)]);
     let rs_srv_c = MockServer::start(vec![http_json("200 OK", &closed)]);
-    let py_sum_c = dir.path().join("py_closed.md");
     let rs_sum_c = dir.path().join("rs_closed.md");
-    let py_out_c = dir.path().join("py_closed.out");
     let rs_out_c = dir.path().join("rs_closed.out");
-    let py_closed = run_py(
-        &py_srv_c.origin,
-        false,
-        &[
-            "capture",
-            "--publish-pending",
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--snapshot",
-            dir.path().join("py_closed.json").to_str().unwrap(),
-            "--repo",
-            REPO,
-            "--pr",
-            "7",
-        ],
-        &[
-            ("GITHUB_ACTIONS", "false"),
-            ("GITHUB_RUN_ATTEMPT", "1"),
-            ("GITHUB_OUTPUT", py_out_c.to_str().unwrap()),
-            ("GITHUB_STEP_SUMMARY", py_sum_c.to_str().unwrap()),
-        ],
-    );
     let rs_closed = run_rs(
         &[
             "pr_review",
@@ -3033,11 +2929,16 @@ sys.exit(r.main(sys.argv[1:]))
             ("GITHUB_STEP_SUMMARY", rs_sum_c.to_str().unwrap()),
         ],
     );
-    assert_eq!(rs_closed.0, 0);
-    assert_eq!(py_closed, rs_closed);
-    assert_eq!(fs::read(&py_out_c).unwrap(), fs::read(&rs_out_c).unwrap());
-    assert_eq!(fs::read(&py_sum_c).unwrap(), fs::read(&rs_sum_c).unwrap());
-    let _ = py_srv_c.finish();
+    let g_closed = &golden["closed_capture"];
+    assert_eq!(rs_closed, frozen_outcome(g_closed));
+    assert_eq!(
+        fs::read(&rs_out_c).unwrap(),
+        text_bytes(g_closed["github_output"].as_str().unwrap())
+    );
+    assert_eq!(
+        fs::read(&rs_sum_c).unwrap(),
+        text_bytes(g_closed["github_step_summary"].as_str().unwrap())
+    );
     let rs_closed_reqs = rs_srv_c.finish();
     assert_eq!(rs_closed_reqs.len(), 1);
     assert!(!rs_closed_reqs[0].headers.iter().any(|(k, _)| matches!(
@@ -3093,7 +2994,7 @@ sys.exit(r.main(sys.argv[1:]))
     );
     let _ = bad_rules_srv.finish();
 
-    // 4. Differential publish (clean pass + findings with HTML escaping + HTTP 400 error redaction)
+    // 4. Frozen parity publish (clean pass + findings with HTML escaping)
     let snap = read_json(&rs_snap).unwrap();
     let mut findings_rep = model_report(&snap);
     findings_rep["reviews"][0]["results"][0]["key_issues_to_review"] = json!([{
@@ -3106,39 +3007,11 @@ sys.exit(r.main(sys.argv[1:]))
     for (tag, rep) in [("clear", model_report(&snap)), ("findings", findings_rep)] {
         let rep_path = dir.path().join(format!("{tag}.review.json"));
         write_json(&rep_path, &rep).unwrap();
-        let py_sum = dir.path().join(format!("py_{tag}.md"));
         let rs_sum = dir.path().join(format!("rs_{tag}.md"));
-        let pub_resps = || {
-            vec![
-                http_json("200 OK", &metadata()),
-                http_json("201 Created", &json!({"ok": true})),
-            ]
-        };
-        let py_srv_p = MockServer::start(pub_resps());
-        let rs_srv_p = MockServer::start(pub_resps());
-        let py_pub = run_py(
-            &py_srv_p.origin,
-            false,
-            &[
-                "publish",
-                "--jobs-ok",
-                "--policy",
-                policy_path.to_str().unwrap(),
-                "--policy-sha",
-                &psha,
-                "--snapshot",
-                rs_snap.to_str().unwrap(),
-                "--report",
-                rep_path.to_str().unwrap(),
-                "--repo",
-                REPO,
-            ],
-            &[
-                ("GITHUB_ACTIONS", "false"),
-                ("GITHUB_RUN_ATTEMPT", "1"),
-                ("GITHUB_STEP_SUMMARY", py_sum.to_str().unwrap()),
-            ],
-        );
+        let rs_srv_p = MockServer::start(vec![
+            http_json("200 OK", &metadata()),
+            http_json("201 Created", &json!({"ok": true})),
+        ]);
         let rs_pub = run_rs(
             &[
                 "pr-review",
@@ -3163,45 +3036,25 @@ sys.exit(r.main(sys.argv[1:]))
                 ("GITHUB_STEP_SUMMARY", rs_sum.to_str().unwrap()),
             ],
         );
-        assert_eq!(rs_pub.0, 0);
-        assert_eq!(py_pub, rs_pub, "{tag}");
+        let g_pub = &golden["publish"][tag];
+        assert_eq!(rs_pub, frozen_outcome(g_pub), "{tag}");
         assert_eq!(
-            fs::read(&py_sum).unwrap(),
             fs::read(&rs_sum).unwrap(),
+            text_bytes(g_pub["summary_md"].as_str().unwrap()),
             "{tag}"
         );
-        let py_r = py_srv_p.finish();
         let rs_r = rs_srv_p.finish();
-        assert_eq!(py_r[1].target, rs_r[1].target);
-        assert_eq!(py_r[1].body, rs_r[1].body);
+        assert_eq!(rs_r[1].target, g_pub["post_target"].as_str().unwrap());
+        assert_eq!(
+            rs_r[1].body.as_slice(),
+            g_pub["post_body"].as_str().unwrap().as_bytes()
+        );
     }
 
-    // 5. Differential HTTP 400 error body redaction on publish
+    // 5. Frozen parity HTTP 400 error body redaction on publish
     let err_body = b"{\"msg\":\"denied synthetic-secret-tok sk-ant-api03-leak ::error::boom\"}";
-    let py_srv_e = MockServer::start(vec![http_response("400 Bad Request", "", err_body)]);
     let rs_srv_e = MockServer::start(vec![http_response("400 Bad Request", "", err_body)]);
     let clear_rep = dir.path().join("clear.review.json");
-    let py_err = run_py(
-        &py_srv_e.origin,
-        false,
-        &[
-            "publish",
-            "--jobs-ok",
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--snapshot",
-            rs_snap.to_str().unwrap(),
-            "--report",
-            clear_rep.to_str().unwrap(),
-        ],
-        &[
-            ("GITHUB_ACTIONS", "false"),
-            ("GITHUB_RUN_ATTEMPT", "1"),
-            ("GH_TOKEN", "synthetic-secret-tok"),
-        ],
-    );
     let rs_err = run_rs(
         &[
             "pr-review",
@@ -3224,12 +3077,10 @@ sys.exit(r.main(sys.argv[1:]))
             ("GH_TOKEN", "synthetic-secret-tok"),
         ],
     );
-    assert_eq!(rs_err.0, 1);
-    assert_eq!(py_err, rs_err);
+    assert_eq!(rs_err, frozen_outcome(&golden["http_400_redaction"]));
     assert!(!rs_err.2.contains("synthetic-secret-tok"));
     assert!(!rs_err.2.contains("sk-ant-api03-leak"));
     assert!(!rs_err.2.contains("::"));
-    let _ = py_srv_e.finish();
     let rs_err_reqs = rs_srv_e.finish();
     assert_eq!(rs_err_reqs.len(), 1);
     assert!(
@@ -3243,8 +3094,7 @@ sys.exit(r.main(sys.argv[1:]))
         "x-api-key" | "anthropic-version" | "accept-encoding"
     )));
 
-    // 6. Differential fail (success with Actions target_url + rerun refused before network)
-    let py_srv_f = MockServer::start(vec![http_json("201 Created", &json!({"ok": true}))]);
+    // 6. Frozen parity fail (success with Actions target_url + rerun refused before network)
     let rs_srv_f = MockServer::start(vec![http_json("201 Created", &json!({"ok": true}))]);
     let actions_env = [
         ("GITHUB_ACTIONS", "true"),
@@ -3254,20 +3104,6 @@ sys.exit(r.main(sys.argv[1:]))
         ("GITHUB_RUN_ID", "456"),
         ("GITHUB_RUN_ATTEMPT", "1"),
     ];
-    let py_fail = run_py(
-        &py_srv_f.origin,
-        false,
-        &[
-            "fail",
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--snapshot",
-            rs_snap.to_str().unwrap(),
-        ],
-        &actions_env,
-    );
     let rs_fail = run_rs(
         &[
             "pr-review",
@@ -3283,11 +3119,17 @@ sys.exit(r.main(sys.argv[1:]))
         ],
         &actions_env,
     );
-    assert_eq!(rs_fail, (0, String::new(), String::new()));
-    assert_eq!(py_fail, rs_fail);
-    let py_fail_reqs = py_srv_f.finish();
+    let g_fail = &golden["fail"];
+    assert_eq!(rs_fail, frozen_outcome(g_fail));
     let rs_fail_reqs = rs_srv_f.finish();
-    assert_eq!(py_fail_reqs[0].body, rs_fail_reqs[0].body);
+    assert_eq!(
+        rs_fail_reqs[0].target,
+        g_fail["post_target"].as_str().unwrap()
+    );
+    assert_eq!(
+        rs_fail_reqs[0].body.as_slice(),
+        g_fail["post_body"].as_str().unwrap().as_bytes()
+    );
     assert!(!rs_fail_reqs[0].headers.iter().any(|(k, _)| matches!(
         k.as_str(),
         "authorization" | "x-api-key" | "anthropic-version" | "accept-encoding"

@@ -26,13 +26,13 @@ const PYTHON_REVIEW_RUNNER: &str = "\
 import pathlib, sys
 scripts, snap_p, policy_p, receipt_p, out_p = sys.argv[1:6]
 sys.path[:] = [scripts, *(p for p in sys.path if p)]
-from pr_review import read_json, write_json
+from pr_review_runtime import read_json, write_json
 from pr_review_agent import review_snapshot
 report = review_snapshot(read_json(pathlib.Path(snap_p)), read_json(pathlib.Path(policy_p)), receipt_path=pathlib.Path(receipt_p))
 write_json(pathlib.Path(out_p), report)
 ";
 
-/// Exact structured-output JSON schema shared with `scripts/pr_review.py`.
+/// Exact structured-output JSON schema shared with `scripts/pr_review_runtime.py`.
 pub fn review_schema() -> Value {
     serde_json::from_str(REVIEW_SCHEMA_JSON).expect("valid review schema")
 }

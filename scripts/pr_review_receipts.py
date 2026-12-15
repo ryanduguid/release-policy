@@ -10,11 +10,18 @@ import os
 import re
 import tempfile
 from datetime import UTC, datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from pr_review import MODELS, call_cost, canonical, digest, guard_amount, require, standard_rate
+from pr_review_runtime import (
+    MODELS,
+    call_cost,
+    canonical,
+    digest,
+    guard_amount,
+    require,
+    standard_rate,
+)
 
 MAX_JOURNAL_BYTES = 131072
 _ID = re.compile(r"msg_[0-9A-Za-z_-]+", re.ASCII)
@@ -23,14 +30,6 @@ _STOP = {"end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "r
 _CALL_FIELDS = {"model", "chunk_hash", "transport_state", "output_state", "diagnostic_category",
                 "generation_id_sha256", "generation_id_valid", "model_matches", "stop_reason", "usage"}
 _REJECTIONS = {"completion_contract", "json_syntax", "duplicate_keys", "root_or_nesting", "strict_schema"}
-
-
-def money(value: Any) -> bool:
-    if isinstance(value, int) and not isinstance(value, bool):
-        return 0 <= value < 10**24
-    return (isinstance(value, Decimal) and value.is_finite()
-            and 0 <= value <= Decimal("1.7976931348623157e308")
-            and int(value.as_tuple().exponent) >= -324 and len(value.as_tuple().digits) <= 350)
 
 
 def generation_id(value: Any) -> str | None:

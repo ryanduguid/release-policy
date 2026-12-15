@@ -1,14 +1,13 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests and live differential parity checks for `release-policy pr-review measurements`.
+//! Tests and frozen Python parity checks for `release-policy pr-review measurements`.
 
 mod support;
 
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use num_bigint::BigInt;
 use release_policy::common::sha256;
@@ -128,23 +127,6 @@ fn save_json(dir: &Path, name: &str, data: &Value) -> PathBuf {
     raw.push(b'\n');
     fs::write(&path, raw).unwrap();
     path
-}
-
-fn find_python() -> String {
-    let candidates: &[&str] = if cfg!(windows) {
-        &["python", "python3"]
-    } else {
-        &["python3", "python"]
-    };
-    for prog in candidates {
-        if let Ok(out) = Command::new(prog).arg("--version").output()
-            && out.status.success()
-            && String::from_utf8_lossy(&out.stdout).starts_with("Python 3.")
-        {
-            return (*prog).to_owned();
-        }
-    }
-    panic!("no Python 3 interpreter found on PATH for differential parity tests");
 }
 
 #[test]
@@ -1181,9 +1163,10 @@ fn cli_writes_only_summary_and_has_fixed_failure_text() {
 }
 
 #[test]
-fn differential_parity_with_python_script() {
-    let python = find_python();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/pr_review_measurements.py");
+fn frozen_python_parity_cases() {
+    let golden_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/rust/data/pr_review_measurements_parity.json");
+    let golden: Value = serde_json::from_slice(&fs::read(golden_path).unwrap()).unwrap();
     let dir = tempdir();
 
     // Fixture 1: single valid call + unstarted call
@@ -1273,7 +1256,6 @@ fn differential_parity_with_python_script() {
             None,
         ),
         ("signed_and_scaled_zeros", vec![s("zeros", &p7)], None),
-        // Failure parity cases
         ("conflict", vec![s("a1", &p1), s("a1", &p2)], None),
         ("bad_attempt", vec![s("../bad", &p1)], None),
         ("bad_spec", vec!["no_equals".into()], None),
@@ -1286,56 +1268,39 @@ fn differential_parity_with_python_script() {
             Some(p_link.clone()),
         ),
     ];
+    assert_eq!(golden["cases"].as_object().unwrap().len(), cases.len());
 
     for (idx, (label, journals, forced_out)) in cases.iter().enumerate() {
         let rust_out = forced_out
             .clone()
             .unwrap_or_else(|| dir.path().join(format!("rust_{idx}.json")));
-        let py_out = forced_out
-            .clone()
-            .unwrap_or_else(|| dir.path().join(format!("py_{idx}.json")));
-
         let mut rust_args: Vec<String> = vec!["pr-review".into(), "measurements".into()];
-        let mut py_args: Vec<String> = vec![script.to_string_lossy().into_owned()];
         for j in journals {
             rust_args.push("--journal".into());
             rust_args.push(j.clone());
-            py_args.push("--journal".into());
-            py_args.push(j.clone());
         }
         rust_args.push("--output".into());
         rust_args.push(rust_out.to_string_lossy().into_owned());
-        py_args.push("--output".into());
-        py_args.push(py_out.to_string_lossy().into_owned());
-
         let rust_refs: Vec<&str> = rust_args.iter().map(String::as_str).collect();
         let rust_res = cli(dir.path(), &rust_refs, "");
 
-        let py_raw = Command::new(&python)
-            .args(&py_args)
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        let py_code = py_raw.status.code().unwrap_or(-1);
-        let py_stdout = String::from_utf8(py_raw.stdout)
-            .unwrap()
-            .replace("\r\n", "\n");
-        let py_stderr = String::from_utf8(py_raw.stderr)
-            .unwrap()
-            .replace("\r\n", "\n");
+        let expected = &golden["cases"][label];
+        let py_code = i32::try_from(expected["code"].as_i64().unwrap()).unwrap();
+        let py_stdout = expected["stdout"].as_str().unwrap();
+        let py_stderr = expected["stderr"].as_str().unwrap();
 
         assert_eq!(rust_res.code, py_code, "exit code mismatch on {label}");
         assert_eq!(rust_res.stdout, py_stdout, "stdout mismatch on {label}");
         assert_eq!(rust_res.stderr, py_stderr, "stderr mismatch on {label}");
         if py_code == 0 {
             let rust_bytes = fs::read(&rust_out).unwrap();
-            let py_bytes = fs::read(&py_out).unwrap();
+            let py_bytes = expected["output"].as_str().unwrap().as_bytes();
             assert_eq!(
                 rust_bytes,
                 py_bytes,
                 "output JSON bytes mismatch on {label}:\nrust: {}\npy:   {}",
                 String::from_utf8_lossy(&rust_bytes),
-                String::from_utf8_lossy(&py_bytes)
+                String::from_utf8_lossy(py_bytes)
             );
         }
     }

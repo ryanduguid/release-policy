@@ -1,7 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit, integration and live differential parity tests for `release-policy pr-review benchmark`.
+//! Unit, integration and frozen Python parity tests for `release-policy pr-review benchmark`.
 
 mod support;
 
@@ -300,15 +300,63 @@ fn http_json(status: &str, val: &Value) -> Vec<u8> {
     out
 }
 
-fn mask_batch_id(path: &Path) -> (String, Vec<u8>) {
-    let mut val = read_json(path).unwrap();
-    let bid = val["batch_id"].as_str().unwrap().to_owned();
+fn assert_snapshot_matches_frozen(actual: &Value, frozen: &Value) {
+    let mut act = actual.clone();
+    assert_eq!(act["date"].as_str().unwrap().len(), 10);
+    let mut act_check = actual.clone();
+    act_check.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(
+        actual["context_hash"].as_str().unwrap(),
+        digest(&act_check).unwrap()
+    );
+    act["date"] = frozen["date"].clone();
+    act.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(
+        digest(&act).unwrap(),
+        frozen["context_hash"].as_str().unwrap()
+    );
+    let mut frz = frozen.clone();
+    frz.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(canonical(&act).unwrap(), canonical(&frz).unwrap());
+}
+
+fn assert_manifest_matches_frozen(actual_path: &Path, frozen: &Value, out_dir: &Path) {
+    let mut actual = read_json(actual_path).unwrap();
+    let bid = actual["batch_id"].as_str().unwrap().to_owned();
     assert_eq!(bid.len(), 32);
     assert!(bid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
-    val["batch_id"] = json!("0".repeat(32));
-    let mut bytes = canonical(&val).unwrap();
-    bytes.push(b'\n');
-    (bid, bytes)
+    let cand = actual["candidate_sha256"].as_str().unwrap().to_owned();
+    assert_eq!(cand.len(), 64);
+    assert!(cand.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+    actual.as_object_mut().unwrap().remove("batch_id");
+    actual.as_object_mut().unwrap().remove("candidate_sha256");
+
+    let mut expected = frozen.clone();
+    let act_recs = actual["records"].as_array_mut().unwrap();
+    let exp_recs = expected["records"].as_array_mut().unwrap();
+    assert_eq!(act_recs.len(), exp_recs.len());
+    for (ar, er) in act_recs.iter_mut().zip(exp_recs.iter_mut()) {
+        let id = ar["id"].as_str().unwrap().to_owned();
+        if let Some(act_ch) = ar.get("context_hash").and_then(Value::as_str) {
+            let snap = read_json(&out_dir.join(format!("{id}.snapshot.json"))).unwrap();
+            assert_eq!(act_ch, snap["context_hash"].as_str().unwrap());
+            ar["context_hash"] = er["context_hash"].clone();
+        }
+        if let Some(act_rh) = ar.get("report_sha256").and_then(Value::as_str) {
+            let rep = read_json(&out_dir.join(format!("{id}.review.json"))).unwrap();
+            assert_eq!(act_rh, digest(&rep).unwrap());
+            ar["report_sha256"] = er["report_sha256"].clone();
+        }
+    }
+    assert_eq!(canonical(&actual).unwrap(), canonical(&expected).unwrap());
+}
+
+fn frozen_outcome(entry: &Value) -> (i32, String, String) {
+    (
+        i32::try_from(entry["code"].as_i64().unwrap()).unwrap(),
+        entry["stdout"].as_str().unwrap().to_owned(),
+        entry["stderr"].as_str().unwrap().to_owned(),
+    )
 }
 
 #[test]
@@ -650,7 +698,7 @@ fn batch_id_save_manifest_write_report_and_python_bridge() {
     // review_snapshot_python: success + failure + missing interpreter
     let stub_scripts = dir.path().join("stub_scripts");
     fs::create_dir(&stub_scripts).unwrap();
-    for name in ["pr_review.py", "pr_review_receipts.py"] {
+    for name in ["pr_review_runtime.py", "pr_review_receipts.py"] {
         fs::copy(
             repo_root().join("scripts").join(name),
             stub_scripts.join(name),
@@ -661,7 +709,7 @@ fn batch_id_save_manifest_write_report_and_python_bridge() {
     fs::write(
         stub_scripts.join("pr_review_agent.py"),
         format!(
-            "import json, os, pathlib, sys\nfrom pr_review import write_json\ndef review_snapshot(snap, policy, *, receipt_path=None):\n    assert 'GH_TOKEN' not in os.environ\n    assert 'GITHUB_TOKEN' not in os.environ\n    assert '' not in sys.path\n    assert sys.path[0] == str(pathlib.Path(__file__).resolve().parent)\n    if receipt_path is not None:\n        write_json(receipt_path, {{'ok': True}})\n    return json.loads({expected_rep_json:?})\n"
+            "import json, os, pathlib, sys\nfrom pr_review_runtime import write_json\ndef review_snapshot(snap, policy, *, receipt_path=None):\n    assert 'GH_TOKEN' not in os.environ\n    assert 'GITHUB_TOKEN' not in os.environ\n    assert '' not in sys.path\n    assert sys.path[0] == str(pathlib.Path(__file__).resolve().parent)\n    if receipt_path is not None:\n        write_json(receipt_path, {{'ok': True}})\n    return json.loads({expected_rep_json:?})\n"
         ),
     )
     .unwrap();
@@ -1102,7 +1150,7 @@ fn benchmark_failure_state_machine_checkpoints_and_cache_integrity() {
         let mpath = output.join("manifest.json");
         let bad_scripts = dir.path().join("oversized_scripts");
         fs::create_dir(&bad_scripts).unwrap();
-        let huge = fs::File::create(bad_scripts.join("pr_review.py")).unwrap();
+        let huge = fs::File::create(bad_scripts.join(SOURCE_FILES[0])).unwrap();
         huge.set_len((MAX_RESPONSE_BYTES + 1) as u64).unwrap();
         let opts = BenchmarkOptions {
             cases_path: &cases_path,
@@ -1145,9 +1193,9 @@ fn benchmark_failure_state_machine_checkpoints_and_cache_integrity() {
 }
 
 #[test]
-fn live_differential_parity_python_vs_rust_benchmark() {
-    let py = find_python();
+fn frozen_python_parity_benchmark() {
     let root = repo_root();
+    let golden = read_json(&root.join("tests/rust/data/pr_review_benchmark_parity.json")).unwrap();
     let dir = tempdir();
     let policy_path = dir.path().join("policy.json");
     write_json(&policy_path, &load_policy()).unwrap();
@@ -1158,46 +1206,6 @@ fn live_differential_parity_python_vs_rust_benchmark() {
     let scanner_exe = make_fake_scanner(dir.path(), "bench-bl");
     let psha = policy_sha();
     let controls_path = root.join("benchmarks/pr-review-controls.json");
-
-    let run_py = |scripts_dir: &Path, api_origin: &str, argv: &[&str], env: &[(&str, &str)]| {
-        let script = format!(
-            r#"import sys, urllib.request
-sys.path.insert(0, {scripts:?})
-import pr_review as r
-import pr_review_benchmark as b
-origin = {origin:?}
-r.GITLEAKS_RULES_SHA256 = {rules_sha:?}
-def _req(url, key, payload=None, **kw):
-    assert url.startswith("https://api.github.com/"), url
-    local = origin + url.removeprefix("https://api.github.com/")
-    headers = {{"Accept": "application/json", "User-Agent": "independent-pr-review/1"}}
-    if key:
-        headers["Authorization"] = f"Bearer {{key}}"
-    req = urllib.request.Request(local, headers=headers)
-    with urllib.request.build_opener(r.NoRedirect()).open(req, timeout=30) as resp:
-        body = resp.read(r.MAX_RESPONSE_BYTES + 1)
-    r.require(len(body) <= r.MAX_RESPONSE_BYTES, "oversized_api_response")
-    return r.json.loads(body)
-r.request_json = _req
-sys.exit(b.main(sys.argv[1:]))
-"#,
-            scripts = scripts_dir.to_string_lossy().to_string(),
-            origin = api_origin,
-            rules_sha = rules_sha,
-        );
-        let mut cmd = Command::new(&py);
-        cmd.arg("-c").arg(script).args(argv).current_dir(dir.path());
-        cmd.env_remove("GH_TOKEN");
-        for (k, v) in env {
-            cmd.env(k, v);
-        }
-        let out = cmd.output().unwrap();
-        (
-            out.status.code().unwrap_or(-1),
-            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
-            String::from_utf8(out.stderr).unwrap().replace("\r\n", "\n"),
-        )
-    };
 
     let run_rs = |argv: &[&str], env: &[(&str, &str)]| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_release-policy"));
@@ -1214,30 +1222,8 @@ sys.exit(b.main(sys.argv[1:]))
         )
     };
 
-    // 1. Differential prepare across all 6 synthetic qualification controls
-    let py_out = dir.path().join("py_controls");
+    // 1. Frozen parity prepare across all 6 synthetic qualification controls
     let rs_out = dir.path().join("rs_controls");
-    let py_res = run_py(
-        &root.join("scripts"),
-        "http://127.0.0.1:9/",
-        &[
-            "--cases",
-            controls_path.to_str().unwrap(),
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--output",
-            py_out.to_str().unwrap(),
-            "--limit",
-            "6",
-            "--betterleaks",
-            scanner_exe.to_str().unwrap(),
-            "--gitleaks-rules",
-            rules_path.to_str().unwrap(),
-        ],
-        &[],
-    );
     let rs_res = run_rs(
         &[
             "pr-review",
@@ -1267,19 +1253,9 @@ sys.exit(b.main(sys.argv[1:]))
         ],
         &[],
     );
-    assert_eq!(
-        rs_res,
-        (
-            0,
-            "Prepared 6 cases; human adjudication pending\n".to_owned(),
-            String::new()
-        )
-    );
-    assert_eq!(py_res, rs_res);
-    assert_eq!(
-        mask_batch_id(&py_out.join("manifest.json")).1,
-        mask_batch_id(&rs_out.join("manifest.json")).1
-    );
+    let g_c6 = &golden["controls_6"];
+    assert_eq!(rs_res, frozen_outcome(g_c6));
+    assert_manifest_matches_frozen(&rs_out.join("manifest.json"), &g_c6["manifest"], &rs_out);
     for id in [
         "clean1",
         "clean2",
@@ -1288,39 +1264,14 @@ sys.exit(b.main(sys.argv[1:]))
         "deletedguard",
         "removedfile",
     ] {
-        assert_eq!(
-            fs::read(py_out.join(format!("{id}.snapshot.json"))).unwrap(),
-            fs::read(rs_out.join(format!("{id}.snapshot.json"))).unwrap(),
-            "snapshot mismatch for {id}"
+        assert_snapshot_matches_frozen(
+            &read_json(&rs_out.join(format!("{id}.snapshot.json"))).unwrap(),
+            &g_c6["snapshots"][id],
         );
     }
 
-    // 2. Differential --limit 2 --offset 1 slice
-    let py_sub = dir.path().join("py_sub");
+    // 2. Frozen parity --limit 2 --offset 1 slice
     let rs_sub = dir.path().join("rs_sub");
-    let py_s = run_py(
-        &root.join("scripts"),
-        "http://127.0.0.1:9/",
-        &[
-            "--cases",
-            controls_path.to_str().unwrap(),
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--output",
-            py_sub.to_str().unwrap(),
-            "--limit",
-            "2",
-            "--offset",
-            "1",
-            "--betterleaks",
-            scanner_exe.to_str().unwrap(),
-            "--gitleaks-rules",
-            rules_path.to_str().unwrap(),
-        ],
-        &[],
-    );
     let rs_s = run_rs(
         &[
             "pr-review",
@@ -1352,13 +1303,11 @@ sys.exit(b.main(sys.argv[1:]))
         ],
         &[],
     );
-    assert_eq!(py_s, rs_s);
-    assert_eq!(
-        mask_batch_id(&py_sub.join("manifest.json")).1,
-        mask_batch_id(&rs_sub.join("manifest.json")).1
-    );
+    let g_sub = &golden["slice_2_1"];
+    assert_eq!(rs_s, frozen_outcome(g_sub));
+    assert_manifest_matches_frozen(&rs_sub.join("manifest.json"), &g_sub["manifest"], &rs_sub);
 
-    // 3. Differential loopback GitHub REST case (5 GET requests, ZERO POST/statuses)
+    // 3. Frozen parity loopback GitHub REST case (5 GET requests, ZERO POST/statuses)
     let mb = merge_base();
     let hd = head();
     let gh_cases = dir.path().join("gh_cases.json");
@@ -1375,45 +1324,21 @@ sys.exit(b.main(sys.argv[1:]))
         }),
     )
     .unwrap();
-    let gh_resps = || {
-        vec![
-            http_json("200 OK", &json!({"private": false})),
-            http_json(
-                "200 OK",
-                &json!({"merge_base_commit": {"sha": mb}, "files": [file_change()]}),
-            ),
-            http_json(
-                "200 OK",
-                &json!({"merge_base_commit": {"sha": mb}, "files": [file_change()]}),
-            ),
-            http_json("200 OK", &source_blob("return False\n")),
-            http_json("200 OK", &source_blob("return True\n")),
-        ]
-    };
-    let py_srv = MockServer::start(gh_resps());
-    let rs_srv = MockServer::start(gh_resps());
-    let py_gh = dir.path().join("py_gh");
+    let rs_srv = MockServer::start(vec![
+        http_json("200 OK", &json!({"private": false})),
+        http_json(
+            "200 OK",
+            &json!({"merge_base_commit": {"sha": mb}, "files": [file_change()]}),
+        ),
+        http_json(
+            "200 OK",
+            &json!({"merge_base_commit": {"sha": mb}, "files": [file_change()]}),
+        ),
+        http_json("200 OK", &source_blob("return False\n")),
+        http_json("200 OK", &source_blob("return True\n")),
+    ]);
     let rs_gh = dir.path().join("rs_gh");
     let gh_env = [("GH_TOKEN", "synthetic-bench-token")];
-    let py_g = run_py(
-        &root.join("scripts"),
-        &py_srv.origin,
-        &[
-            "--cases",
-            gh_cases.to_str().unwrap(),
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--output",
-            py_gh.to_str().unwrap(),
-            "--betterleaks",
-            scanner_exe.to_str().unwrap(),
-            "--gitleaks-rules",
-            rules_path.to_str().unwrap(),
-        ],
-        &gh_env,
-    );
     let rs_g = run_rs(
         &[
             "pr-review",
@@ -1441,24 +1366,21 @@ sys.exit(b.main(sys.argv[1:]))
         ],
         &gh_env,
     );
-    assert_eq!(rs_g.0, 0);
-    assert_eq!(py_g, rs_g);
-    assert_eq!(
-        fs::read(py_gh.join("ghcase1.snapshot.json")).unwrap(),
-        fs::read(rs_gh.join("ghcase1.snapshot.json")).unwrap()
+    let g_gh = &golden["github_rest"];
+    assert_eq!(rs_g, frozen_outcome(g_gh));
+    assert_snapshot_matches_frozen(
+        &read_json(&rs_gh.join("ghcase1.snapshot.json")).unwrap(),
+        &g_gh["snapshot"],
     );
-    assert_eq!(
-        mask_batch_id(&py_gh.join("manifest.json")).1,
-        mask_batch_id(&rs_gh.join("manifest.json")).1
-    );
-    let py_reqs = py_srv.finish();
+    assert_manifest_matches_frozen(&rs_gh.join("manifest.json"), &g_gh["manifest"], &rs_gh);
     let rs_reqs = rs_srv.finish();
-    assert_eq!(py_reqs.len(), 5);
-    assert_eq!(py_reqs.len(), rs_reqs.len());
-    for (p, r) in py_reqs.iter().zip(&rs_reqs) {
-        assert_eq!(p.method, r.method);
-        assert_eq!(p.target, r.target);
-        assert_eq!(p.body, r.body);
+    let g_reqs = g_gh["requests"].as_array().unwrap();
+    assert_eq!(rs_reqs.len(), 5);
+    assert_eq!(rs_reqs.len(), g_reqs.len());
+    for (g, r) in g_reqs.iter().zip(&rs_reqs) {
+        assert_eq!(g["method"].as_str().unwrap(), r.method);
+        assert_eq!(g["target"].as_str().unwrap(), r.target);
+        assert_eq!(g["body"].as_str().unwrap().as_bytes(), r.body.as_slice());
         assert!(
             r.headers
                 .iter()
@@ -1470,21 +1392,16 @@ sys.exit(b.main(sys.argv[1:]))
         )));
     }
 
-    // 4. Differential --run with deterministic stubbed pr_review_agent.py (success + 2nd-case failure)
+    // 4. Frozen parity --run with deterministic stubbed pr_review_agent.py (success + 2nd-case failure)
     let stub_scripts = dir.path().join("stub_scripts");
     fs::create_dir(&stub_scripts).unwrap();
     for name in SOURCE_FILES {
         fs::copy(root.join("scripts").join(name), stub_scripts.join(name)).unwrap();
     }
-    fs::copy(
-        root.join("scripts/pr_review_benchmark.py"),
-        stub_scripts.join("pr_review_benchmark.py"),
-    )
-    .unwrap();
     fs::write(
         stub_scripts.join("pr_review_agent.py"),
         r#"import hashlib, os, pathlib, sys
-from pr_review import MODELS, PR_AGENT_SHA, ReviewError, chunks, digest, write_json
+from pr_review_runtime import MODELS, PR_AGENT_SHA, ReviewError, chunks, digest, write_json
 
 def review_snapshot(snap, policy, *, receipt_path=None):
     if os.environ.get("ASSERT_CLEAN_SUBPROCESS") == "1":
@@ -1528,40 +1445,16 @@ def review_snapshot(snap, policy, *, receipt_path=None):
     )
     .unwrap();
 
-    for (tag, fail_pr, expected_code) in [("run_ok", "", 0), ("run_fail_2nd", "2", 1)] {
-        let py_run_dir = dir.path().join(format!("py_{tag}"));
+    for (tag, fail_pr) in [("run_ok", ""), ("run_fail_2nd", "2")] {
         let rs_run_dir = dir.path().join(format!("rs_{tag}"));
-        let run_env_py: Vec<(&str, &str)> = if fail_pr.is_empty() {
+        let mut run_env_rs: Vec<(&str, &str)> = if fail_pr.is_empty() {
             vec![]
         } else {
             vec![("STUB_FAIL_PR", fail_pr)]
         };
-        let mut run_env_rs = run_env_py.clone();
         run_env_rs.push(("ASSERT_CLEAN_SUBPROCESS", "1"));
         run_env_rs.push(("GH_TOKEN", "synthetic-gh-leak-guard"));
         run_env_rs.push(("GITHUB_TOKEN", "synthetic-github-leak-guard"));
-        let py_r = run_py(
-            &stub_scripts,
-            "http://127.0.0.1:9/",
-            &[
-                "--cases",
-                controls_path.to_str().unwrap(),
-                "--policy",
-                policy_path.to_str().unwrap(),
-                "--policy-sha",
-                &psha,
-                "--output",
-                py_run_dir.to_str().unwrap(),
-                "--limit",
-                "2",
-                "--betterleaks",
-                scanner_exe.to_str().unwrap(),
-                "--gitleaks-rules",
-                rules_path.to_str().unwrap(),
-                "--run",
-            ],
-            &run_env_py,
-        );
         let rs_r = run_rs(
             &[
                 "pr-review",
@@ -1592,21 +1485,25 @@ def review_snapshot(snap, policy, *, receipt_path=None):
             ],
             &run_env_rs,
         );
-        assert_eq!(rs_r.0, expected_code, "{tag}");
-        assert_eq!(py_r, rs_r, "{tag}");
+        let g_run = &golden["runs"][tag];
+        assert_eq!(rs_r, frozen_outcome(g_run), "{tag}");
+        assert_manifest_matches_frozen(
+            &rs_run_dir.join("manifest.json"),
+            &g_run["manifest"],
+            &rs_run_dir,
+        );
+        let mut actual_rep = read_json(&rs_run_dir.join("clean1.review.json")).unwrap();
+        let snap1 = read_json(&rs_run_dir.join("clean1.snapshot.json")).unwrap();
+        assert_eq!(actual_rep["context_hash"], snap1["context_hash"]);
+        actual_rep["context_hash"] = g_run["clean1_review"]["context_hash"].clone();
         assert_eq!(
-            mask_batch_id(&py_run_dir.join("manifest.json")).1,
-            mask_batch_id(&rs_run_dir.join("manifest.json")).1,
+            canonical(&actual_rep).unwrap(),
+            canonical(&g_run["clean1_review"]).unwrap(),
             "{tag}"
         );
         assert_eq!(
-            fs::read(py_run_dir.join("clean1.review.json")).unwrap(),
-            fs::read(rs_run_dir.join("clean1.review.json")).unwrap(),
-            "{tag}"
-        );
-        assert_eq!(
-            fs::read(py_run_dir.join("clean1.review.receipts.json")).unwrap(),
-            fs::read(rs_run_dir.join("clean1.review.receipts.json")).unwrap(),
+            fs::read_to_string(rs_run_dir.join("clean1.review.receipts.json")).unwrap(),
+            g_run["clean1_receipts"].as_str().unwrap(),
             "{tag}"
         );
     }
@@ -1664,24 +1561,7 @@ def review_snapshot(snap, policy, *, receipt_path=None):
         );
     }
 
-    // 5. Differential error refusals + CLI guardrails (including production client path)
-    let py_bad_lim = run_py(
-        &root.join("scripts"),
-        "http://127.0.0.1:9/",
-        &[
-            "--cases",
-            controls_path.to_str().unwrap(),
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--output",
-            dir.path().join("py_bad_lim").to_str().unwrap(),
-            "--limit",
-            "0",
-        ],
-        &[],
-    );
+    // 5. Frozen parity error refusals + CLI guardrails (including production client path)
     let rs_bad_lim = run_rs(
         &[
             "pr-review",
@@ -1701,8 +1581,7 @@ def review_snapshot(snap, policy, *, receipt_path=None):
         ],
         &[],
     );
-    assert_eq!(rs_bad_lim.0, 1);
-    assert_eq!(py_bad_lim, rs_bad_lim);
+    assert_eq!(rs_bad_lim, frozen_outcome(&golden["bad_limit"]));
 
     let bad_override = cli_env(
         dir.path(),

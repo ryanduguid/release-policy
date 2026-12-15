@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Command entry points the module tests do not reach. Ported from
-//! tests/test_entry_points.py; its PR-review case stays with the Python
-//! PR-review tooling.
+//! tests/test_entry_points.py; the Python PR-Agent review entry-point check
+//! stays in tests/test_entry_points.py.
 mod support;
 
 use support::{Repo, cli};

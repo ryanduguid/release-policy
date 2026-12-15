@@ -1,0 +1,128 @@
+{
+ "closed_capture": {
+  "code": 0,
+  "github_output": "capture_disposition=closed_before_admission\n",
+  "github_step_summary": "No review performed: target PR closed before capture. No verdict is available.\n",
+  "stderr": "",
+  "stdout": "No review performed: target PR closed before capture. No verdict is available.\n"
+ },
+ "fail": {
+  "code": 0,
+  "post_body": "{\"context\":\"Independent PR review (advisory)\",\"description\":\"Review failed or was cancelled; inspect this run\",\"state\":\"failure\",\"target_url\":\"https://github.com/example/repository/actions/runs/456/attempts/1\"}",
+  "post_target": "/repos/example/repository/statuses/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "stderr": "",
+  "stdout": ""
+ },
+ "http_400_redaction": {
+  "code": 1,
+  "stderr": "API error body: {\"msg\":\"denied [redacted] [redacted] : :error: :boom\"}\nIndependent PR review failed: http_400\n",
+  "stdout": ""
+ },
+ "open_capture": {
+  "code": 0,
+  "github_output": "capture_disposition=captured\n",
+  "identity": {
+   "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "caller_repository": "example/repository",
+   "caller_repository_id": 123,
+   "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "pr": 7,
+   "publication_capability": "status",
+   "repository": "example/repository",
+   "repository_id": 123,
+   "snapshot_kind": "installed_pr_review_v1"
+  },
+  "requests": [
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7"
+   },
+   {
+    "body": "{\"context\":\"Independent PR review (advisory)\",\"description\":\"Two independent reviews requested\",\"state\":\"pending\",\"target_url\":\"https://github.com/example/repository/actions/runs/456/attempts/1\"}",
+    "method": "POST",
+    "target": "/repos/example/repository/statuses/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7/files?per_page=100&page=1"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/compare/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?per_page=1"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/contents/code.py?ref=dddddddddddddddddddddddddddddddddddddddd"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/contents/code.py?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7"
+   }
+  ],
+  "scanner_stdin_sha256": "30639817f9f4ab3f2dd1a19caae0089fadfe5ef6325f0cb4e31034b3d0b4b174",
+  "snapshot": {
+   "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "caller_repository": "example/repository",
+   "caller_repository_id": 123,
+   "context_hash": "9955c498da313498ed8e82253d1b07456df6dfeac4d74e18aad7d2d6d78a5eea",
+   "date": "2026-12-15",
+   "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+   "files": [
+    {
+     "after": "return True\n",
+     "before": "return False\n",
+     "old_path": "code.py",
+     "patch": "@@ -1 +1 @@\n-return False\n+return True",
+     "path": "code.py",
+     "status": "modified"
+    }
+   ],
+   "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "merge_base": "dddddddddddddddddddddddddddddddddddddddd",
+   "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+   "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+   "pr": 7,
+   "publication_capability": "status",
+   "repository": "example/repository",
+   "repository_id": 123,
+   "scanner_version": "betterleaks/1.10.1",
+   "schema": 1,
+   "snapshot_kind": "installed_pr_review_v1"
+  },
+  "stderr": "",
+  "stdout": ""
+ },
+ "publish": {
+  "clear": {
+   "code": 0,
+   "post_body": "{\"context\":\"Independent PR review (advisory)\",\"description\":\"Both reviews complete; inspect CI\",\"state\":\"success\"}",
+   "post_target": "/repos/example/repository/statuses/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "stderr": "",
+   "stdout": "Independent PR review: success (advisory)\n",
+   "summary_md": "## Independent PR review\n\nAdvisory result. CI and human review remain required.\n\n### claude-opus-5-5\n\nsafe_to_merge; risk: low\n\n<pre>Security: No</pre>\n\n### claude-sonnet-5-5\n\nsafe_to_merge; risk: low\n\n<pre>Security: No</pre>\n"
+  },
+  "findings": {
+   "code": 0,
+   "post_body": "{\"context\":\"Independent PR review (advisory)\",\"description\":\"Reviews complete; findings or caution require attention\",\"state\":\"failure\"}",
+   "post_target": "/repos/example/repository/statuses/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "stderr": "",
+   "stdout": "Independent PR review: failure (advisory)\n",
+   "summary_md": "## Independent PR review\n\nAdvisory result. CI and human review remain required.\n\n### claude-opus-5-5\n\nsafe_to_merge; risk: low\n\n<pre>[P1] XSS test code.py:1\n&lt;img src=x&gt;&amp;&#x27;&quot;</pre>\n\n<pre>Security: No</pre>\n\n### claude-sonnet-5-5\n\nsafe_to_merge; risk: low\n\n<pre>Security: No</pre>\n"
+  }
+ }
+}

@@ -1,11 +1,12 @@
 # The Rust CLI
 
 `release-policy` is a single Rust binary that reimplements the policy scripts
-under `scripts/`. The published `v0.14.0` binary handles `python-release` and
+under `scripts/`. The published `v0.15.0` binary handles `python-release` and
 `audit-python-deps` in `release-python.yml`, `build-release-archives` in
 `publish-archives.yml` and `release-binary.yml`, `binary-release`,
 `admitted-linkage` and `audit-binaries` in `release-binary.yml`,
-`check-docs-policy` in `docs-policy.yml`, `publish-archives`,
+`check-docs-policy` in `docs-policy.yml`, `pr-review` (`capture`, `publish`,
+`fail` and `public`) in `pr-review.yml`, `publish-archives`,
 `publish-binaries` and `publish-python` across the release workflows, and
 `audit-lockfiles`, `audit-binary-canaries` and `audit-python-deps` in `ci.yml`
 (`docs/attribution-policy-stage2.yml` also targets `attribution-status`). The
@@ -64,6 +65,10 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/check_reviews.py` (retired) | `release-policy check-reviews` |
 | `scripts/gates.sh` gate functions (removed, see below) | `release-policy gates` |
 | `scripts/pin_families.py` (retired) | `release-policy pin-families` |
+| `scripts/pr_review.py` (retired; `review` moved to `scripts/pr_review_agent.py`) | `release-policy pr-review {capture,publish,fail}` |
+| `scripts/pr_review_benchmark.py` (retired) | `release-policy pr-review benchmark` |
+| `scripts/pr_review_measurements.py` (retired) | `release-policy pr-review measurements` |
+| `scripts/pr_review_public.py` (retired) | `release-policy pr-review public {gate,capture,summary}` |
 | `scripts/publish_archives.sh` (retired) | `release-policy publish-archives` |
 | `scripts/publish_binaries.sh` (retired) | `release-policy publish-binaries` |
 | `scripts/publish_python.sh` (retired) | `release-policy publish-python` |
@@ -98,19 +103,25 @@ with CPython 3.15 and fails if it differs from the committed file.
 
 `release-policy verify-pypi` verifies the PyPI JSON and Integrity API responses in Rust and hands signature verification to the Python `pypi-attestations` package.
 
-The PR-review scripts (`scripts/pr_review*.py`) keep the PR-Agent engine
-adapter and virtual environment in Python; see [PORTING.md](../PORTING.md) for
-the Wave 2 portability notes. `scripts/publish_archives.sh`,
-`scripts/publish_binaries.sh`, `scripts/publish_python.sh`,
-`scripts/publish_common.sh`, `scripts/rustsec_lanes.sh`,
-`scripts/audit_lockfiles.sh`, `scripts/audit_binaries.sh`,
-`scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh`,
-`scripts/audit_python_deps.sh`, `scripts/check_docs_policy.py` and
-`scripts/attribution_status.py` are retired (cut over to the `publish-*`,
-`audit-*`, `admitted-linkage`, `check-docs-policy` and `attribution-status`
-Rust subcommands; `tests/rust/data/check_docs_policy_parity.json` freezes the
-retired docs checker's `36` Python parity answers); the bootstrap, build and
-installer shell scripts stay shell.
+The PR-review engine adapter (`scripts/pr_review_agent.py`,
+`scripts/pr_review_install.py`, `scripts/pr_review_receipts.py` and
+`scripts/pr_review_runtime.py`) stays in Python for the pinned PR-Agent virtual
+environment; `scripts/pr_review.py`, `scripts/pr_review_public.py`,
+`scripts/pr_review_measurements.py` and `scripts/pr_review_benchmark.py` are
+retired (cut over in `pr-review.yml` to `release-policy pr-review`, with
+`tests/rust/data/pr_review_*_parity.json` freezing the retired scripts' parity
+answers); see [PORTING.md](../PORTING.md) for the portability notes.
+`scripts/publish_archives.sh`, `scripts/publish_binaries.sh`,
+`scripts/publish_python.sh`, `scripts/publish_common.sh`,
+`scripts/rustsec_lanes.sh`, `scripts/audit_lockfiles.sh`,
+`scripts/audit_binaries.sh`, `scripts/audit_binary_canaries.sh`,
+`scripts/admitted_linkage.sh`, `scripts/audit_python_deps.sh`,
+`scripts/check_docs_policy.py` and `scripts/attribution_status.py` are retired
+(cut over to the `publish-*`, `audit-*`, `admitted-linkage`,
+`check-docs-policy` and `attribution-status` Rust subcommands;
+`tests/rust/data/check_docs_policy_parity.json` freezes the retired docs
+checker's `36` Python parity answers); the bootstrap, build and installer shell
+scripts stay shell.
 
 ## The gate check
 

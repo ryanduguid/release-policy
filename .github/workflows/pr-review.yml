@@ -41,9 +41,6 @@ jobs:
       actions: read
       statuses: write
     steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - name: Check out trusted policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,23 +57,34 @@ jobs:
         run: bash policy/scripts/install_pr_review_scanner.sh
       - name: Capture and scan immutable source
         id: capture_context
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           POLICY_SHA: ${{ job.workflow_sha }}
-        run: >-
-          python3 policy/scripts/pr_review.py capture --publish-pending
-          --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
-          --snapshot evidence/snapshot.json --betterleaks "$GITHUB_WORKSPACE/betterleaks"
-          --gitleaks-rules "$GITHUB_WORKSPACE/gitleaks-8.30.1.toml"
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" pr-review capture --publish-pending \
+            --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA" \
+            --snapshot evidence/snapshot.json --betterleaks "$GITHUB_WORKSPACE/betterleaks" \
+            --gitleaks-rules "$GITHUB_WORKSPACE/gitleaks-8.30.1.toml" \
+            --betterleaks-config policy/.github/pr-review-betterleaks.toml
       - name: Fail the captured head if capture did not finish
         if: ${{ always() && job.status != 'success' }}
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           POLICY_SHA: ${{ job.workflow_sha }}
-        run: >-
-          python3 policy/scripts/pr_review.py fail
-          --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
-          --snapshot evidence/snapshot.json
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" pr-review fail \
+            --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA" \
+            --snapshot evidence/snapshot.json
       - name: Retain evidence for this run
         if: ${{ always() && steps.capture_context.outputs.capture_disposition != 'closed_before_admission' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -94,9 +102,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - name: Check out trusted policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,25 +110,36 @@ jobs:
           path: policy
           persist-credentials: false
       - name: Validate owner dispatch and public URL before source access
+        shell: bash
         env:
           REVIEW_MODE: ${{ inputs.mode }}
           PUBLIC_PR_URL: ${{ inputs.pr-url }}
           POLICY_SHA: ${{ job.workflow_sha }}
-        run: >-
-          python3 policy/scripts/pr_review_public.py gate --mode "$REVIEW_MODE" --url "$PUBLIC_PR_URL"
-          --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" pr-review public gate --mode "$REVIEW_MODE" --url "$PUBLIC_PR_URL" \
+            --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
       - name: Install the pinned secret scanner
         shell: bash
         run: bash policy/scripts/install_pr_review_scanner.sh
       - name: Capture and scan public source without a GitHub token
+        shell: bash
         env:
           PUBLIC_PR_URL: ${{ inputs.pr-url }}
           POLICY_SHA: ${{ job.workflow_sha }}
-        run: >-
-          python3 policy/scripts/pr_review_public.py capture --url "$PUBLIC_PR_URL"
-          --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
-          --snapshot evidence/snapshot.json --betterleaks "$GITHUB_WORKSPACE/betterleaks"
-          --gitleaks-rules "$GITHUB_WORKSPACE/gitleaks-8.30.1.toml"
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" pr-review public capture --url "$PUBLIC_PR_URL" \
+            --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA" \
+            --snapshot evidence/snapshot.json --betterleaks "$GITHUB_WORKSPACE/betterleaks" \
+            --gitleaks-rules "$GITHUB_WORKSPACE/gitleaks-8.30.1.toml" \
+            --betterleaks-config policy/.github/pr-review-betterleaks.toml
       - name: Retain this run's frozen public source
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -194,7 +210,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/engine
           POLICY_SHA: ${{ job.workflow_sha }}
         run: >-
-          engine/.venv/bin/python policy/scripts/pr_review.py review
+          engine/.venv/bin/python policy/scripts/pr_review_agent.py review
           --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
           --snapshot evidence/snapshot.json --report evidence/review.json
       - name: Retain sanitised receipts even when output validation fails
@@ -227,9 +243,6 @@ jobs:
       pull-requests: read
       statuses: write
     steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - name: Reject a missing or invalid capture disposition
         if: ${{ needs.capture.result == 'success' }}
         env:
@@ -256,22 +269,32 @@ jobs:
       - name: Validate coverage and current revision before publication
         id: publish_report
         if: ${{ needs.capture.result == 'success' && needs.review.result == 'success' }}
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           POLICY_SHA: ${{ job.workflow_sha }}
-        run: >-
-          python3 policy/scripts/pr_review.py publish --jobs-ok
-          --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
-          --snapshot evidence/snapshot.json --report evidence/review.json
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" pr-review publish --jobs-ok \
+            --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA" \
+            --snapshot evidence/snapshot.json --report evidence/review.json
       - name: Publish failure for a failed, skipped or cancelled review
         if: ${{ always() && (steps.publish_report.outcome != 'success' || needs.capture.result != 'success' || needs.review.result != 'success') }}
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           POLICY_SHA: ${{ job.workflow_sha }}
-        run: >-
-          python3 policy/scripts/pr_review.py fail
-          --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
-          --snapshot evidence/snapshot.json
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" pr-review fail \
+            --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA" \
+            --snapshot evidence/snapshot.json
 
   central_summary:
     name: Report public review without publishing upstream
@@ -285,9 +308,6 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - name: Check out trusted policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -307,9 +327,14 @@ jobs:
           name: independent-review-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence
       - name: Check current identity and render the public report
+        shell: bash
         env:
           POLICY_SHA: ${{ job.workflow_sha }}
-        run: >-
-          python3 policy/scripts/pr_review_public.py summary
-          --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
-          --snapshot evidence/snapshot.json --report evidence/review.json
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . policy/scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" pr-review public summary \
+            --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA" \
+            --snapshot evidence/snapshot.json --report evidence/review.json

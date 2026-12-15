@@ -190,7 +190,7 @@ pub(super) struct BenchmarkArgs {
     offset: i64,
     #[command(flatten)]
     scanner: ScannerArgs,
-    /// Directory containing pr_review.py, pr_review_agent.py and pr_review_receipts.py
+    /// Directory containing pr_review_runtime.py, pr_review_agent.py and pr_review_receipts.py
     #[arg(long = "scripts-dir", default_value = "scripts")]
     scripts_dir: PathBuf,
     /// Make paid calls under the trusted spending policy

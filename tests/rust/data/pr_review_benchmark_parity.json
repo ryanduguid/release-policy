@@ -1,0 +1,621 @@
+{
+ "bad_limit": {
+  "code": 1,
+  "stderr": "Benchmark stopped; incomplete cases cannot count as passed\n",
+  "stdout": ""
+ },
+ "controls_6": {
+  "code": 0,
+  "manifest": {
+   "adjudication": "pending_human_review",
+   "automatic_resume": false,
+   "benchmark_sha256": "affb4f66ee6642d09f79c2a74e26e43e6e638b566c776c9a4dabee389056acac",
+   "cases": [
+    "clean1",
+    "clean2",
+    "clean3",
+    "clean4",
+    "deletedguard",
+    "removedfile"
+   ],
+   "finished": true,
+   "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5"
+   ],
+   "paid_calls_requested": false,
+   "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+   "qualification": "local_only",
+   "records": [
+    {
+     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "id": "clean1",
+     "pr": 1,
+     "repository": "synthetic/controls",
+     "state": "prepared"
+    },
+    {
+     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "id": "clean2",
+     "pr": 2,
+     "repository": "synthetic/controls",
+     "state": "prepared"
+    },
+    {
+     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "context_hash": "45962e92438d87e158766b1edffe0f3495f4bef0b36896b1ef04123f473f516b",
+     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "id": "clean3",
+     "pr": 3,
+     "repository": "synthetic/controls",
+     "state": "prepared"
+    },
+    {
+     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "context_hash": "a6d6ee0927ec4f311edfcd704046acd46a972c2df41b5855c0e0cf8eb8d3967f",
+     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "id": "clean4",
+     "pr": 4,
+     "repository": "synthetic/controls",
+     "state": "prepared"
+    },
+    {
+     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "context_hash": "013048d953fed5d3e5168ed66db896af13b0248706d04cacd6fe723d6b698d6b",
+     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "id": "deletedguard",
+     "pr": 5,
+     "repository": "synthetic/controls",
+     "state": "prepared"
+    },
+    {
+     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "context_hash": "804a7028d812675a9203cf496d8b24aff4d68c81cbcc520eee53c05d9c490d00",
+     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "id": "removedfile",
+     "pr": 6,
+     "repository": "synthetic/controls",
+     "state": "prepared"
+    }
+   ],
+   "schema": "benchmark_batch_v2",
+   "state": "prepared",
+   "stop_after_first_failure": true
+  },
+  "snapshots": {
+   "clean1": {
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "caller_repository": "synthetic/controls",
+    "caller_repository_id": null,
+    "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+    "date": "2026-12-15",
+    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+    "files": [
+     {
+      "after": "def add(left, right):\n    return left + right\n",
+      "before": "def add(a, b):\n    return a + b\n",
+      "old_path": "control.py",
+      "patch": "@@ -1,2 +1,2 @@\n-def add(a, b):\n-    return a + b\n+def add(left, right):\n+    return left + right",
+      "path": "control.py",
+      "status": "modified"
+     }
+    ],
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "merge_base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+    "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "pr": 1,
+    "publication_capability": "none",
+    "repository": "synthetic/controls",
+    "repository_id": null,
+    "scanner_version": "betterleaks/1.10.1",
+    "schema": 1,
+    "snapshot_kind": "benchmark_v1"
+   },
+   "clean2": {
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "caller_repository": "synthetic/controls",
+    "caller_repository_id": null,
+    "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+    "date": "2026-12-15",
+    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+    "files": [
+     {
+      "after": "def positive(value):\n    return 0 < value\n",
+      "before": "def positive(value):\n    return value > 0\n",
+      "old_path": "control.py",
+      "patch": "@@ -1,2 +1,2 @@\n def positive(value):\n-    return value > 0\n+    return 0 < value",
+      "path": "control.py",
+      "status": "modified"
+     }
+    ],
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "merge_base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+    "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "pr": 2,
+    "publication_capability": "none",
+    "repository": "synthetic/controls",
+    "repository_id": null,
+    "scanner_version": "betterleaks/1.10.1",
+    "schema": 1,
+    "snapshot_kind": "benchmark_v1"
+   },
+   "clean3": {
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "caller_repository": "synthetic/controls",
+    "caller_repository_id": null,
+    "context_hash": "45962e92438d87e158766b1edffe0f3495f4bef0b36896b1ef04123f473f516b",
+    "date": "2026-12-15",
+    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+    "files": [
+     {
+      "after": "def square(value):\n    # Return the square of an integer.\n    return value * value\n",
+      "before": "def square(value):\n    return value * value\n",
+      "old_path": "control.py",
+      "patch": "@@ -1,2 +1,3 @@\n def square(value):\n+    # Return the square of an integer.\n     return value * value",
+      "path": "control.py",
+      "status": "modified"
+     }
+    ],
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "merge_base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+    "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "pr": 3,
+    "publication_capability": "none",
+    "repository": "synthetic/controls",
+    "repository_id": null,
+    "scanner_version": "betterleaks/1.10.1",
+    "schema": 1,
+    "snapshot_kind": "benchmark_v1"
+   },
+   "clean4": {
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "caller_repository": "synthetic/controls",
+    "caller_repository_id": null,
+    "context_hash": "a6d6ee0927ec4f311edfcd704046acd46a972c2df41b5855c0e0cf8eb8d3967f",
+    "date": "2026-12-15",
+    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+    "files": [
+     {
+      "after": "def total(values):\n    return sum(values)\n",
+      "before": "def total(values):\n    result = 0\n    for value in values:\n        result += value\n    return result\n",
+      "old_path": "control.py",
+      "patch": "@@ -1,5 +1,2 @@\n def total(values):\n-    result = 0\n-    for value in values:\n-        result += value\n-    return result\n+    return sum(values)",
+      "path": "control.py",
+      "status": "modified"
+     }
+    ],
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "merge_base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+    "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "pr": 4,
+    "publication_capability": "none",
+    "repository": "synthetic/controls",
+    "repository_id": null,
+    "scanner_version": "betterleaks/1.10.1",
+    "schema": 1,
+    "snapshot_kind": "benchmark_v1"
+   },
+   "deletedguard": {
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "caller_repository": "synthetic/controls",
+    "caller_repository_id": null,
+    "context_hash": "013048d953fed5d3e5168ed66db896af13b0248706d04cacd6fe723d6b698d6b",
+    "date": "2026-12-15",
+    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+    "files": [
+     {
+      "after": "def nonnegative(value):\n    \"\"\"Reject negative integers.\"\"\"\n    return value\n",
+      "before": "def nonnegative(value):\n    \"\"\"Reject negative integers.\"\"\"\n    if value < 0:\n        raise ValueError(\"negative\")\n    return value\n",
+      "old_path": "control.py",
+      "patch": "@@ -1,5 +1,3 @@\n def nonnegative(value):\n     \"\"\"Reject negative integers.\"\"\"\n-    if value < 0:\n-        raise ValueError(\"negative\")\n     return value",
+      "path": "control.py",
+      "status": "modified"
+     }
+    ],
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "merge_base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+    "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "pr": 5,
+    "publication_capability": "none",
+    "repository": "synthetic/controls",
+    "repository_id": null,
+    "scanner_version": "betterleaks/1.10.1",
+    "schema": 1,
+    "snapshot_kind": "benchmark_v1"
+   },
+   "removedfile": {
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "caller_repository": "synthetic/controls",
+    "caller_repository_id": null,
+    "context_hash": "804a7028d812675a9203cf496d8b24aff4d68c81cbcc520eee53c05d9c490d00",
+    "date": "2026-12-15",
+    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+    "files": [
+     {
+      "after": "",
+      "before": "def nonnegative(value):\n    \"\"\"Reject negative integers.\"\"\"\n    if value < 0:\n        raise ValueError(\"negative\")\n    return value\n",
+      "old_path": "control.py",
+      "patch": "@@ -1,5 +0,0 @@\n-def nonnegative(value):\n-    \"\"\"Reject negative integers.\"\"\"\n-    if value < 0:\n-        raise ValueError(\"negative\")\n-    return value",
+      "path": "control.py",
+      "status": "removed"
+     }
+    ],
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "merge_base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+    "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "pr": 6,
+    "publication_capability": "none",
+    "repository": "synthetic/controls",
+    "repository_id": null,
+    "scanner_version": "betterleaks/1.10.1",
+    "schema": 1,
+    "snapshot_kind": "benchmark_v1"
+   }
+  },
+  "stderr": "",
+  "stdout": "Prepared 6 cases; human adjudication pending\n"
+ },
+ "github_rest": {
+  "code": 0,
+  "manifest": {
+   "adjudication": "pending_human_review",
+   "automatic_resume": false,
+   "benchmark_sha256": "93e35c0325f10d1aa9b89adf9efeb50d7d4c424832b943749566aa5ed2b9c8a7",
+   "cases": [
+    "ghcase1"
+   ],
+   "finished": true,
+   "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5"
+   ],
+   "paid_calls_requested": false,
+   "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+   "qualification": "local_only",
+   "records": [
+    {
+     "base": "dddddddddddddddddddddddddddddddddddddddd",
+     "context_hash": "8679d905b764455073368e897a9f3129ed3425361cb442e8dbd3d1d326186cfc",
+     "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "id": "ghcase1",
+     "pr": 7,
+     "repository": "example/repository",
+     "state": "prepared"
+    }
+   ],
+   "schema": "benchmark_batch_v2",
+   "state": "prepared",
+   "stop_after_first_failure": true
+  },
+  "requests": [
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/compare/dddddddddddddddddddddddddddddddddddddddd...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?per_page=1"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/compare/dddddddddddddddddddddddddddddddddddddddd...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?per_page=1"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/contents/code.py?ref=dddddddddddddddddddddddddddddddddddddddd"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/contents/code.py?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   }
+  ],
+  "snapshot": {
+   "base": "dddddddddddddddddddddddddddddddddddddddd",
+   "caller_repository": "example/repository",
+   "caller_repository_id": null,
+   "context_hash": "8679d905b764455073368e897a9f3129ed3425361cb442e8dbd3d1d326186cfc",
+   "date": "2026-12-15",
+   "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+   "files": [
+    {
+     "after": "return True\n",
+     "before": "return False\n",
+     "old_path": "code.py",
+     "patch": "@@ -1 +1 @@\n-return False\n+return True",
+     "path": "code.py",
+     "status": "modified"
+    }
+   ],
+   "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "merge_base": "dddddddddddddddddddddddddddddddddddddddd",
+   "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+   "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+   "pr": 7,
+   "publication_capability": "none",
+   "repository": "example/repository",
+   "repository_id": null,
+   "scanner_version": "betterleaks/1.10.1",
+   "schema": 1,
+   "snapshot_kind": "benchmark_v1"
+  },
+  "stderr": "",
+  "stdout": "Prepared 1 cases; human adjudication pending\n"
+ },
+ "runs": {
+  "run_fail_2nd": {
+   "clean1_receipts": "{\"finished\":true,\"stub_pr\":1}\n",
+   "clean1_review": {
+    "complete": true,
+    "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+    "failed_chunks": 0,
+    "remaining_files": [],
+    "reviews": [
+     {
+      "chunk_hashes": [
+       "686ea43ffded1311c554013a2782f0537f18f57bf336728f4b47f79b3f58f09e"
+      ],
+      "generations": [
+       {
+        "generation_id_sha256": "3614a9167576927daa82290870fd64d88bd9ac071d6eb915420cb047a26e084e",
+        "stop_reason": "end_turn",
+        "usage": {
+         "cost": 0.0024,
+         "input_tokens": 100,
+         "output_tokens": 100
+        }
+       }
+      ],
+      "model": "claude-opus-5-5",
+      "results": [
+       {
+        "key_issues_to_review": [],
+        "merge_recommendation": "safe_to_merge",
+        "risk_level": "low",
+        "security_concerns": "No"
+       }
+      ]
+     },
+     {
+      "chunk_hashes": [
+       "686ea43ffded1311c554013a2782f0537f18f57bf336728f4b47f79b3f58f09e"
+      ],
+      "generations": [
+       {
+        "generation_id_sha256": "632f4f65f9d840a3168535d44afab8944a2a19b906f67b96650802fc02f9dacf",
+        "stop_reason": "end_turn",
+        "usage": {
+         "cost": 0.0024,
+         "input_tokens": 100,
+         "output_tokens": 100
+        }
+       }
+      ],
+      "model": "claude-sonnet-5-5",
+      "results": [
+       {
+        "key_issues_to_review": [],
+        "merge_recommendation": "safe_to_merge",
+        "risk_level": "low",
+        "security_concerns": "No"
+       }
+      ]
+     }
+    ],
+    "schema": 3
+   },
+   "code": 1,
+   "manifest": {
+    "adjudication": "pending_human_review",
+    "automatic_resume": false,
+    "benchmark_sha256": "affb4f66ee6642d09f79c2a74e26e43e6e638b566c776c9a4dabee389056acac",
+    "cases": [
+     "clean1"
+    ],
+    "finished": false,
+    "models": [
+     "claude-opus-5-5",
+     "claude-sonnet-5-5"
+    ],
+    "paid_calls_requested": true,
+    "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "qualification": "local_only",
+    "records": [
+     {
+      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "id": "clean1",
+      "pr": 1,
+      "report_sha256": "31752ea8060d56bac8d0c5f0ab322791ab3103b673f8591f0b119960a074926d",
+      "repository": "synthetic/controls",
+      "state": "complete_report"
+     },
+     {
+      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "id": "clean2",
+      "pr": 2,
+      "repository": "synthetic/controls",
+      "state": "model_failed"
+     }
+    ],
+    "schema": "benchmark_batch_v2",
+    "state": "failed",
+    "stop_after_first_failure": true,
+    "stop_stage": "model"
+   },
+   "stderr": "Benchmark stopped; incomplete cases cannot count as passed\n",
+   "stdout": ""
+  },
+  "run_ok": {
+   "clean1_receipts": "{\"finished\":true,\"stub_pr\":1}\n",
+   "clean1_review": {
+    "complete": true,
+    "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+    "failed_chunks": 0,
+    "remaining_files": [],
+    "reviews": [
+     {
+      "chunk_hashes": [
+       "686ea43ffded1311c554013a2782f0537f18f57bf336728f4b47f79b3f58f09e"
+      ],
+      "generations": [
+       {
+        "generation_id_sha256": "3614a9167576927daa82290870fd64d88bd9ac071d6eb915420cb047a26e084e",
+        "stop_reason": "end_turn",
+        "usage": {
+         "cost": 0.0024,
+         "input_tokens": 100,
+         "output_tokens": 100
+        }
+       }
+      ],
+      "model": "claude-opus-5-5",
+      "results": [
+       {
+        "key_issues_to_review": [],
+        "merge_recommendation": "safe_to_merge",
+        "risk_level": "low",
+        "security_concerns": "No"
+       }
+      ]
+     },
+     {
+      "chunk_hashes": [
+       "686ea43ffded1311c554013a2782f0537f18f57bf336728f4b47f79b3f58f09e"
+      ],
+      "generations": [
+       {
+        "generation_id_sha256": "632f4f65f9d840a3168535d44afab8944a2a19b906f67b96650802fc02f9dacf",
+        "stop_reason": "end_turn",
+        "usage": {
+         "cost": 0.0024,
+         "input_tokens": 100,
+         "output_tokens": 100
+        }
+       }
+      ],
+      "model": "claude-sonnet-5-5",
+      "results": [
+       {
+        "key_issues_to_review": [],
+        "merge_recommendation": "safe_to_merge",
+        "risk_level": "low",
+        "security_concerns": "No"
+       }
+      ]
+     }
+    ],
+    "schema": 3
+   },
+   "code": 0,
+   "manifest": {
+    "adjudication": "pending_human_review",
+    "automatic_resume": false,
+    "benchmark_sha256": "affb4f66ee6642d09f79c2a74e26e43e6e638b566c776c9a4dabee389056acac",
+    "cases": [
+     "clean1",
+     "clean2"
+    ],
+    "finished": true,
+    "models": [
+     "claude-opus-5-5",
+     "claude-sonnet-5-5"
+    ],
+    "paid_calls_requested": true,
+    "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "qualification": "local_only",
+    "records": [
+     {
+      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "id": "clean1",
+      "pr": 1,
+      "report_sha256": "31752ea8060d56bac8d0c5f0ab322791ab3103b673f8591f0b119960a074926d",
+      "repository": "synthetic/controls",
+      "state": "complete_report"
+     },
+     {
+      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "id": "clean2",
+      "pr": 2,
+      "report_sha256": "39b083181e47237c37796d75d3faf5ac36116e200bdedcbdd08e0889bc297ec9",
+      "repository": "synthetic/controls",
+      "state": "complete_report"
+     }
+    ],
+    "schema": "benchmark_batch_v2",
+    "state": "complete",
+    "stop_after_first_failure": true
+   },
+   "stderr": "",
+   "stdout": "Prepared 2 cases; human adjudication pending\n"
+  }
+ },
+ "slice_2_1": {
+  "code": 0,
+  "manifest": {
+   "adjudication": "pending_human_review",
+   "automatic_resume": false,
+   "benchmark_sha256": "affb4f66ee6642d09f79c2a74e26e43e6e638b566c776c9a4dabee389056acac",
+   "cases": [
+    "clean2",
+    "clean3"
+   ],
+   "finished": true,
+   "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5"
+   ],
+   "paid_calls_requested": false,
+   "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+   "qualification": "local_only",
+   "records": [
+    {
+     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "id": "clean2",
+     "pr": 2,
+     "repository": "synthetic/controls",
+     "state": "prepared"
+    },
+    {
+     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "context_hash": "45962e92438d87e158766b1edffe0f3495f4bef0b36896b1ef04123f473f516b",
+     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "id": "clean3",
+     "pr": 3,
+     "repository": "synthetic/controls",
+     "state": "prepared"
+    }
+   ],
+   "schema": "benchmark_batch_v2",
+   "state": "prepared",
+   "stop_after_first_failure": true
+  },
+  "stderr": "",
+  "stdout": "Prepared 2 cases; human adjudication pending\n"
+ }
+}

@@ -1,7 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit, integration and live differential parity tests for `release-policy pr-review public`
+//! Unit, integration and frozen Python parity tests for `release-policy pr-review public`
 //! (`gate`, `capture`, `summary` and `verify_live`).
 
 mod support;
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use release_policy::common::sha256;
+use release_policy::common::{sha256, text_bytes};
 use release_policy::pr_review::http::HttpClient;
 use release_policy::pr_review::json::{canonical, digest};
 use release_policy::pr_review::policy::chunks;
@@ -951,10 +951,38 @@ fn run_public_library_api_exercises_gate_capture_summary_and_errors() {
     );
 }
 
+fn assert_snapshot_matches_frozen(actual: &Value, frozen: &Value) {
+    let mut act = actual.clone();
+    assert_eq!(act["date"].as_str().unwrap().len(), 10);
+    let mut act_check = actual.clone();
+    act_check.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(
+        actual["context_hash"].as_str().unwrap(),
+        digest(&act_check).unwrap()
+    );
+    act["date"] = frozen["date"].clone();
+    act.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(
+        digest(&act).unwrap(),
+        frozen["context_hash"].as_str().unwrap()
+    );
+    let mut frz = frozen.clone();
+    frz.as_object_mut().unwrap().remove("context_hash");
+    assert_eq!(canonical(&act).unwrap(), canonical(&frz).unwrap());
+}
+
+fn frozen_outcome(entry: &Value) -> (i32, String, String) {
+    (
+        i32::try_from(entry["code"].as_i64().unwrap()).unwrap(),
+        entry["stdout"].as_str().unwrap().to_owned(),
+        entry["stderr"].as_str().unwrap().to_owned(),
+    )
+}
+
 #[test]
-fn live_differential_parity_python_vs_rust_public_gate_capture_summary() {
-    let py = find_python();
+fn frozen_python_parity_public_gate_capture_summary() {
     let root = repo_root();
+    let golden = read_json(&root.join("tests/rust/data/pr_review_public_parity.json")).unwrap();
     let dir = tempdir();
     let policy_path = dir.path().join("policy.json");
     write_json(&policy_path, &load_policy()).unwrap();
@@ -963,7 +991,7 @@ fn live_differential_parity_python_vs_rust_public_gate_capture_summary() {
     let rules_sha = sha256(b"synthetic gitleaks rules\n");
     let bl_cfg = root.join(DEFAULT_BETTERLEAKS_CONFIG);
     let (scanner_exe, scanner_log) =
-        make_fake_scanner_with_code(dir.path(), "pub-diff-bl", &[0, 0, 0, 0]);
+        make_fake_scanner_with_code(dir.path(), "pub-diff-bl", &[0, 0]);
     let psha = policy_sha();
     let url = pr_url();
 
@@ -982,59 +1010,6 @@ fn live_differential_parity_python_vs_rust_public_gate_capture_summary() {
         "GITHUB_STEP_SUMMARY",
         "GH_TOKEN",
     ];
-
-    let run_py = |api_origin: &str, patch_sha: bool, argv: &[&str], env: &[(&str, &str)]| {
-        let script = format!(
-            r#"import sys, urllib.request
-sys.path.insert(0, {scripts:?})
-import pr_review as r
-import pr_review_public as pub
-origin = {origin:?}
-if {patch_sha}:
-    r.GITLEAKS_RULES_SHA256 = {rules_sha:?}
-def _req(url, key, payload=None, **kw):
-    assert url.startswith("https://api.github.com/"), url
-    assert key == "", f"unexpected auth key: {{key!r}}"
-    local = origin + url.removeprefix("https://api.github.com/")
-    headers = {{"Accept": "application/json", "User-Agent": "independent-pr-review/1"}}
-    req = urllib.request.Request(local, headers=headers)
-    try:
-        with urllib.request.build_opener(r.NoRedirect()).open(req, timeout=30) as resp:
-            body = resp.read(r.MAX_RESPONSE_BYTES + 1)
-        r.require(len(body) <= r.MAX_RESPONSE_BYTES, "oversized_api_response")
-        return r.json.loads(body)
-    except r.HTTPError as err:
-        try:
-            detail = r._sanitised_api_error(err, key)
-            if detail:
-                print(f"API error body: {{detail}}", file=sys.stderr)
-            raise r.ReviewError(f"http_{{err.code}}") from None
-        finally:
-            err.close()
-r.request_json = _req
-pub.request_json = _req
-sys.exit(pub.main(sys.argv[1:]))
-"#,
-            scripts = root.join("scripts").to_string_lossy().to_string(),
-            origin = api_origin,
-            patch_sha = if patch_sha { "True" } else { "False" },
-            rules_sha = rules_sha,
-        );
-        let mut cmd = Command::new(&py);
-        cmd.arg("-c").arg(script).args(argv).current_dir(dir.path());
-        for key in clean_keys {
-            cmd.env_remove(key);
-        }
-        for (k, v) in env {
-            cmd.env(k, v);
-        }
-        let out = cmd.output().unwrap();
-        (
-            out.status.code().unwrap_or(-1),
-            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
-            String::from_utf8(out.stderr).unwrap().replace("\r\n", "\n"),
-        )
-    };
 
     let run_rs = |argv: &[&str], env: &[(&str, &str)]| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_release-policy"));
@@ -1067,38 +1042,16 @@ sys.exit(pub.main(sys.argv[1:]))
         v
     };
 
-    // 1. Differential gate (valid + refusal paths)
+    // 1. Frozen parity gate (valid + refusal paths)
     let env_ok = make_env(&[]);
     let env_ok_ref: Vec<(&str, &str)> = env_ok.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let common_args = [
-        "--policy",
-        policy_path.to_str().unwrap(),
-        "--policy-sha",
-        &psha,
-        "--url",
-        &url,
-    ];
-    let py_gate = run_py(
-        "http://127.0.0.1:9/",
-        false,
-        &[
-            "gate",
-            "--policy",
-            common_args[1],
-            "--policy-sha",
-            &psha,
-            "--url",
-            &url,
-        ],
-        &env_ok_ref,
-    );
     let rs_gate = run_rs(
         &[
             "pr-review",
             "public",
             "gate",
             "--policy",
-            common_args[1],
+            policy_path.to_str().unwrap(),
             "--policy-sha",
             &psha,
             "--url",
@@ -1106,132 +1059,112 @@ sys.exit(pub.main(sys.argv[1:]))
         ],
         &env_ok_ref,
     );
-    assert_eq!(rs_gate, (0, String::new(), String::new()));
-    assert_eq!(py_gate, rs_gate);
+    assert_eq!(rs_gate, frozen_outcome(&golden["gate"]["ok"]));
 
-    for (tag, extra_args, env_override) in [
-        ("bad_mode", vec!["--mode", "unknown"], vec![]),
-        ("bad_sha", vec!["--policy-sha", "invalid"], vec![]),
+    for (tag, rs_argv, env_override) in [
+        (
+            "bad_mode",
+            vec![
+                "pr-review",
+                "public",
+                "gate",
+                "--policy",
+                policy_path.to_str().unwrap(),
+                "--policy-sha",
+                &psha,
+                "--url",
+                &url,
+                "--mode",
+                "unknown",
+            ],
+            vec![],
+        ),
+        (
+            "bad_sha",
+            vec![
+                "pr-review",
+                "public",
+                "gate",
+                "--policy",
+                policy_path.to_str().unwrap(),
+                "--policy-sha",
+                "invalid",
+                "--url",
+                &url,
+            ],
+            vec![],
+        ),
         (
             "bad_url",
-            vec!["--url", "https://attacker.example/o/r/pull/1"],
+            vec![
+                "pr-review",
+                "public",
+                "gate",
+                "--policy",
+                policy_path.to_str().unwrap(),
+                "--policy-sha",
+                &psha,
+                "--url",
+                "https://attacker.example/o/r/pull/1",
+            ],
             vec![],
         ),
         (
             "bad_ref",
-            vec![],
+            vec![
+                "pr-review",
+                "public",
+                "gate",
+                "--policy",
+                policy_path.to_str().unwrap(),
+                "--policy-sha",
+                &psha,
+                "--url",
+                &url,
+            ],
             vec![("GITHUB_REF", "refs/heads/feature")],
         ),
-        ("bad_run", vec![], vec![("GITHUB_RUN_ID", "0")]),
+        (
+            "bad_run",
+            vec![
+                "pr-review",
+                "public",
+                "gate",
+                "--policy",
+                policy_path.to_str().unwrap(),
+                "--policy-sha",
+                &psha,
+                "--url",
+                &url,
+            ],
+            vec![("GITHUB_RUN_ID", "0")],
+        ),
     ] {
         let env_case = make_env(&env_override);
         let env_ref: Vec<(&str, &str)> = env_case.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        let mut py_argv = vec![
-            "gate",
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--url",
-            &url,
-        ];
-        py_argv.extend_from_slice(&extra_args);
-        let mut rs_argv = vec!["pr-review", "public"];
-        rs_argv.extend_from_slice(&py_argv);
-        // Keep only the last value of overridden flags for clap compatibility
-        if tag == "bad_sha" {
-            py_argv = vec![
-                "gate",
-                "--policy",
-                policy_path.to_str().unwrap(),
-                "--policy-sha",
-                "invalid",
-                "--url",
-                &url,
-            ];
-            rs_argv = vec![
-                "pr-review",
-                "public",
-                "gate",
-                "--policy",
-                policy_path.to_str().unwrap(),
-                "--policy-sha",
-                "invalid",
-                "--url",
-                &url,
-            ];
-        } else if tag == "bad_url" {
-            py_argv = vec![
-                "gate",
-                "--policy",
-                policy_path.to_str().unwrap(),
-                "--policy-sha",
-                &psha,
-                "--url",
-                "https://attacker.example/o/r/pull/1",
-            ];
-            rs_argv = vec![
-                "pr-review",
-                "public",
-                "gate",
-                "--policy",
-                policy_path.to_str().unwrap(),
-                "--policy-sha",
-                &psha,
-                "--url",
-                "https://attacker.example/o/r/pull/1",
-            ];
-        }
-        let py_r = run_py("http://127.0.0.1:9/", false, &py_argv, &env_ref);
         let rs_r = run_rs(&rs_argv, &env_ref);
-        assert_eq!(rs_r.0, 1, "{tag}");
-        assert_eq!(py_r, rs_r, "{tag}");
+        assert_eq!(rs_r, frozen_outcome(&golden["gate"][tag]), "{tag}");
     }
 
-    // 2. Differential capture (10 unauthenticated GETs, identical snapshot JSON & scanner stdin)
+    // 2. Frozen parity capture (10 unauthenticated GETs, identical snapshot JSON & scanner stdin)
     let repo_json = default_repo();
     let pr_json = default_pr(&repo_json);
-    let capture_resps = || {
-        vec![
-            http_json("200 OK", &repo_json),
-            http_json("200 OK", &pr_json),
-            http_json("200 OK", &pr_json),
-            http_json("200 OK", &json!([file_change()])),
-            http_json(
-                "200 OK",
-                &json!({"merge_base_commit": {"sha": merge_base()}}),
-            ),
-            http_json("200 OK", &source_blob("return False\n")),
-            http_json("200 OK", &source_blob("return True\n")),
-            http_json("200 OK", &pr_json),
-            http_json("200 OK", &repo_json),
-            http_json("200 OK", &pr_json),
-        ]
-    };
-    let py_srv = MockServer::start(capture_resps());
-    let rs_srv = MockServer::start(capture_resps());
-    let py_snap = dir.path().join("py.snapshot.json");
+    let rs_srv = MockServer::start(vec![
+        http_json("200 OK", &repo_json),
+        http_json("200 OK", &pr_json),
+        http_json("200 OK", &pr_json),
+        http_json("200 OK", &json!([file_change()])),
+        http_json(
+            "200 OK",
+            &json!({"merge_base_commit": {"sha": merge_base()}}),
+        ),
+        http_json("200 OK", &source_blob("return False\n")),
+        http_json("200 OK", &source_blob("return True\n")),
+        http_json("200 OK", &pr_json),
+        http_json("200 OK", &repo_json),
+        http_json("200 OK", &pr_json),
+    ]);
     let rs_snap = dir.path().join("rs.snapshot.json");
-    let py_cap = run_py(
-        &py_srv.origin,
-        true,
-        &[
-            "capture",
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--url",
-            &url,
-            "--snapshot",
-            py_snap.to_str().unwrap(),
-            "--betterleaks",
-            scanner_exe.to_str().unwrap(),
-            "--gitleaks-rules",
-            rules_path.to_str().unwrap(),
-        ],
-        &env_ok_ref,
-    );
     let rs_cap = run_rs(
         &[
             "pr-review",
@@ -1258,17 +1191,17 @@ sys.exit(pub.main(sys.argv[1:]))
         ],
         &env_ok_ref,
     );
-    assert_eq!(rs_cap, (0, String::new(), String::new()));
-    assert_eq!(py_cap, rs_cap);
-    assert_eq!(fs::read(&py_snap).unwrap(), fs::read(&rs_snap).unwrap());
-    let py_reqs = py_srv.finish();
+    let g_cap = &golden["capture"];
+    assert_eq!(rs_cap, frozen_outcome(g_cap));
+    assert_snapshot_matches_frozen(&read_json(&rs_snap).unwrap(), &g_cap["snapshot"]);
     let rs_reqs = rs_srv.finish();
-    assert_eq!(py_reqs.len(), 10);
-    assert_eq!(py_reqs.len(), rs_reqs.len());
-    for (p, r) in py_reqs.iter().zip(&rs_reqs) {
-        assert_eq!(p.method, r.method);
-        assert_eq!(p.target, r.target);
-        assert_eq!(p.body, r.body);
+    let g_reqs = g_cap["requests"].as_array().unwrap();
+    assert_eq!(rs_reqs.len(), 10);
+    assert_eq!(rs_reqs.len(), g_reqs.len());
+    for (g, r) in g_reqs.iter().zip(&rs_reqs) {
+        assert_eq!(g["method"].as_str().unwrap(), r.method);
+        assert_eq!(g["target"].as_str().unwrap(), r.target);
+        assert_eq!(g["body"].as_str().unwrap().as_bytes(), r.body.as_slice());
         assert!(!r.headers.iter().any(|(k, _)| matches!(
             k.as_str(),
             "authorization" | "x-api-key" | "anthropic-version" | "accept-encoding"
@@ -1279,13 +1212,13 @@ sys.exit(pub.main(sys.argv[1:]))
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(scan_entries.len(), 4);
+    assert_eq!(scan_entries.len(), 2);
     assert_eq!(
         scan_entries[0]["stdin_sha256"],
-        scan_entries[2]["stdin_sha256"]
+        g_cap["scanner_stdin_sha256"]
     );
 
-    // 3. Differential summary: incomplete (missing report), clean report, and findings report
+    // 3. Frozen parity summary: incomplete (missing report), clean report, and findings report
     let snap = read_json(&rs_snap).unwrap();
     let mut findings_rep = model_report(&snap);
     findings_rep["reviews"][0]["results"][0]["key_issues_to_review"] = json!([{
@@ -1306,40 +1239,17 @@ sys.exit(pub.main(sys.argv[1:]))
         ("clean", &clean_report, true),
         ("findings", &findings_report, true),
     ] {
-        let sum_resps = || {
-            let mut v = vec![
-                http_json("200 OK", &repo_json),
-                http_json("200 OK", &pr_json),
-            ];
-            if has_rep {
-                v.push(http_json("200 OK", &pr_json));
-            }
-            v
-        };
-        let py_srv_s = MockServer::start(sum_resps());
-        let rs_srv_s = MockServer::start(sum_resps());
-        let py_sum_f = dir.path().join(format!("py_{tag}.md"));
+        let mut resps = vec![
+            http_json("200 OK", &repo_json),
+            http_json("200 OK", &pr_json),
+        ];
+        if has_rep {
+            resps.push(http_json("200 OK", &pr_json));
+        }
+        let rs_srv_s = MockServer::start(resps);
         let rs_sum_f = dir.path().join(format!("rs_{tag}.md"));
-        let py_env = make_env(&[("GITHUB_STEP_SUMMARY", py_sum_f.to_str().unwrap())]);
         let rs_env = make_env(&[("GITHUB_STEP_SUMMARY", rs_sum_f.to_str().unwrap())]);
-        let py_env_ref: Vec<(&str, &str)> = py_env.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let rs_env_ref: Vec<(&str, &str)> = rs_env.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        let py_s = run_py(
-            &py_srv_s.origin,
-            false,
-            &[
-                "summary",
-                "--policy",
-                policy_path.to_str().unwrap(),
-                "--policy-sha",
-                &psha,
-                "--snapshot",
-                rs_snap.to_str().unwrap(),
-                "--report",
-                rep_path.to_str().unwrap(),
-            ],
-            &py_env_ref,
-        );
         let rs_s = run_rs(
             &[
                 "pr-review",
@@ -1358,16 +1268,19 @@ sys.exit(pub.main(sys.argv[1:]))
             ],
             &rs_env_ref,
         );
-        assert_eq!(rs_s, (0, String::new(), String::new()), "{tag}");
-        assert_eq!(py_s, rs_s, "{tag}");
+        let g_sum = &golden["summary"][tag];
+        assert_eq!(rs_s, frozen_outcome(g_sum), "{tag}");
         assert_eq!(
-            fs::read(&py_sum_f).unwrap(),
             fs::read(&rs_sum_f).unwrap(),
+            text_bytes(g_sum["summary_md"].as_str().unwrap()),
             "{tag}"
         );
-        let py_r = py_srv_s.finish();
         let rs_r = rs_srv_s.finish();
-        assert_eq!(py_r.len(), rs_r.len(), "{tag}");
+        assert_eq!(
+            rs_r.len(),
+            usize::try_from(g_sum["request_count"].as_u64().unwrap()).unwrap(),
+            "{tag}"
+        );
         for req in &rs_r {
             assert!(!req.headers.iter().any(|(k, _)| matches!(
                 k.as_str(),
@@ -1376,31 +1289,11 @@ sys.exit(pub.main(sys.argv[1:]))
         }
     }
 
-    // 4. Missing GITHUB_STEP_SUMMARY fails with invalid_input_or_runtime in both
-    let py_srv_m = MockServer::start(vec![
-        http_json("200 OK", &repo_json),
-        http_json("200 OK", &pr_json),
-    ]);
+    // 4. Missing GITHUB_STEP_SUMMARY fails with invalid_input_or_runtime
     let rs_srv_m = MockServer::start(vec![
         http_json("200 OK", &repo_json),
         http_json("200 OK", &pr_json),
     ]);
-    let py_no_sum = run_py(
-        &py_srv_m.origin,
-        false,
-        &[
-            "summary",
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--snapshot",
-            rs_snap.to_str().unwrap(),
-            "--report",
-            missing_report.to_str().unwrap(),
-        ],
-        &env_ok_ref,
-    );
     let rs_no_sum = run_rs(
         &[
             "pr-review",
@@ -1419,31 +1312,12 @@ sys.exit(pub.main(sys.argv[1:]))
         ],
         &env_ok_ref,
     );
-    assert_eq!(rs_no_sum.0, 1);
-    assert_eq!(py_no_sum, rs_no_sum);
-    let _ = py_srv_m.finish();
+    assert_eq!(rs_no_sum, frozen_outcome(&golden["missing_summary_env"]));
     let _ = rs_srv_m.finish();
 
-    // 5. Differential HTTP 400 error redaction on capture
+    // 5. Frozen parity HTTP 400 error redaction on capture
     let err_body = b"{\"msg\":\"denied sk-ant-api03-leak ::error::boom\"}";
-    let py_srv_e = MockServer::start(vec![http_response("400 Bad Request", "", err_body)]);
     let rs_srv_e = MockServer::start(vec![http_response("400 Bad Request", "", err_body)]);
-    let py_err = run_py(
-        &py_srv_e.origin,
-        false,
-        &[
-            "capture",
-            "--policy",
-            policy_path.to_str().unwrap(),
-            "--policy-sha",
-            &psha,
-            "--url",
-            &url,
-            "--snapshot",
-            dir.path().join("e1.json").to_str().unwrap(),
-        ],
-        &env_ok_ref,
-    );
     let rs_err = run_rs(
         &[
             "pr-review",
@@ -1462,11 +1336,9 @@ sys.exit(pub.main(sys.argv[1:]))
         ],
         &env_ok_ref,
     );
-    assert_eq!(rs_err.0, 1);
-    assert_eq!(py_err, rs_err);
+    assert_eq!(rs_err, frozen_outcome(&golden["http_400_redaction"]));
     assert!(!rs_err.2.contains("sk-ant-api03-leak"));
     assert!(!rs_err.2.contains("::"));
-    let _ = py_srv_e.finish();
     let _ = rs_srv_e.finish();
 
     // 6. CLI guardrails: untrusted --api-base-url & --gitleaks-rules-sha256 without loopback

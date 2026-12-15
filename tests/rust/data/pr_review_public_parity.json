@@ -1,0 +1,169 @@
+{
+ "capture": {
+  "code": 0,
+  "requests": [
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7/files?per_page=100&page=1"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/compare/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?per_page=1"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/contents/code.py?ref=dddddddddddddddddddddddddddddddddddddddd"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/contents/code.py?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository"
+   },
+   {
+    "body": "",
+    "method": "GET",
+    "target": "/repos/example/repository/pulls/7"
+   }
+  ],
+  "scanner_stdin_sha256": "30639817f9f4ab3f2dd1a19caae0089fadfe5ef6325f0cb4e31034b3d0b4b174",
+  "snapshot": {
+   "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "caller": {
+    "run_id": "123",
+    "workflow_ref": "ryanduguid/release-policy/.github/workflows/pr-review-central.yml@refs/heads/main",
+    "workflow_sha": "cccccccccccccccccccccccccccccccccccccccc"
+   },
+   "caller_repository": "ryanduguid/release-policy",
+   "caller_repository_id": 1336599635,
+   "context_hash": "01554f6be7fd75d93cd45700258410a652d39aa4b1bc22bb492bfd1b6f30d2fa",
+   "date": "2026-12-15",
+   "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
+   "files": [
+    {
+     "after": "return True\n",
+     "before": "return False\n",
+     "old_path": "code.py",
+     "patch": "@@ -1 +1 @@\n-return False\n+return True",
+     "path": "code.py",
+     "status": "modified"
+    }
+   ],
+   "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "merge_base": "dddddddddddddddddddddddddddddddddddddddd",
+   "policy_hash": "e75afccbce1410e724fa3ce8737378157dc8595f8b52ecc322ec8ad694947a4c",
+   "policy_sha": "cccccccccccccccccccccccccccccccccccccccc",
+   "pr": 7,
+   "publication_capability": "report_only",
+   "repository": "example/repository",
+   "repository_id": 123,
+   "scanner_version": "betterleaks/1.10.1",
+   "schema": 1,
+   "snapshot_kind": "central_public_report_v1",
+   "target_identity": {
+    "author_id": 152749594,
+    "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "base_repository_id": 123,
+    "changed_files": 1,
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "head_repository_id": 124,
+    "repository": "example/repository",
+    "repository_id": 123
+   }
+  },
+  "stderr": "",
+  "stdout": ""
+ },
+ "gate": {
+  "bad_mode": {
+   "code": 1,
+   "stderr": "Public PR review failed: unknown_review_mode\n",
+   "stdout": ""
+  },
+  "bad_ref": {
+   "code": 1,
+   "stderr": "Public PR review failed: untrusted_central_dispatch\n",
+   "stdout": ""
+  },
+  "bad_run": {
+   "code": 1,
+   "stderr": "Public PR review failed: invalid_caller_identity\n",
+   "stdout": ""
+  },
+  "bad_sha": {
+   "code": 1,
+   "stderr": "Public PR review failed: invalid_policy_sha\n",
+   "stdout": ""
+  },
+  "bad_url": {
+   "code": 1,
+   "stderr": "Public PR review failed: invalid_public_pr_url\n",
+   "stdout": ""
+  },
+  "ok": {
+   "code": 0,
+   "stderr": "",
+   "stdout": ""
+  }
+ },
+ "http_400_redaction": {
+  "code": 1,
+  "stderr": "API error body: {\"msg\":\"denied [redacted] : :error: :boom\"}\nPublic PR review failed: http_400\n",
+  "stdout": ""
+ },
+ "missing_summary_env": {
+  "code": 1,
+  "stderr": "Public PR review failed: invalid_input_or_runtime\n",
+  "stdout": ""
+ },
+ "summary": {
+  "clean": {
+   "code": 0,
+   "request_count": 3,
+   "stderr": "",
+   "stdout": "",
+   "summary_md": "Public PR: [example/repository#7](https://github.com/example/repository/pull/7)\n\nHead: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`; base: `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`.\n\nBoth reviews completed with no findings.\n\n## Independent PR review\n\nAdvisory result. CI and human review remain required.\n\n### claude-opus-5-5\n\nsafe_to_merge; risk: low\n\n<pre>Security: No</pre>\n\n### claude-sonnet-5-5\n\nsafe_to_merge; risk: low\n\n<pre>Security: No</pre>\n"
+  },
+  "findings": {
+   "code": 0,
+   "request_count": 3,
+   "stderr": "",
+   "stdout": "",
+   "summary_md": "Public PR: [example/repository#7](https://github.com/example/repository/pull/7)\n\nHead: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`; base: `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`.\n\nBoth reviews completed. Inspect findings and cautious verdicts.\n\n## Independent PR review\n\nAdvisory result. CI and human review remain required.\n\n### claude-opus-5-5\n\nsafe_to_merge; risk: low\n\n<pre>[P1] XSS test code.py:1\n&lt;script&gt;&amp;&#x27;&quot;</pre>\n\n<pre>Security: No</pre>\n\n### claude-sonnet-5-5\n\nsafe_to_merge; risk: low\n\n<pre>Security: No</pre>\n"
+  },
+  "incomplete": {
+   "code": 0,
+   "request_count": 2,
+   "stderr": "",
+   "stdout": "",
+   "summary_md": "Public PR: [example/repository#7](https://github.com/example/repository/pull/7)\n\nHead: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`; base: `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`.\n\nReview incomplete. No verdict is available.\n\nInspect the failed job and its receipt artefact. Missing bills remain unknown."
+  }
+ }
+}
