@@ -1,3 +1,16 @@
+# v0.14.0
+
+Released 15 December 2026.
+
+No caller-facing workflow inputs, outputs or job IDs/names changed since `v0.13.0`. Existing audit shell scripts and `v0.10.0`-pinned reusable workflows stay intact for parity until a follow-up cut-over once `v0.14.0` publishes.
+
+Changes:
+
+- Added native Rust CLI subcommands `audit-lockfiles`, `audit-binaries`, `audit-binary-canaries`, `admitted-linkage` and `audit-python-deps` (with underscored aliases) porting the 6 CI audit shell scripts (`scripts/rustsec_lanes.sh`, `scripts/audit_lockfiles.sh`, `scripts/audit_binaries.sh`, `scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh` and `scripts/audit_python_deps.sh`) with pure-Rust safe archive extraction, in-process linkage checks and native `uv.lock` workspace resolution, and zero new crate dependencies. (#415)
+- Added regression coverage for fine-grained `github_pat_` token redaction across Python and Rust gates (`tests/test_pr_review.py`, `tests/test_attribution_status.py`, `tests/rust/attribution_status.rs` and `tests/rust/gates_github.rs`) and fail-closed remote tag-target rechecks before draft release publication (`src/publish/flow_tests.rs`). (#409)
+- Added the `deps.rs` dependency status badge to `README.md`. (#410)
+- Updated pinned workflow actions (`astral-sh/setup-uv` from `v10.4.0` to `v10.4.2` in `.github/workflows/ci.yml`, `.github/workflows/pr-review.yml` and `.github/workflows/release-python.yml`, and `taiki-e/install-action` from `v2.90.13` to `v2.90.19` in `.github/workflows/mutation-score.yml`) and Rust dependencies (`jiff` `1.1.1`, `ureq` `3.6.0`, `fancy-regex` `0.21.0`, and `ruff_python_parser`, `ruff_python_ast` and `ruff_text_size` `0.0.24`, syncing `fuzz/Cargo.lock`). (#411, #412, #413)
+
 # v0.13.0
 
 Released 14 December 2026.

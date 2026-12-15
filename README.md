@@ -59,15 +59,15 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
-[`v0.13.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.13.0)
-is the latest release (14 December 2026), with the same 6 executables, SBOMs,
-provenance attestations and `SHA256SUMS`. It adds the reusable
-[`docs-policy.yml`](docs/docs-policy-consumers.md) workflow and the
-`release-policy check-docs-policy` command, which check documentation structure,
-folder indexes, local links, required sections, ownership and change-impact
-rules from one `docs-standard.json` file.
+[`v0.14.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.14.0)
+is the latest release (15 December 2026), with the same 6 executables, SBOMs,
+provenance attestations and `SHA256SUMS`. It adds native Rust `audit-lockfiles`,
+`audit-binaries`, `audit-binary-canaries`, `admitted-linkage` and
+`audit-python-deps` subcommands ([`docs/rust-cli.md`](docs/rust-cli.md)) ahead of
+workflow cut-over, expands fine-grained PAT redaction and pre-publication tag
+recheck tests, and updates pinned workflow actions and Rust dependencies.
 
-Earlier releases from `v0.6.0` to `v0.12.1` are recorded in
+Earlier releases from `v0.6.0` to `v0.13.0` are recorded in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)
