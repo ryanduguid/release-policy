@@ -95,14 +95,14 @@ fn install_readobj(
     )))
 }
 
-fn check_readobj_linkage(
+fn readobj_linkage(
     work: &Path,
     readobj: &Path,
     executable: &Path,
     target: &str,
     kind: TargetKind,
     runner: &mut dyn CommandRunner,
-) -> AuditResult<()> {
+) -> AuditResult<Vec<String>> {
     let mut args: Vec<&OsStr> = vec![OsStr::new("--file-headers"), OsStr::new("--needed-libs")];
     if kind == TargetKind::LinuxMusl {
         args.push(OsStr::new("--program-headers"));
@@ -117,19 +117,17 @@ fn check_readobj_linkage(
             out.stderr.trim()
         )));
     }
-    binary_release::linkage(&out.stdout, target)
-        .map(|_| ())
-        .map_err(AuditError::fail)
+    binary_release::linkage(&out.stdout, target).map_err(AuditError::fail)
 }
 
 fn check_target_binaries(
     work: &Path,
     extracted: &Path,
     names: &[&str],
-    target: &str,
-    kind: TargetKind,
+    (target, kind): (&str, TargetKind),
     readobj: Option<&Path>,
     runner: &mut dyn CommandRunner,
+    io: &mut Io<'_>,
 ) -> AuditResult<()> {
     for name in names {
         let file_name = if kind == TargetKind::WindowsMsvc {
@@ -138,14 +136,13 @@ fn check_target_binaries(
             (*name).to_owned()
         };
         let executable = extracted.join(target).join(file_name);
-        if kind == TargetKind::AppleDarwin {
+        let libraries = if kind == TargetKind::AppleDarwin {
             let raw = common::read_bytes(&executable).map_err(AuditError::fail)?;
-            binary_release::macho_linkage(&raw, target)
-                .map(|_| ())
-                .map_err(AuditError::fail)?;
+            binary_release::macho_linkage(&raw, target).map_err(AuditError::fail)?
         } else {
-            check_readobj_linkage(work, readobj.unwrap(), &executable, target, kind, runner)?;
-        }
+            readobj_linkage(work, readobj.unwrap(), &executable, target, kind, runner)?
+        };
+        io.out(&format!("{}\n", libraries.join("\n")));
     }
     Ok(())
 }
@@ -179,10 +176,10 @@ pub fn admitted_linkage_with(
             work.path(),
             &extracted,
             &names,
-            target,
-            kind,
+            (target, kind),
             readobj.as_deref(),
             runner,
+            io,
         )?;
     }
     Ok(())

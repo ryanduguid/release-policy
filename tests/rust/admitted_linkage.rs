@@ -250,6 +250,11 @@ fn admitted_linkage_passes_clean_multi_binary_fixture_and_catches_violations() {
         assert_eq!(runner.calls.len(), 7);
     }
     assert!(err.contains("info: toolchain installed"));
+    assert_eq!(
+        out,
+        "\n\n/usr/lib/libSystem.B.dylib\n/usr/lib/libSystem.B.dylib\n\
+         kernel32.dll\nntdll.dll\nkernel32.dll\nntdll.dll\n"
+    );
 
     let mut out_fn = |s: &str| out.push_str(s);
     let mut err_fn = |s: &str| err.push_str(s);

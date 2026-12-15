@@ -230,6 +230,9 @@ fn parse_pax_records(data: &[u8]) -> AuditResult<(Option<String>, Option<usize>)
         let (key, val) = body
             .split_once('=')
             .ok_or_else(|| AuditError::fail("malformed PAX record"))?;
+        if key.starts_with("GNU.sparse.") {
+            return Err(AuditError::fail("unsupported sparse PAX metadata"));
+        }
         if key == "path" {
             path = Some(val.to_owned());
         } else if key == "size" {

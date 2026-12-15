@@ -40,6 +40,8 @@ fn match_char_class(p: &[char], start: usize, ch: char) -> Option<(usize, bool)>
 }
 
 fn segment_glob_match(text: &str, pattern: &str) -> bool {
+    #[cfg(windows)]
+    let (text, pattern) = (text.to_lowercase(), pattern.to_lowercase());
     let t: Vec<char> = text.chars().collect();
     let p: Vec<char> = pattern.chars().collect();
     let mut memo: HashMap<(usize, usize), bool> = HashMap::new();

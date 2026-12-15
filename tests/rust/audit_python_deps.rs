@@ -62,6 +62,10 @@ fn test_config(max_attempts: &str, retry_delay: &str) -> PythonAuditConfig {
 #[test]
 fn workspace_glob_matcher_covers_stars_question_double_star_and_char_classes() {
     assert!(workspace_glob_match("packages/demo-member", "packages/*"));
+    assert_eq!(
+        workspace_glob_match("packages/demo-member", "packages/Demo*"),
+        cfg!(windows)
+    );
     assert!(workspace_glob_match("packages/a/b/c", "packages/**"));
     assert!(workspace_glob_match("packages/demo", "./packages/demo/"));
     assert!(workspace_glob_match("packages/demo", "packages/./demo"));
@@ -126,6 +130,15 @@ fn resolve_uv_lock_matches_workspace_rules_and_rejects_ambiguous_or_escaped_path
         release_policy::py::resolve(Path::new(&got_excluded)),
         release_policy::py::resolve(&excluded.join("uv.lock"))
     );
+    #[cfg(windows)]
+    {
+        std::fs::write(
+            ws.join("pyproject.toml"),
+            "[tool.uv.workspace]\nmembers = [\"packages/Demo*\"]\n",
+        )
+        .unwrap();
+        assert_eq!(resolve_uv_lock(&ws, "packages/demo").unwrap(), got_member);
+    }
     let err_amb = resolve_uv_lock(&ws, "other/unlisted").unwrap_err();
     assert_eq!(err_amb.code, 1);
     assert!(err_amb.message.contains("ambiguous uv workspace layout"));
