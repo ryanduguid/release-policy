@@ -205,6 +205,18 @@ fn resolve_uv_lock_matches_workspace_rules_and_rejects_ambiguous_or_escaped_path
 
     std::fs::write(
         bad.join("pyproject.toml"),
+        "[tool.uv]\nworkspace = \"not-a-table\"\n",
+    )
+    .unwrap();
+    assert!(
+        resolve_uv_lock(&bad, "pkg")
+            .unwrap_err()
+            .message
+            .contains("malformed")
+    );
+
+    std::fs::write(
+        bad.join("pyproject.toml"),
         "[tool.uv.workspace]\nmembers = \"not-a-list\"\n",
     )
     .unwrap();
@@ -262,7 +274,10 @@ fn resolve_uv_lock_matches_workspace_rules_and_rejects_ambiguous_or_escaped_path
     )
     .unwrap();
     std::fs::write(link_ws.join("uv.lock"), "version = 1\n").unwrap();
-    if symlink(&real_pkg, &link_ws.join("packages").join("link")) {
+    let linked = symlink(&real_pkg, &link_ws.join("packages").join("link"));
+    #[cfg(unix)]
+    assert!(linked, "Unix fixture must create the workspace alias");
+    if linked {
         let got = resolve_uv_lock(&link_ws, "packages/link").unwrap();
         assert_eq!(resolve_uv_lock(&link_ws, "real-pkg").unwrap(), got);
         assert_eq!(

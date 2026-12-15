@@ -141,14 +141,19 @@ fn read_workspace_globs(pyproject: &Path) -> AuditResult<Option<(Vec<String>, Ve
         .map_err(|e| AuditError::fail(format!("failed to parse {}: {e}", pyproject.display())))?;
     let data: toml::Value = toml::from_str(&text)
         .map_err(|e| AuditError::fail(format!("failed to parse {}: {e}", pyproject.display())))?;
-    let Some(ws) = data
+    let Some(workspace) = data
         .get("tool")
         .and_then(|t| t.get("uv"))
         .and_then(|u| u.get("workspace"))
-        .and_then(toml::Value::as_table)
     else {
         return Ok(None);
     };
+    let ws = workspace.as_table().ok_or_else(|| {
+        AuditError::fail(format!(
+            "malformed [tool.uv.workspace] in {}",
+            pyproject.display()
+        ))
+    })?;
     let members = parse_string_list(ws, "members", pyproject)?;
     let exclude = parse_string_list(ws, "exclude", pyproject)?;
     Ok(Some((members, exclude)))

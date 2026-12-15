@@ -1325,7 +1325,10 @@ fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
     );
 
     // 8. ZIP overlapping bomb fails cumulative decompression limit.
-    let mut bomb = build_zip(&[("a", b"0123456789", 0, 0), ("b", b"0123456789", 0, 0)]);
+    let mut bomb = build_zip(&[
+        ("limit-a", b"0123456789", 0, 0),
+        ("limit-b", b"0123456789", 0, 0),
+    ]);
     let p_bomb = dir.path().join("bomb.zip");
     std::fs::write(&p_bomb, &bomb).unwrap();
     assert!(
@@ -1437,6 +1440,11 @@ fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
     dd_zip[6] |= 0x08;
     dd_zip[14..26].fill(0);
     dd_zip[cd_dd + 8] |= 0x08;
+    let eocd = dd_zip.len() - 22;
+    dd_zip[eocd + 16..eocd + 20].copy_from_slice(&(cd_dd as u32 + 16).to_le_bytes());
+    let mut descriptor = b"PK\x07\x08".to_vec();
+    descriptor.extend_from_slice(&dd_zip[cd_dd + 16..cd_dd + 28]);
+    dd_zip.splice(cd_dd..cd_dd, descriptor);
     let p_dd = dir.path().join("dd.zip");
     std::fs::write(&p_dd, &dd_zip).unwrap();
     extract_archive(&p_dd, &dest).unwrap();

@@ -131,6 +131,19 @@ fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>, name: &str) -> AuditResult
         ));
     }
     check_zip_extra(&raw[name_end..data_start], name, "canary archive").map_err(io_fail)?;
+    if descriptor {
+        let end = checked_end(data_end, 16, raw.len(), "missing ZIP data descriptor")?;
+        let field = &raw[data_end..end];
+        if &field[..4] != b"PK\x07\x08"
+            || u32_le(field, 4) != meta.crc
+            || u32_le(field, 8) as usize != meta.comp_size
+            || u32_le(field, 12) as usize != meta.uncomp_size
+        {
+            return Err(AuditError::fail(
+                "ZIP data descriptor disagrees with central directory",
+            ));
+        }
+    }
     Ok((data_start, data_end))
 }
 
@@ -235,11 +248,12 @@ fn parse_cd_entry<'a>(
 fn extract_zip_entry(
     raw: &[u8],
     cd_pos: &mut usize,
-    cd_end: usize,
+    eocd: &Eocd,
     dest: &Path,
     remaining: &mut usize,
 ) -> AuditResult<()> {
-    let (meta, name, ext_attr) = parse_cd_entry(raw, cd_pos, cd_end)?;
+    let (meta, name, ext_attr) = parse_cd_entry(raw, cd_pos, eocd.cd_end)?;
+    let local = &raw[..eocd.cd_start];
     if meta.flags & 0x0001 != 0 || meta.flags & 0x0040 != 0 {
         return Err(AuditError::fail(format!(
             "refusing encrypted ZIP entry: {name}"
@@ -250,10 +264,10 @@ fn extract_zip_entry(
         return Err(AuditError::fail(format!("refusing ZIP symlink: {name}")));
     }
     if name.ends_with('/') || unix_kind == 0o040000 || (ext_attr & 0x10) != 0 {
-        check_local_header(raw, &meta, name)?;
+        check_local_header(local, &meta, name)?;
         return Ok(());
     }
-    let data = read_zip_local_data(raw, &meta, name, remaining)?;
+    let data = read_zip_local_data(local, &meta, name, remaining)?;
     let mode = if unix_kind == 0 {
         0o666
     } else {
@@ -281,7 +295,7 @@ pub fn extract_zip_with_limits(
     let mut cd_pos = eocd.cd_start;
     let mut remaining = max_decompressed_bytes;
     for _ in 0..eocd.total {
-        extract_zip_entry(&raw, &mut cd_pos, eocd.cd_end, dest, &mut remaining)?;
+        extract_zip_entry(&raw, &mut cd_pos, &eocd, dest, &mut remaining)?;
     }
     if cd_pos != eocd.cd_end {
         return Err(AuditError::fail(
