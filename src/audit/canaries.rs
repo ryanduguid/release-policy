@@ -95,16 +95,19 @@ pub fn is_safe_asset_name(name: &str) -> bool {
         && !name.contains(['/', '\\', '\0', '*', '?', '[', ']'])
 }
 
+fn has_target_suffix(name: &str) -> bool {
+    TARGETS
+        .iter()
+        .any(|t| name.ends_with(&format!("-{}{}", t.triple, t.suffix)))
+}
+
 pub fn is_target_archive(name: &str) -> bool {
-    is_safe_asset_name(name)
-        && TARGETS
-            .iter()
-            .any(|t| name.ends_with(&format!("-{}{}", t.triple, t.suffix)))
+    is_safe_asset_name(name) && has_target_suffix(name)
 }
 
 pub fn parse_sha256sums(text: &str) -> AuditResult<Vec<(String, String)>> {
     let mut pairs = Vec::new();
-    for raw_line in text.lines() {
+    for raw_line in text.lines().filter(|line| !line.trim().is_empty()) {
         let parts: Vec<&str> = raw_line.trim_end_matches('\r').split_whitespace().collect();
         if parts.len() != 2 {
             return Err(AuditError::fail(format!(
@@ -167,7 +170,8 @@ impl GhCtx<'_, '_> {
             "--signer-digest",
             &self.canary.policy_sha,
         ];
-        let _ = self.run_gh(&args)?;
+        let stdout = self.run_gh(&args)?;
+        self.io.out(&stdout);
         Ok(())
     }
 
@@ -284,21 +288,25 @@ fn collect_canary_executables(
     ctx.verify_attestation("SHA256SUMS", &bundle)?;
     let sums_raw = std::fs::read_to_string(release_dir.join("SHA256SUMS")).map_err(io_fail)?;
     let sums = parse_sha256sums(&sums_raw)?;
-    let archives: Vec<String> = sums
-        .iter()
-        .filter(|(_, name)| is_target_archive(name))
-        .map(|(_, name)| name.clone())
-        .collect();
+    let mut archives = Vec::new();
+    for (_, name) in sums.iter().filter(|(_, name)| has_target_suffix(name)) {
+        if !is_target_archive(name) {
+            return Err(AuditError::fail(format!(
+                "{} {}: unsafe target archive name: {name}",
+                canary.repository, canary.tag
+            )));
+        }
+        archives.push(name.as_str());
+    }
     if archives.is_empty() {
         return Err(AuditError::fail(format!(
             "{} {}: SHA256SUMS lists no executable archive",
             canary.repository, canary.tag
         )));
     }
-    let patterns: Vec<&str> = archives.iter().map(String::as_str).collect();
-    ctx.download(&patterns)?;
+    ctx.download(&archives)?;
     let mut executables = Vec::new();
-    for archive in &archives {
+    for archive in archives {
         executables.extend(verify_and_extract_archive(
             archive, &sums, &bundle, &mut ctx,
         )?);

@@ -13,21 +13,6 @@ fn is_regular_file(path: &Path) -> bool {
     !common::symlink(path) && path.is_file()
 }
 
-fn lexical_join(base: &Path, rel: &str) -> PathBuf {
-    let mut out = base.to_path_buf();
-    for comp in Path::new(rel).components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Normal(seg) => out.push(seg),
-            Component::RootDir | Component::Prefix(_) => out = PathBuf::from(rel),
-        }
-    }
-    out
-}
-
 fn match_char_class(p: &[char], start: usize, ch: char) -> Option<(usize, bool)> {
     let mut i = start + 1;
     if i >= p.len() {
@@ -169,21 +154,76 @@ fn read_workspace_globs(pyproject: &Path) -> AuditResult<Option<(Vec<String>, Ve
     Ok(Some((members, exclude)))
 }
 
-fn candidate_rels(anc: &Path, component: &Path, lexical: &Path) -> Vec<String> {
-    let mut rels = vec![to_posix(component.strip_prefix(anc).unwrap())];
-    if lexical != component
-        && let Ok(rel_lex) = lexical.strip_prefix(anc)
-    {
-        rels.push(to_posix(rel_lex));
+fn workspace_glob_resolves(
+    dir: &Path,
+    pattern: &[Component<'_>],
+    repo_root: &Path,
+    target: &Path,
+) -> AuditResult<bool> {
+    let real = resolve_path(dir);
+    if !real.starts_with(repo_root) || !real.is_dir() {
+        return Ok(false);
     }
-    rels
+    let Some((head, tail)) = pattern.split_first() else {
+        return Ok(real == target);
+    };
+    let Component::Normal(segment) = head else {
+        return workspace_glob_resolves(&real.join(head.as_os_str()), tail, repo_root, target);
+    };
+    let segment = segment.to_string_lossy();
+    if !segment.contains(['*', '?', '[']) {
+        return workspace_glob_resolves(&real.join(segment.as_ref()), tail, repo_root, target);
+    }
+    let recursive = segment == "**";
+    if recursive && workspace_glob_resolves(&real, tail, repo_root, target)? {
+        return Ok(true);
+    }
+    for entry in std::fs::read_dir(&real).map_err(super::io_fail)? {
+        let entry = entry.map_err(super::io_fail)?;
+        if recursive {
+            // As with Path.glob("**"), expand real directories recursively.
+            // Explicit pattern segments may still select a directory symlink.
+            if entry.file_type().map_err(super::io_fail)?.is_dir()
+                && workspace_glob_resolves(&entry.path(), pattern, repo_root, target)?
+            {
+                return Ok(true);
+            }
+        } else if segment_glob_match(&entry.file_name().to_string_lossy(), &segment)
+            && workspace_glob_resolves(&entry.path(), tail, repo_root, target)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn matches_workspace(
+    ancestor: &Path,
+    repo_root: &Path,
+    component: &Path,
+    patterns: &[String],
+) -> AuditResult<bool> {
+    for pattern in patterns {
+        let parts: Vec<_> = Path::new(pattern).components().collect();
+        if parts
+            .iter()
+            .any(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
+        {
+            return Err(AuditError::fail(format!(
+                "workspace glob must be relative: {pattern}"
+            )));
+        }
+        if workspace_glob_resolves(ancestor, &parts, repo_root, component)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn check_ancestor_workspace(
     anc: &Path,
     repo_root: &Path,
     component: &Path,
-    lexical: &Path,
     source_dir: &str,
 ) -> AuditResult<bool> {
     let pyproject = anc.join("pyproject.toml");
@@ -199,17 +239,10 @@ fn check_ancestor_workspace(
     let Some((members, exclude)) = read_workspace_globs(&pyproject)? else {
         return Ok(false);
     };
-    let rels = candidate_rels(anc, component, lexical);
-    if exclude
-        .iter()
-        .any(|p| rels.iter().any(|r| workspace_glob_match(r, p)))
-    {
+    if matches_workspace(anc, repo_root, component, &exclude)? {
         return Ok(false);
     }
-    if members
-        .iter()
-        .any(|p| rels.iter().any(|r| workspace_glob_match(r, p)))
-    {
+    if matches_workspace(anc, repo_root, component, &members)? {
         return Ok(true);
     }
     let rel_anc = anc.strip_prefix(repo_root).unwrap();
@@ -227,13 +260,12 @@ fn check_ancestor_workspace(
 fn find_workspace_root(
     repo_root: &Path,
     component: &Path,
-    lexical: &Path,
     source_dir: &str,
 ) -> AuditResult<Option<PathBuf>> {
     let mut cur = component;
     while cur != repo_root {
         cur = cur.parent().unwrap();
-        if check_ancestor_workspace(cur, repo_root, component, lexical, source_dir)? {
+        if check_ancestor_workspace(cur, repo_root, component, source_dir)? {
             return Ok(Some(cur.to_path_buf()));
         }
     }
@@ -242,13 +274,10 @@ fn find_workspace_root(
 
 pub fn resolve_uv_lock(repo_root_arg: &Path, source_dir: &str) -> AuditResult<String> {
     let repo_root = resolve_path(repo_root_arg);
-    let (lexical, component) = if source_dir == "." {
-        (repo_root.clone(), repo_root.clone())
+    let component = if source_dir == "." {
+        repo_root.clone()
     } else {
-        (
-            lexical_join(&repo_root, source_dir),
-            resolve_path(&repo_root.join(source_dir)),
-        )
+        resolve_path(&repo_root.join(source_dir))
     };
     if component.strip_prefix(&repo_root).is_err() {
         return Err(AuditError::fail(format!(
@@ -267,21 +296,20 @@ pub fn resolve_uv_lock(repo_root_arg: &Path, source_dir: &str) -> AuditResult<St
             component_pyproject.display()
         )));
     }
-    let (lock, missing_msg) =
-        match find_workspace_root(&repo_root, &component, &lexical, source_dir)? {
-            Some(ws) => {
-                let path = ws.join("uv.lock");
-                let msg = format!(
-                    "missing or non-regular workspace uv.lock: {}",
-                    path.display()
-                );
-                (path, msg)
-            }
-            None => (
-                component.join("uv.lock"),
-                format!("no regular uv.lock found for component '{source_dir}'"),
-            ),
-        };
+    let (lock, missing_msg) = match find_workspace_root(&repo_root, &component, source_dir)? {
+        Some(ws) => {
+            let path = ws.join("uv.lock");
+            let msg = format!(
+                "missing or non-regular workspace uv.lock: {}",
+                path.display()
+            );
+            (path, msg)
+        }
+        None => (
+            component.join("uv.lock"),
+            format!("no regular uv.lock found for component '{source_dir}'"),
+        ),
+    };
     if !is_regular_file(&lock) {
         return Err(AuditError::fail(missing_msg));
     }

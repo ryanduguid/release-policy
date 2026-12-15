@@ -7,8 +7,8 @@
 use super::{AuditError, AuditResult, extract_zip, io_fail};
 use crate::binary_release::{MAX_ARCHIVE_BYTES, MAX_DECOMPRESSED_BYTES};
 use flate2::read::MultiGzDecoder;
-use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::fs::{File, OpenOptions};
+use std::io::{self, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) const MAX_TAR_META_BYTES: usize = 64 * 1024;
@@ -77,11 +77,24 @@ pub(crate) fn safe_dest_path(dest: &Path, raw_name: &str) -> AuditResult<PathBuf
     Ok(dest.join(rel))
 }
 
-pub(crate) fn write_member(dest: &Path, name: &str, data: &[u8]) -> AuditResult<()> {
+pub(crate) fn write_member(dest: &Path, name: &str, data: &[u8], mode: u32) -> AuditResult<()> {
     let out = safe_dest_path(dest, name)?;
     let parent = out.parent().expect("member has parent");
     std::fs::create_dir_all(parent).map_err(io_fail)?;
-    std::fs::write(&out, data).map_err(io_fail)
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(mode & 0o777);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    options
+        .open(&out)
+        .map_err(|err| AuditError::fail(format!("cannot create archive member {name}: {err}")))?
+        .write_all(data)
+        .map_err(io_fail)
 }
 
 struct BoundedReader<R> {
@@ -292,13 +305,14 @@ fn handle_tar_block(
             skip_tar_payload(stream, size, MAX_DECOMPRESSED_BYTES)?;
         }
         b'0' | 0 => {
-            let name = match state.pax_path.take().or_else(|| state.gnu_name.take()) {
+            let name = match state.pax_path.take().or(state.gnu_name.take()) {
                 Some(override_name) => override_name,
                 None => tar_header_name(block)?,
             };
             let actual_size = state.pax_size.take().unwrap_or(size);
             let data = read_tar_payload(stream, actual_size, MAX_DECOMPRESSED_BYTES)?;
-            write_member(dest, &name, &data)?;
+            let mode = parse_octal(&block[100..108])? as u32;
+            write_member(dest, &name, &data, mode)?;
         }
         _ => {
             return Err(AuditError::fail(format!(

@@ -101,7 +101,7 @@ pub(super) struct ZipCdEntry {
 /// timestamp (0x5455, 0x000a) and Unix owner (0x7875) fields are read; a ZIP64
 /// field, a Unicode path field (which renames the entry) and any other field,
 /// which some extractor may act on, are refused, as are bytes left over.
-pub(super) fn check_zip_extra(mut extra: &[u8], name: &str, archive_name: &str) -> Result<()> {
+pub(crate) fn check_zip_extra(mut extra: &[u8], name: &str, archive_name: &str) -> Result<()> {
     while !extra.is_empty() {
         if extra.len() < 4 {
             return Err(format!("{name}: trailing bytes in a ZIP extra field"));

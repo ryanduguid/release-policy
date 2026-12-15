@@ -264,6 +264,7 @@ fn resolve_uv_lock_matches_workspace_rules_and_rejects_ambiguous_or_escaped_path
     std::fs::write(link_ws.join("uv.lock"), "version = 1\n").unwrap();
     if symlink(&real_pkg, &link_ws.join("packages").join("link")) {
         let got = resolve_uv_lock(&link_ws, "packages/link").unwrap();
+        assert_eq!(resolve_uv_lock(&link_ws, "real-pkg").unwrap(), got);
         assert_eq!(
             release_policy::py::resolve(Path::new(&got)),
             release_policy::py::resolve(&link_ws.join("uv.lock"))

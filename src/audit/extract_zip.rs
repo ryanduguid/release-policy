@@ -5,7 +5,7 @@
 //! validation and local-header cross-checking for `audit-binary-canaries`.
 
 use super::{AuditError, AuditResult, extract::write_member, io_fail};
-use crate::binary_release::MAX_DECOMPRESSED_BYTES;
+use crate::binary_release::{MAX_DECOMPRESSED_BYTES, check_zip_extra};
 use flate2::read::DeflateDecoder;
 use std::io::Read;
 use std::path::Path;
@@ -89,7 +89,7 @@ fn parse_eocd(raw: &[u8]) -> AuditResult<Eocd> {
     })
 }
 
-fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>) -> AuditResult<(usize, usize)> {
+fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>, name: &str) -> AuditResult<(usize, usize)> {
     let off = meta.local_off;
     let hdr_end = checked_end(off, 30, raw.len(), "malformed ZIP local header")?;
     if &raw[off..off + 4] != b"PK\x03\x04" {
@@ -130,15 +130,17 @@ fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>) -> AuditResult<(usize, usi
             "ZIP local header disagrees with central directory",
         ));
     }
+    check_zip_extra(&raw[name_end..data_start], name, "canary archive").map_err(io_fail)?;
     Ok((data_start, data_end))
 }
 
 fn read_zip_local_data(
     raw: &[u8],
     meta: &ZipMeta<'_>,
+    name: &str,
     remaining: &mut usize,
 ) -> AuditResult<Vec<u8>> {
-    let (data_start, data_end) = check_local_header(raw, meta)?;
+    let (data_start, data_end) = check_local_header(raw, meta, name)?;
     if meta.uncomp_size > *remaining {
         return Err(AuditError::fail("ZIP archive exceeds decompression limit"));
     }
@@ -216,6 +218,7 @@ fn parse_cd_entry<'a>(
     let raw_name = &raw[hdr_end..name_end];
     let name =
         std::str::from_utf8(raw_name).map_err(|_| AuditError::fail("non-UTF-8 ZIP member name"))?;
+    check_zip_extra(&raw[name_end..extra_end], name, "canary archive").map_err(io_fail)?;
     let meta = ZipMeta {
         raw_name,
         flags,
@@ -247,10 +250,16 @@ fn extract_zip_entry(
         return Err(AuditError::fail(format!("refusing ZIP symlink: {name}")));
     }
     if name.ends_with('/') || unix_kind == 0o040000 || (ext_attr & 0x10) != 0 {
+        check_local_header(raw, &meta, name)?;
         return Ok(());
     }
-    let data = read_zip_local_data(raw, &meta, remaining)?;
-    write_member(dest, name, &data)
+    let data = read_zip_local_data(raw, &meta, name, remaining)?;
+    let mode = if unix_kind == 0 {
+        0o666
+    } else {
+        ext_attr >> 16
+    };
+    write_member(dest, name, &data, mode)
 }
 
 pub fn extract_zip_bounded(archive: &Path, dest: &Path, max_bytes: usize) -> AuditResult<()> {
@@ -273,6 +282,11 @@ pub fn extract_zip_with_limits(
     let mut remaining = max_decompressed_bytes;
     for _ in 0..eocd.total {
         extract_zip_entry(&raw, &mut cd_pos, eocd.cd_end, dest, &mut remaining)?;
+    }
+    if cd_pos != eocd.cd_end {
+        return Err(AuditError::fail(
+            "ZIP central directory entry count mismatch",
+        ));
     }
     Ok(())
 }

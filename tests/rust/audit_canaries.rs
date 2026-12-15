@@ -658,10 +658,10 @@ fn manifest_validation_rejects_missing_and_malformed_canaries() {
         assert!(!is_safe_asset_name(bad_name), "{bad_name}");
     }
     assert_eq!(
-        parse_sha256sums("abc  file.tar.gz\r\n").unwrap(),
+        parse_sha256sums("\nabc  file.tar.gz\r\n  \n").unwrap(),
         vec![("abc".into(), "file.tar.gz".into())]
     );
-    for malformed in ["\n", "onlyone\n", "abc  file.tar.gz extra\n"] {
+    for malformed in ["onlyone\n", "abc  file.tar.gz extra\n"] {
         assert!(parse_sha256sums(malformed).is_err());
     }
 }
@@ -1157,21 +1157,21 @@ fn cli_audit_binary_canaries_end_to_end() {
     assert_eq!(ok.code, 0, "stderr: {}", ok.stderr);
     assert!(ok.stdout.contains("Found 'cargo auditable' data in"));
 
-    // Also run with explicit GH env var set (fails cleanly on existing work dir after resolving).
-    let work_gh = dir.path().join("work-gh-set");
-    let db_gh = dir.path().join("db-gh-set");
-    let res_gh = cli_env(
+    // Exercise GH with a fresh work directory and the same stub expectations.
+    std::fs::remove_dir_all(&work).unwrap();
+    let selected = cli_env(
         dir.path(),
         &[
             "audit-binary-canaries",
             &manifest.to_string_lossy(),
-            &work_gh.to_string_lossy(),
-            &db_gh.to_string_lossy(),
+            &work.to_string_lossy(),
+            &db_s,
         ],
         "",
         &env_ref,
     );
-    assert_eq!(res_gh.code, 1);
+    assert_eq!(selected.code, 0, "stderr: {}", selected.stderr);
+    assert_eq!(selected.stdout, ok.stdout);
 }
 
 fn seal_tar_header(blk: &mut [u8; 512]) {
