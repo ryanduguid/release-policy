@@ -18,16 +18,19 @@ use std::time::Duration;
 use release_policy::common::sha256;
 use release_policy::pr_review::benchmark::{
     BENCHMARK_SCHEMA, BenchmarkHooks, BenchmarkOptions, PUBLICATION_CAPABILITY_NONE,
-    SNAPSHOT_KIND_BENCHMARK, SOURCE_FILES, generate_batch_id, prepare_case, review_schema,
+    SNAPSHOT_KIND_BENCHMARK, SOURCE_FILES, benchmark_python_on_path, generate_batch_id,
+    mix_entropy_file, prepare_case, resolve_python_candidates, review_schema,
     review_snapshot_python, run_benchmark_with, save_manifest,
 };
 use release_policy::pr_review::json::{canonical, digest};
 use release_policy::pr_review::policy::{chunks, validate_review, verify_snapshot};
 use release_policy::pr_review::publish::write_report;
 use release_policy::pr_review::{
-    DEFAULT_BETTERLEAKS_CONFIG, MODELS, PR_AGENT_SHA, ReviewError, read_json, write_json,
+    DEFAULT_BETTERLEAKS_CONFIG, MAX_RESPONSE_BYTES, MODELS, PR_AGENT_SHA, ReviewError, read_json,
+    write_json,
 };
 use serde_json::{Value, json};
+use sha2::Digest as _;
 use support::{cli_env, tempdir};
 
 const REPO: &str = "example/repository";
@@ -523,9 +526,39 @@ fn historical_cases_are_public_immutable_unpublished_and_support_multipage_files
     assert_eq!(big_snap["files"].as_array().unwrap().len(), 100);
 }
 
+fn with_env<T>(vars: &[(&str, Option<&str>)], body: impl FnOnce() -> T) -> T {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let saved: Vec<(&str, Option<std::ffi::OsString>)> = vars
+        .iter()
+        .map(|&(k, v)| {
+            let old = std::env::var_os(k);
+            // SAFETY: serialised by LOCK inside this test binary.
+            unsafe {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+            (k, old)
+        })
+        .collect();
+    let result = body();
+    for (k, old) in saved {
+        // SAFETY: serialised by LOCK inside this test binary.
+        unsafe {
+            match old {
+                Some(val) => std::env::set_var(k, val),
+                None => std::env::remove_var(k),
+            }
+        }
+    }
+    result
+}
+
 #[test]
 fn batch_id_save_manifest_write_report_and_python_bridge() {
-    // batch_id format & uniqueness
+    // batch_id format, uniqueness & panic-free entropy mixing
     let id1 = generate_batch_id();
     let id2 = generate_batch_id();
     assert_eq!(id1.len(), 32);
@@ -534,8 +567,55 @@ fn batch_id_save_manifest_write_report_and_python_bridge() {
     assert_ne!(id1, id2);
     assert_eq!(review_schema()["required"], json!(["review"]));
 
-    // save_manifest atomic replacement & failure leaves prior intact with no temp leftovers
     let dir = tempdir();
+    let entropy_ok = dir.path().join("entropy16.bin");
+    let entropy_short = dir.path().join("entropy4.bin");
+    fs::write(&entropy_ok, [0xA5u8; 16]).unwrap();
+    fs::write(&entropy_short, [0x01u8; 4]).unwrap();
+    let mut h1 = sha2::Sha256::new();
+    let mut h2 = sha2::Sha256::new();
+    assert!(mix_entropy_file(&mut h1, &entropy_ok));
+    assert!(!mix_entropy_file(&mut h2, &entropy_short));
+    assert!(!mix_entropy_file(
+        &mut h2,
+        &dir.path().join("missing-entropy")
+    ));
+    assert_ne!(h1.finalize(), h2.finalize());
+    #[cfg(unix)]
+    {
+        let mut hu = sha2::Sha256::new();
+        assert!(mix_entropy_file(&mut hu, Path::new("/dev/urandom")));
+    }
+
+    // resolve_python_candidates: python3-only, python-only and empty PATH fallback
+    let py3_dir = dir.path().join("py3_only");
+    let py_dir = dir.path().join("py_only");
+    let empty_dir = dir.path().join("no_py");
+    fs::create_dir_all(&py3_dir).unwrap();
+    fs::create_dir_all(&py_dir).unwrap();
+    fs::create_dir_all(&empty_dir).unwrap();
+    let py3_exe = py3_dir.join(format!("python3{}", std::env::consts::EXE_SUFFIX));
+    let py_exe = py_dir.join(format!("python{}", std::env::consts::EXE_SUFFIX));
+    fs::write(&py3_exe, b"stub").unwrap();
+    fs::write(&py_exe, b"stub").unwrap();
+    with_env(&[("PATH", Some(py3_dir.to_str().unwrap()))], || {
+        assert_eq!(
+            PathBuf::from(resolve_python_candidates(&["python3", "python"])),
+            py3_exe
+        );
+    });
+    with_env(&[("PATH", Some(py_dir.to_str().unwrap()))], || {
+        assert_eq!(
+            PathBuf::from(resolve_python_candidates(&["python3", "python"])),
+            py_exe
+        );
+    });
+    with_env(&[("PATH", Some(empty_dir.to_str().unwrap()))], || {
+        assert_eq!(resolve_python_candidates(&["python3", "python"]), "python");
+    });
+    assert!(!benchmark_python_on_path().is_empty());
+
+    // save_manifest atomic replacement & failure leaves prior intact with no temp leftovers
     let mpath = dir.path().join("manifest.json");
     save_manifest(&mpath, &json!({"state": "prior"})).unwrap();
     let prior = fs::read(&mpath).unwrap();
@@ -581,13 +661,22 @@ fn batch_id_save_manifest_write_report_and_python_bridge() {
     fs::write(
         stub_scripts.join("pr_review_agent.py"),
         format!(
-            "import json\nfrom pr_review import write_json\ndef review_snapshot(snap, policy, *, receipt_path=None):\n    if receipt_path is not None:\n        write_json(receipt_path, {{'ok': True}})\n    return json.loads({expected_rep_json:?})\n"
+            "import json, os, pathlib, sys\nfrom pr_review import write_json\ndef review_snapshot(snap, policy, *, receipt_path=None):\n    assert 'GH_TOKEN' not in os.environ\n    assert 'GITHUB_TOKEN' not in os.environ\n    assert '' not in sys.path\n    assert sys.path[0] == str(pathlib.Path(__file__).resolve().parent)\n    if receipt_path is not None:\n        write_json(receipt_path, {{'ok': True}})\n    return json.loads({expected_rep_json:?})\n"
         ),
     )
     .unwrap();
     let py = find_python();
     let receipt_p = dir.path().join("case.receipts.json");
-    let got = review_snapshot_python(&py, &stub_scripts, &snap, &policy, &receipt_p).unwrap();
+    let got = with_env(
+        &[
+            ("GH_TOKEN", Some("synthetic-gh-token-must-be-scrubbed")),
+            (
+                "GITHUB_TOKEN",
+                Some("synthetic-github-token-must-be-scrubbed"),
+            ),
+        ],
+        || review_snapshot_python(&py, &stub_scripts, &snap, &policy, &receipt_p).unwrap(),
+    );
     assert_eq!(got, report);
     assert_eq!(read_json(&receipt_p).unwrap(), json!({"ok": true}));
 
@@ -1006,6 +1095,53 @@ fn benchmark_failure_state_machine_checkpoints_and_cache_integrity() {
             fs::remove_file(&mpath).unwrap();
         }
     }
+
+    // 7. Oversized candidate source file is refused at selection before any preparation or payment
+    {
+        let (dir, cases_path, policy_path, output) = setup();
+        let mpath = output.join("manifest.json");
+        let bad_scripts = dir.path().join("oversized_scripts");
+        fs::create_dir(&bad_scripts).unwrap();
+        let huge = fs::File::create(bad_scripts.join("pr_review.py")).unwrap();
+        huge.set_len((MAX_RESPONSE_BYTES + 1) as u64).unwrap();
+        let opts = BenchmarkOptions {
+            cases_path: &cases_path,
+            policy_path: &policy_path,
+            policy_sha: &psha,
+            output: &output,
+            limit: 1,
+            offset: 0,
+            betterleaks: "scanner",
+            gitleaks_rules: Path::new("rules"),
+            betterleaks_config: Path::new(DEFAULT_BETTERLEAKS_CONFIG),
+            scripts_dir: &bad_scripts,
+            run: true,
+        };
+        let mut fetch = |_: &str| Ok(json!({}));
+        let mut scan = |_: &Value, _: &str, _: &Path, _: &Path| Ok(());
+        let mut paid_calls = 0usize;
+        let mut review = |_: &Value, _: &Value, _: &Path| {
+            paid_calls += 1;
+            Ok(json!({}))
+        };
+        let mut wr = write_report;
+        let mut sm = save_manifest;
+        let mut hooks = BenchmarkHooks {
+            fetch: &mut fetch,
+            scan: &mut scan,
+            review: &mut review,
+            write_report: &mut wr,
+            save_manifest: &mut sm,
+        };
+        assert_eq!(
+            run_benchmark_with(&opts, &mut hooks).unwrap_err().code(),
+            "oversized_candidate_source"
+        );
+        assert_eq!(paid_calls, 0);
+        let data = read_json(&mpath).unwrap();
+        assert_eq!(data["stop_stage"], json!("selection"));
+        assert_eq!(data["finished"], json!(false));
+    }
 }
 
 #[test]
@@ -1347,10 +1483,15 @@ sys.exit(b.main(sys.argv[1:]))
     .unwrap();
     fs::write(
         stub_scripts.join("pr_review_agent.py"),
-        r#"import hashlib, os
+        r#"import hashlib, os, pathlib, sys
 from pr_review import MODELS, PR_AGENT_SHA, ReviewError, chunks, digest, write_json
 
 def review_snapshot(snap, policy, *, receipt_path=None):
+    if os.environ.get("ASSERT_CLEAN_SUBPROCESS") == "1":
+        assert "GH_TOKEN" not in os.environ, "GH_TOKEN leaked to review subprocess"
+        assert "GITHUB_TOKEN" not in os.environ, "GITHUB_TOKEN leaked to review subprocess"
+        assert "" not in sys.path, "empty CWD entry leaked into sys.path"
+        assert sys.path[0] == str(pathlib.Path(__file__).resolve().parent), sys.path[0]
     if receipt_path is not None:
         write_json(receipt_path, {"stub_pr": snap["pr"], "finished": True})
     if os.environ.get("STUB_FAIL_PR") == str(snap["pr"]):
@@ -1390,11 +1531,15 @@ def review_snapshot(snap, policy, *, receipt_path=None):
     for (tag, fail_pr, expected_code) in [("run_ok", "", 0), ("run_fail_2nd", "2", 1)] {
         let py_run_dir = dir.path().join(format!("py_{tag}"));
         let rs_run_dir = dir.path().join(format!("rs_{tag}"));
-        let run_env: Vec<(&str, &str)> = if fail_pr.is_empty() {
+        let run_env_py: Vec<(&str, &str)> = if fail_pr.is_empty() {
             vec![]
         } else {
             vec![("STUB_FAIL_PR", fail_pr)]
         };
+        let mut run_env_rs = run_env_py.clone();
+        run_env_rs.push(("ASSERT_CLEAN_SUBPROCESS", "1"));
+        run_env_rs.push(("GH_TOKEN", "synthetic-gh-leak-guard"));
+        run_env_rs.push(("GITHUB_TOKEN", "synthetic-github-leak-guard"));
         let py_r = run_py(
             &stub_scripts,
             "http://127.0.0.1:9/",
@@ -1415,7 +1560,7 @@ def review_snapshot(snap, policy, *, receipt_path=None):
                 rules_path.to_str().unwrap(),
                 "--run",
             ],
-            &run_env,
+            &run_env_py,
         );
         let rs_r = run_rs(
             &[
@@ -1445,7 +1590,7 @@ def review_snapshot(snap, policy, *, receipt_path=None):
                 &rules_sha,
                 "--run",
             ],
-            &run_env,
+            &run_env_rs,
         );
         assert_eq!(rs_r.0, expected_code, "{tag}");
         assert_eq!(py_r, rs_r, "{tag}");
@@ -1463,6 +1608,59 @@ def review_snapshot(snap, policy, *, receipt_path=None):
             fs::read(py_run_dir.join("clean1.review.receipts.json")).unwrap(),
             fs::read(rs_run_dir.join("clean1.review.receipts.json")).unwrap(),
             "{tag}"
+        );
+    }
+
+    // 4b. On Unix, --run succeeds when PATH contains ONLY python3 (no `python` binary)
+    #[cfg(unix)]
+    {
+        let py3_only_bin = dir.path().join("py3_only_bin");
+        fs::create_dir(&py3_only_bin).unwrap();
+        let real_py3 = release_policy::verify_skills::program_on_path("python3").unwrap();
+        std::os::unix::fs::symlink(&real_py3, py3_only_bin.join("python3")).unwrap();
+        let rs_py3_dir = dir.path().join("rs_py3_only");
+        let py3_res = run_rs(
+            &[
+                "pr-review",
+                "benchmark",
+                "--cases",
+                controls_path.to_str().unwrap(),
+                "--policy",
+                policy_path.to_str().unwrap(),
+                "--policy-sha",
+                &psha,
+                "--output",
+                rs_py3_dir.to_str().unwrap(),
+                "--limit",
+                "1",
+                "--betterleaks",
+                scanner_exe.to_str().unwrap(),
+                "--gitleaks-rules",
+                rules_path.to_str().unwrap(),
+                "--betterleaks-config",
+                bl_cfg.to_str().unwrap(),
+                "--scripts-dir",
+                stub_scripts.to_str().unwrap(),
+                "--api-base-url",
+                "http://127.0.0.1:9/",
+                "--gitleaks-rules-sha256",
+                &rules_sha,
+                "--run",
+            ],
+            &[
+                ("PATH", py3_only_bin.to_str().unwrap()),
+                ("ASSERT_CLEAN_SUBPROCESS", "1"),
+                ("GH_TOKEN", "synthetic-gh-leak-guard"),
+                ("GITHUB_TOKEN", "synthetic-github-leak-guard"),
+            ],
+        );
+        assert_eq!(
+            py3_res,
+            (
+                0,
+                "Prepared 1 cases; human adjudication pending\n".to_owned(),
+                String::new()
+            )
         );
     }
 

@@ -15,7 +15,7 @@ use super::super::{
     ReviewError, as_json_int, field, field_str, io_runtime, is_full_sha, is_repository, read_json,
     require, runtime_err, update_context_hash, write_atomic_bytes, write_json,
 };
-use crate::py;
+use crate::{py, verify_skills};
 
 pub const SNAPSHOT_KIND_BENCHMARK: &str = "benchmark_v1";
 pub const PUBLICATION_CAPABILITY_NONE: &str = "none";
@@ -25,7 +25,7 @@ const REVIEW_SCHEMA_JSON: &str = r#"{"type":"object","additionalProperties":fals
 const PYTHON_REVIEW_RUNNER: &str = "\
 import pathlib, sys
 scripts, snap_p, policy_p, receipt_p, out_p = sys.argv[1:6]
-sys.path.insert(0, scripts)
+sys.path[:] = [scripts, *(p for p in sys.path if p)]
 from pr_review import read_json, write_json
 from pr_review_agent import review_snapshot
 report = review_snapshot(read_json(pathlib.Path(snap_p)), read_json(pathlib.Path(policy_p)), receipt_path=pathlib.Path(receipt_p))
@@ -45,17 +45,22 @@ fn hex_16(bytes: &[u8]) -> String {
     out
 }
 
-/// Generate a 32-character lowercase hexadecimal batch identifier.
-#[cfg(unix)]
-pub fn generate_batch_id() -> String {
+/// Mix 16 bytes from `path` into `hasher` when readable; returns `false` if unavailable.
+pub fn mix_entropy_file(hasher: &mut sha2::Sha256, path: &Path) -> bool {
+    use sha2::Digest;
+    use std::io::Read;
+
     let mut bytes = [0u8; 16];
-    let mut file = std::fs::File::open("/dev/urandom").expect("/dev/urandom readable");
-    std::io::Read::read_exact(&mut file, &mut bytes).expect("/dev/urandom read");
-    hex_16(&bytes)
+    let ok = std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .is_ok();
+    if ok {
+        hasher.update(bytes);
+    }
+    ok
 }
 
-/// Generate a 32-character lowercase hexadecimal batch identifier.
-#[cfg(windows)]
+/// Generate a 32-character lowercase hexadecimal batch identifier without panicking.
 pub fn generate_batch_id() -> String {
     use sha2::Digest;
     use std::collections::hash_map::RandomState;
@@ -64,6 +69,8 @@ pub fn generate_batch_id() -> String {
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let mut hasher = sha2::Sha256::new();
+    #[cfg(unix)]
+    let _ = mix_entropy_file(&mut hasher, Path::new("/dev/urandom"));
     for _ in 0..2 {
         let state = RandomState::new();
         hasher.update(state.build_hasher().finish().to_le_bytes());
@@ -73,6 +80,28 @@ pub fn generate_batch_id() -> String {
     hasher.update(COUNTER.fetch_add(1, Ordering::Relaxed).to_le_bytes());
     let digest = hasher.finalize();
     hex_16(&digest[..16])
+}
+
+/// Return the first candidate interpreter on PATH, falling back to the final name.
+pub fn resolve_python_candidates(candidates: &[&str]) -> String {
+    for &name in candidates {
+        if let Some(path) = verify_skills::program_on_path(name) {
+            return path.to_string_lossy().into_owned();
+        }
+    }
+    candidates.last().copied().unwrap_or("python").to_owned()
+}
+
+/// Resolve Python for benchmark `--run`: `python3` before `python` on Unix, `python` on Windows.
+pub fn benchmark_python_on_path() -> String {
+    #[cfg(windows)]
+    {
+        verify_skills::python_on_path()
+    }
+    #[cfg(not(windows))]
+    {
+        resolve_python_candidates(&["python3", "python"])
+    }
 }
 
 /// Atomically persist the benchmark batch manifest, preserving any prior complete projection.
@@ -141,8 +170,8 @@ fn files_page(files: &[Value], path: &str) -> Value {
         .rsplit_once('=')
         .and_then(|(_, p)| p.parse::<usize>().ok())
         .unwrap_or(1);
-    let start = (page.saturating_sub(1) * 100).min(files.len());
-    let end = (start + 100).min(files.len());
+    let start = page.saturating_sub(1).saturating_mul(100).min(files.len());
+    let end = start.saturating_add(100).min(files.len());
     Value::Array(files[start..end].to_vec())
 }
 
@@ -244,6 +273,8 @@ pub fn review_snapshot_python(
     write_json(&policy_p, policy)?;
     let resolved_scripts = py::resolve(scripts_dir);
     let status = Command::new(python)
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
         .arg("-c")
         .arg(PYTHON_REVIEW_RUNNER)
         .arg(&resolved_scripts)

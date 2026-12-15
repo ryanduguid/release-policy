@@ -7,7 +7,8 @@ use std::time::Duration;
 use clap::{Args, Subcommand};
 use release_policy::common::print;
 use release_policy::pr_review::benchmark::{
-    BenchmarkHooks, BenchmarkOptions, review_snapshot_python, run_benchmark_with, save_manifest,
+    BenchmarkHooks, BenchmarkOptions, benchmark_python_on_path, review_snapshot_python,
+    run_benchmark_with, save_manifest,
 };
 use release_policy::pr_review::capture::{CaptureOptions, run_capture};
 use release_policy::pr_review::http::HttpClient;
@@ -18,7 +19,6 @@ use release_policy::pr_review::public::{
 use release_policy::pr_review::publish::{PublishOptions, run_fail, run_publish, write_report};
 use release_policy::pr_review::scan::{SCANNER_TIMEOUT, scan_context, scan_context_with};
 use release_policy::pr_review::{DEFAULT_BETTERLEAKS_CONFIG, ReviewError, require};
-use release_policy::verify_skills;
 
 #[derive(Subcommand)]
 pub(super) enum PrReviewCommand {
@@ -349,7 +349,7 @@ fn execute_benchmark(args: BenchmarkArgs) -> Result<usize, ReviewError> {
         args.api_base_url.as_deref(),
     )?;
     let client = build_client(args.api_base_url.as_deref())?;
-    let python = verify_skills::python_on_path();
+    let python = benchmark_python_on_path();
     let opts = BenchmarkOptions {
         cases_path: &args.cases,
         policy_path: &args.policy,

@@ -12,16 +12,17 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 pub use prep::{
-    PUBLICATION_CAPABILITY_NONE, SNAPSHOT_KIND_BENCHMARK, generate_batch_id, prepare_case,
-    review_schema, review_snapshot_python, save_manifest,
+    PUBLICATION_CAPABILITY_NONE, SNAPSHOT_KIND_BENCHMARK, benchmark_python_on_path,
+    generate_batch_id, mix_entropy_file, prepare_case, resolve_python_candidates, review_schema,
+    review_snapshot_python, save_manifest,
 };
 
 use super::capture::{FetchFn, ScanFn};
 use super::json::digest;
 use super::policy::{validate_policy, verify_snapshot};
 use super::{
-    PR_AGENT_SHA, ReviewError, as_json_int, field, field_str, io_runtime, is_full_sha,
-    is_repository, read_json, require, runtime_err, write_json,
+    MAX_RESPONSE_BYTES, PR_AGENT_SHA, ReviewError, as_json_int, field, field_str, io_runtime,
+    is_full_sha, is_repository, read_bounded_bytes, read_json, require, runtime_err, write_json,
 };
 use crate::common;
 
@@ -106,7 +107,7 @@ fn initial_draft(paid_calls_requested: bool) -> Value {
     })
 }
 
-fn select_cases(opts: &BenchmarkOptions<'_>) -> Result<(Value, Vec<Value>), ReviewError> {
+fn select_cases(opts: &BenchmarkOptions<'_>) -> Result<(String, Vec<Value>), ReviewError> {
     require(
         (1..=200).contains(&opts.limit) && opts.offset >= 0,
         "invalid_benchmark_range",
@@ -139,13 +140,19 @@ fn select_cases(opts: &BenchmarkOptions<'_>) -> Result<(Value, Vec<Value>), Revi
         ids.insert(id);
     }
     require(ids.len() == slice.len(), "duplicate_benchmark_case_id")?;
-    Ok((case_manifest.clone(), slice.to_vec()))
+    let selected = slice.to_vec();
+    let benchmark_sha256 = digest(&case_manifest)?;
+    Ok((benchmark_sha256, selected))
 }
 
 fn candidate_digest(policy: &Value, scripts_dir: &Path) -> Result<String, ReviewError> {
     let mut source_sha256 = Map::new();
     for name in SOURCE_FILES {
-        let bytes = fs::read(scripts_dir.join(name)).map_err(io_runtime)?;
+        let bytes = read_bounded_bytes(&scripts_dir.join(name)).map_err(io_runtime)?;
+        require(
+            bytes.len() <= MAX_RESPONSE_BYTES,
+            "oversized_candidate_source",
+        )?;
         source_sha256.insert(name.into(), json!(common::sha256(&bytes)));
     }
     let candidate = json!({
@@ -182,7 +189,7 @@ fn build_running_draft(
     mut draft: Value,
     policy: &Value,
     opts: &BenchmarkOptions<'_>,
-    case_manifest: &Value,
+    benchmark_sha256: &str,
     cases: &[Value],
 ) -> Result<Value, ReviewError> {
     let records: Vec<Value> = cases
@@ -205,7 +212,7 @@ fn build_running_draft(
         "candidate_sha256".into(),
         json!(candidate_digest(policy, opts.scripts_dir)?),
     );
-    map.insert("benchmark_sha256".into(), json!(digest(case_manifest)?));
+    map.insert("benchmark_sha256".into(), json!(benchmark_sha256));
     map.insert("qualification".into(), json!("local_only"));
     map.insert("models".into(), field(policy, "models")?.clone());
     map.insert("records".into(), Value::Array(records));
@@ -340,8 +347,8 @@ fn execute_batch(
     }
     let policy = read_json(opts.policy_path)?;
     validate_policy(&policy)?;
-    let (case_manifest, cases) = select_cases(opts)?;
-    let draft = build_running_draft(draft, &policy, opts, &case_manifest, &cases)?;
+    let (benchmark_sha256, cases) = select_cases(opts)?;
+    let draft = build_running_draft(draft, &policy, opts, &benchmark_sha256, &cases)?;
     if let Some(prev) = previous.as_ref() {
         check_previous_config(prev, &draft, opts.policy_sha, &cases)?;
     }

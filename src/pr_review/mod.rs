@@ -166,7 +166,7 @@ pub fn check_run_attempt() -> Result<(), ReviewError> {
     require(ok, "workflow_rerun_requires_fresh_dispatch")
 }
 
-fn read_bounded_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_bounded_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
     let file = File::open(path)?;
     let mut raw = Vec::new();
     file.take((MAX_RESPONSE_BYTES + 1) as u64)
