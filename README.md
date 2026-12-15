@@ -59,15 +59,17 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
-[`v0.14.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.14.0)
-is the latest release (15 December 2026), with the same 6 executables, SBOMs,
-provenance attestations and `SHA256SUMS`. It adds native Rust `audit-lockfiles`,
-`audit-binaries`, `audit-binary-canaries`, `admitted-linkage` and
-`audit-python-deps` subcommands ([`docs/rust-cli.md`](docs/rust-cli.md)) ahead of
-workflow cut-over, expands fine-grained PAT redaction and pre-publication tag
-recheck tests, and updates pinned workflow actions and Rust dependencies.
+[`v0.15.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.15.0)
+is the latest release (16 December 2026), with the same 6 executables, SBOMs,
+provenance attestations and `SHA256SUMS`. It cuts the audit and documentation
+policy workflows over to the pinned `v0.14.0` binary and retires the 6 shell
+audit scripts plus `scripts/check_docs_policy.py` and
+`scripts/attribution_status.py`, refreshes canary evidence for the 4 tagged
+release families and adds the native Rust `pr-review` subcommands
+(`measurements`, `capture`, `publish`, `fail`, `public` and `benchmark`) ahead
+of workflow cut-over.
 
-Earlier releases from `v0.6.0` to `v0.13.0` are recorded in
+Earlier releases from `v0.6.0` to `v0.14.0` are recorded in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)

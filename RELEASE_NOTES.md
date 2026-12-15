@@ -1,3 +1,16 @@
+# v0.15.0
+
+Released 16 December 2026.
+
+No caller-facing workflow inputs, outputs or job IDs/names changed since `v0.14.0`. Callers upgrading past the retired shell audit scripts (`scripts/rustsec_lanes.sh`, `scripts/audit_lockfiles.sh`, `scripts/audit_binaries.sh`, `scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh` and `scripts/audit_python_deps.sh`) or retired Python scripts (`scripts/check_docs_policy.py` and `scripts/attribution_status.py`) must invoke the corresponding `release-policy` subcommands via `scripts/gates.sh` instead (`docs/rust-cli.md`). Existing `scripts/pr_review*.py` scripts and `pr-review` workflows stay intact for parity until a follow-up cut-over once `v0.15.0` publishes.
+
+Changes:
+
+- Cut `scripts/gates.sh` (pinning `v0.14.0` with all 6 archive and executable SHA-256 digests), `.github/workflows/release-binary.yml`, `.github/workflows/release-python.yml` and `.github/workflows/ci.yml` over to the native `release-policy` audit subcommands (`admitted-linkage`, `audit-binaries`, `audit-binary-canaries`, `audit-lockfiles` and `audit-python-deps`) and retired the 6 shell audit scripts (`scripts/rustsec_lanes.sh`, `scripts/audit_lockfiles.sh`, `scripts/audit_binaries.sh`, `scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh` and `scripts/audit_python_deps.sh`). (#417)
+- Cut `.github/workflows/docs-policy.yml` and `docs/attribution-policy-stage2.yml` over to the pinned `v0.14.0` `release-policy` binary via `scripts/gates.sh` (removing Python setup from both) and retired `scripts/check_docs_policy.py`, `scripts/attribution_status.py` and their Python test files; added `tests/rust/data/check_docs_policy_parity.json` (36 frozen parity cases) and `tests/test_docs_policy_workflow.py`. (#418)
+- Refreshed `canaries.json` with verified release evidence for all 4 tagged release families: `archive` (`accounting-excel-toolkit/v1.0.3`, run `49227498138`), `binary` (`v0.14.0`, run `49512268111`, policy `20253333217c4307e6a2d64f265a69a3627b3d30`), `python` (`aus-accounting-mcp/v0.15.0`, run `48951707199`, policy `c86cd15102fbf27987a4559ba0128053d2483f8e`) and `skills` (`v0.13.0`, run `49227410866`). (#419)
+- Added native Rust `release-policy pr-review` (alias `pr_review`) subcommands `measurements`, `capture`, `publish`, `fail`, `public` (`gate`, `capture` and `summary`) and `benchmark` porting `scripts/pr_review_measurements.py`, `scripts/pr_review_receipts.py`, `scripts/pr_review.py`, `scripts/pr_review_public.py` and `scripts/pr_review_benchmark.py` with byte-exact differential parity and zero new crate dependencies. (#420, #421, #422)
+
 # v0.14.0
 
 Released 15 December 2026.
