@@ -17,7 +17,8 @@ use super::policy::{
 use super::{
     CONTEXT, MODELS, PR_AGENT_SHA, PUBLICATION_CAPABILITY_STATUS, ReviewError,
     SNAPSHOT_KIND_INSTALLED, as_json_int, check_run_attempt, field, field_str, identity_path,
-    is_full_sha, is_repository, is_run_id, read_json, require, runtime_err, write_text_file,
+    is_full_sha, is_repository, is_run_id, read_json, require, runtime_err, write_json,
+    write_text_file,
 };
 use crate::common;
 
@@ -376,6 +377,11 @@ pub fn run_publish(
         summary.as_deref().map(Path::new),
     )?;
     Ok(())
+}
+
+pub fn write_report(path: &Path, report: &Value) -> Result<(), ReviewError> {
+    validate_generation_receipts(report)?;
+    write_json(path, report)
 }
 
 pub fn run_fail(

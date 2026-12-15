@@ -12,12 +12,14 @@ use serde_json::{Map, Value};
 
 use crate::common;
 
+pub mod benchmark;
 pub mod capture;
 pub mod http;
 pub mod json;
 pub mod measurements;
 pub mod money;
 pub mod policy;
+pub mod public;
 pub mod publish;
 pub mod receipts;
 pub mod redact;
@@ -181,13 +183,13 @@ pub fn read_json(path: &Path) -> Result<Value, ReviewError> {
     serde_json::from_str(&text).or(Err(runtime_err()))
 }
 
-fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic_bytes(path: &Path, prefix: &str, bytes: &[u8]) -> std::io::Result<()> {
     let parent = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
     };
     let mut temp = tempfile::Builder::new()
-        .prefix(".pr-review-")
+        .prefix(prefix)
         .tempfile_in(parent)?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
@@ -198,7 +200,15 @@ fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn write_json(path: &Path, value: &Value) -> Result<(), ReviewError> {
     let mut bytes = json::canonical(value)?;
     bytes.push(b'\n');
-    write_atomic_bytes(path, &bytes).map_err(io_runtime)
+    write_atomic_bytes(path, ".pr-review-", &bytes).map_err(io_runtime)
+}
+
+pub(crate) fn update_context_hash(snapshot: &mut Value) -> Result<(), ReviewError> {
+    let map = snapshot.as_object_mut().ok_or_else(runtime_err)?;
+    map.shift_remove("context_hash");
+    let hash = json::digest(&Value::Object(map.clone()))?;
+    map.insert("context_hash".into(), Value::String(hash));
+    Ok(())
 }
 
 fn write_text_inner(path: &Path, text: &str, append: bool) -> std::io::Result<()> {
