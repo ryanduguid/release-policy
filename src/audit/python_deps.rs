@@ -1,16 +1,20 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Fail-closed uv workspace lockfile resolution and OSV-Scanner orchestration.
+//! Fail-closed Python dependency audit wrapper around OSV-Scanner.
 //!
-//! Ports `scripts/audit_python_deps.sh`.
+//! Ports `scripts/audit_python_deps.sh` (delegating `--resolve-uv-lock` to
+//! `super::uv_lock`).
+
+pub use super::uv_lock::{resolve_uv_lock, workspace_glob_match};
 
 use super::{
-    AuditError, AuditResult, CommandRunner, Io, SystemRunner, io_fail, to_posix, with_stdio,
+    AuditError, AuditResult, CommandRunner, Io, SystemRunner, io_fail, run_strs, to_posix,
+    with_stdio,
 };
-use crate::{common, py};
+use crate::binary_release::resolve_path;
+use crate::common;
 use regex::Regex;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -47,232 +51,6 @@ fn is_regular_file(path: &Path) -> bool {
     !common::symlink(path) && path.is_file()
 }
 
-fn match_char_class(p: &[char], start: usize, ch: char) -> Option<(usize, bool)> {
-    let mut i = start + 1;
-    if i >= p.len() {
-        return None;
-    }
-    let negated = p[i] == '!' || p[i] == '^';
-    if negated {
-        i += 1;
-    }
-    let mut matched = false;
-    let first = i;
-    while i < p.len() {
-        if p[i] == ']' && i > first {
-            return Some((i + 1, if negated { !matched } else { matched }));
-        }
-        if i + 2 < p.len() && p[i + 1] == '-' && p[i + 2] != ']' {
-            matched |= ch >= p[i] && ch <= p[i + 2];
-            i += 3;
-        } else {
-            matched |= ch == p[i];
-            i += 1;
-        }
-    }
-    None
-}
-
-fn segment_glob_match(text: &str, pattern: &str) -> bool {
-    let t: Vec<char> = text.chars().collect();
-    let p: Vec<char> = pattern.chars().collect();
-    let mut memo: HashMap<(usize, usize), bool> = HashMap::new();
-    fn go(
-        ti: usize,
-        pi: usize,
-        t: &[char],
-        p: &[char],
-        memo: &mut HashMap<(usize, usize), bool>,
-    ) -> bool {
-        if let Some(&ans) = memo.get(&(ti, pi)) {
-            return ans;
-        }
-        let ans = if pi == p.len() {
-            ti == t.len()
-        } else if p[pi] == '*' {
-            go(ti, pi + 1, t, p, memo) || (ti < t.len() && go(ti + 1, pi, t, p, memo))
-        } else if ti < t.len() && p[pi] == '?' {
-            go(ti + 1, pi + 1, t, p, memo)
-        } else if ti < t.len() && p[pi] == '[' {
-            match match_char_class(p, pi, t[ti]) {
-                Some((next_pi, ok)) => ok && go(ti + 1, next_pi, t, p, memo),
-                None => t[ti] == '[' && go(ti + 1, pi + 1, t, p, memo),
-            }
-        } else {
-            ti < t.len() && t[ti] == p[pi] && go(ti + 1, pi + 1, t, p, memo)
-        };
-        memo.insert((ti, pi), ans);
-        ans
-    }
-    go(0, 0, &t, &p, &mut memo)
-}
-
-pub fn workspace_glob_match(rel_posix: &str, pattern: &str) -> bool {
-    let clean = pattern.trim_start_matches("./").trim_end_matches('/');
-    let path_segs: Vec<&str> = rel_posix.split('/').collect();
-    let pat_segs: Vec<&str> = clean.split('/').collect();
-    let mut memo: HashMap<(usize, usize), bool> = HashMap::new();
-    fn inner(
-        pi: usize,
-        qi: usize,
-        path_segs: &[&str],
-        pat_segs: &[&str],
-        memo: &mut HashMap<(usize, usize), bool>,
-    ) -> bool {
-        if let Some(&cached) = memo.get(&(pi, qi)) {
-            return cached;
-        }
-        let ans = if qi == pat_segs.len() {
-            pi == path_segs.len()
-        } else if pat_segs[qi] == "**" {
-            inner(pi, qi + 1, path_segs, pat_segs, memo)
-                || (pi < path_segs.len() && inner(pi + 1, qi, path_segs, pat_segs, memo))
-        } else {
-            pi < path_segs.len()
-                && segment_glob_match(path_segs[pi], pat_segs[qi])
-                && inner(pi + 1, qi + 1, path_segs, pat_segs, memo)
-        };
-        memo.insert((pi, qi), ans);
-        ans
-    }
-    inner(0, 0, &path_segs, &pat_segs, &mut memo)
-}
-
-fn parse_string_list(
-    table: &toml::map::Map<String, toml::Value>,
-    key: &str,
-    pyproject: &Path,
-) -> AuditResult<Vec<String>> {
-    let Some(value) = table.get(key) else {
-        return Ok(Vec::new());
-    };
-    let Some(items) = value.as_array() else {
-        return Err(AuditError::fail(format!(
-            "malformed [tool.uv.workspace] in {}",
-            pyproject.display()
-        )));
-    };
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-        let Some(text) = item.as_str() else {
-            return Err(AuditError::fail(format!(
-                "invalid workspace glob pattern in {}",
-                pyproject.display()
-            )));
-        };
-        out.push(text.to_owned());
-    }
-    Ok(out)
-}
-
-fn check_ancestor_workspace(
-    anc: &Path,
-    repo_root: &Path,
-    component: &Path,
-    source_dir: &str,
-) -> AuditResult<bool> {
-    let pyproject = anc.join("pyproject.toml");
-    if common::symlink(&pyproject) {
-        return Err(AuditError::fail(format!(
-            "refusing symlinked pyproject.toml: {}",
-            pyproject.display()
-        )));
-    }
-    if !pyproject.is_file() {
-        return Ok(false);
-    }
-    let text = std::fs::read_to_string(&pyproject)
-        .map_err(|e| AuditError::fail(format!("failed to parse {}: {e}", pyproject.display())))?;
-    let data: toml::Value = toml::from_str(&text)
-        .map_err(|e| AuditError::fail(format!("failed to parse {}: {e}", pyproject.display())))?;
-    let Some(ws) = data
-        .get("tool")
-        .and_then(|t| t.get("uv"))
-        .and_then(|u| u.get("workspace"))
-        .and_then(toml::Value::as_table)
-    else {
-        return Ok(false);
-    };
-    let members = parse_string_list(ws, "members", &pyproject)?;
-    let exclude = parse_string_list(ws, "exclude", &pyproject)?;
-    let rel_comp = to_posix(component.strip_prefix(anc).unwrap());
-    if exclude.iter().any(|p| workspace_glob_match(&rel_comp, p)) {
-        return Ok(false);
-    }
-    if members.iter().any(|p| workspace_glob_match(&rel_comp, p)) {
-        return Ok(true);
-    }
-    let rel_anc = anc.strip_prefix(repo_root).unwrap();
-    let rel_anc_posix = if rel_anc.as_os_str().is_empty() {
-        ".".to_owned()
-    } else {
-        to_posix(rel_anc)
-    };
-    Err(AuditError::fail(format!(
-        "ambiguous uv workspace layout: component '{source_dir}' is under \
-         workspace root '{rel_anc_posix}' but is neither listed in members nor exclude"
-    )))
-}
-
-fn find_workspace_root(
-    repo_root: &Path,
-    component: &Path,
-    source_dir: &str,
-) -> AuditResult<Option<PathBuf>> {
-    let mut cur = component;
-    while cur != repo_root {
-        cur = cur.parent().unwrap();
-        if check_ancestor_workspace(cur, repo_root, component, source_dir)? {
-            return Ok(Some(cur.to_path_buf()));
-        }
-    }
-    Ok(None)
-}
-
-pub fn resolve_uv_lock(repo_root_arg: &Path, source_dir: &str) -> AuditResult<String> {
-    let repo_root = py::resolve(repo_root_arg);
-    let component = if source_dir == "." {
-        repo_root.clone()
-    } else {
-        py::resolve(&repo_root.join(source_dir))
-    };
-    if component.strip_prefix(&repo_root).is_err() {
-        return Err(AuditError::fail(format!(
-            "component directory escapes repository root: {source_dir}"
-        )));
-    }
-    if !component.is_dir() {
-        return Err(AuditError::fail(format!(
-            "component directory does not exist: {source_dir}"
-        )));
-    }
-    let component_pyproject = component.join("pyproject.toml");
-    if common::symlink(&component_pyproject) {
-        return Err(AuditError::fail(format!(
-            "refusing symlinked pyproject.toml: {}",
-            component_pyproject.display()
-        )));
-    }
-    let (lock, missing_msg) = match find_workspace_root(&repo_root, &component, source_dir)? {
-        Some(ws) => {
-            let path = ws.join("uv.lock");
-            let msg = format!(
-                "missing or non-regular workspace uv.lock: {}",
-                path.display()
-            );
-            (path, msg)
-        }
-        None => (
-            component.join("uv.lock"),
-            format!("no regular uv.lock found for component '{source_dir}'"),
-        ),
-    };
-    if !is_regular_file(&lock) {
-        return Err(AuditError::fail(missing_msg));
-    }
-    Ok(to_posix(&lock))
-}
-
 #[cfg(unix)]
 fn is_executable_file(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -287,23 +65,33 @@ fn is_executable_file(path: &Path) -> bool {
     path.is_file()
 }
 
+fn find_candidate(candidate: &Path) -> Option<PathBuf> {
+    if is_executable_file(candidate) {
+        return Some(candidate.to_path_buf());
+    }
+    #[cfg(windows)]
+    {
+        let base = candidate.as_os_str();
+        for ext in [".exe", ".cmd", ".bat"] {
+            let mut with_ext = base.to_os_string();
+            with_ext.push(ext);
+            let p = PathBuf::from(with_ext);
+            if is_executable_file(&p) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
 pub fn find_executable(program: &str) -> Option<PathBuf> {
-    let candidate = Path::new(program);
     if program.contains('/') || (cfg!(windows) && program.contains('\\')) {
-        return is_executable_file(candidate).then(|| candidate.to_path_buf());
+        return find_candidate(Path::new(program));
     }
     let path_var = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path_var) {
-        let direct = dir.join(program);
-        if is_executable_file(&direct) {
-            return Some(direct);
-        }
-        #[cfg(windows)]
-        for ext in [".exe", ".cmd", ".bat"] {
-            let with_ext = dir.join(format!("{program}{ext}"));
-            if is_executable_file(&with_ext) {
-                return Some(with_ext);
-            }
+        if let Some(found) = find_candidate(&dir.join(program)) {
+            return Some(found);
         }
     }
     None
@@ -379,7 +167,7 @@ fn run_scanner_with_retries(
     let args = scan_args(job.config_arg, &lock_arg);
     let mut rc = 1;
     for attempt in 1..=job.policy.max_attempts {
-        let output = match runner.run(job.work, job.scanner, &args) {
+        let output = match run_strs(runner, job.work, job.scanner, &args) {
             Ok(out) => out,
             Err(err) => {
                 io.err(&format!("{}\n", err.message));
@@ -430,7 +218,7 @@ fn collect_lockfiles<'a>(
             failed.push(arg.as_str());
             continue;
         }
-        valid.push((parser, to_posix(&py::resolve(path)), arg.as_str()));
+        valid.push((parser, to_posix(&resolve_path(path)), arg.as_str()));
     }
     (valid, failed)
 }

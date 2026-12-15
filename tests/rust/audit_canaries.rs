@@ -10,14 +10,16 @@ use flate2::write::{DeflateEncoder, GzEncoder};
 use release_policy::audit::{
     AuditResult, CmdOutput, CommandRunner, Io,
     canaries::{
-        SIGNER_WORKFLOW, audit_binary_canaries_with, is_target_archive, load_binary_canaries,
-        parse_sha256sums,
+        SIGNER_WORKFLOW, audit_binary_canaries_with, is_safe_asset_name, is_target_archive,
+        load_binary_canaries, parse_sha256sums,
     },
-    extract::{extract_archive, extract_zip_bounded, find_executables, is_executable_magic},
+    extract::{extract_archive, extract_tar_gz_bounded, find_executables, is_executable_magic},
+    extract_zip::{extract_zip_bounded, extract_zip_with_limits},
     rustsec::CargoEnv,
 };
 use release_policy::common::sha256;
 use serde_json::{Value, json};
+use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use support::{FakeGh, cli_env, rule, tempdir};
@@ -152,8 +154,8 @@ impl CanaryFixture {
         let pe: &[u8] = b"MZ fabricated";
         let doc: &[u8] = b"licence\n";
 
-        // PAX tar.gz (with extended headers `x` and `g`, extra records, plus directory `5`).
-        let pax = b"18 path=example\n15 size=15\n12 mtime=1\nmalformed\n";
+        // PAX tar.gz (with strict byte-framed `x` and `g` headers, plus directory `5`).
+        let pax = b"16 path=example\n11 size=15\n11 mtime=1\n";
         write_tar_gz(
             &release.join("example-1.2.3-x86_64-unknown-linux-musl.tar.gz"),
             &[
@@ -251,11 +253,16 @@ impl MockCanaryRunner {
 }
 
 impl CommandRunner for MockCanaryRunner {
-    fn run(&mut self, _cwd: &Path, program: &str, args: &[&str]) -> AuditResult<CmdOutput> {
-        let owned: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
-        if program == "gh" {
-            self.gh_calls.push(owned);
-            match (args.first().copied(), args.get(1).copied()) {
+    fn run(&mut self, _cwd: &Path, program: &OsStr, args: &[&OsStr]) -> AuditResult<CmdOutput> {
+        let prog = program.to_string_lossy().into_owned();
+        let owned: Vec<String> = args
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        if prog == "gh" {
+            self.gh_calls.push(owned.clone());
+            match (refs.first().copied(), refs.get(1).copied()) {
                 (Some("release"), Some("view")) => {
                     let mut names: Vec<String> = std::fs::read_dir(&self.release)
                         .unwrap()
@@ -272,12 +279,12 @@ impl CommandRunner for MockCanaryRunner {
                     let mut dir = PathBuf::new();
                     let mut patterns = Vec::new();
                     let mut i = 0;
-                    while i < args.len() {
-                        if args[i] == "--dir" {
-                            dir = PathBuf::from(args[i + 1]);
+                    while i < refs.len() {
+                        if refs[i] == "--dir" {
+                            dir = PathBuf::from(refs[i + 1]);
                             i += 2;
-                        } else if args[i] == "--pattern" {
-                            patterns.push(args[i + 1]);
+                        } else if refs[i] == "--pattern" {
+                            patterns.push(refs[i + 1]);
                             i += 2;
                         } else {
                             i += 1;
@@ -297,7 +304,7 @@ impl CommandRunner for MockCanaryRunner {
                     Ok(CmdOutput::from_streams(0, String::new(), String::new()))
                 }
                 (Some("attestation"), Some("verify")) => {
-                    let subject = args[2];
+                    let subject = refs[2];
                     if self.case == "unsigned"
                         || (self.case == "unsigned-sums" && subject == "SHA256SUMS")
                     {
@@ -310,11 +317,11 @@ impl CommandRunner for MockCanaryRunner {
                         Ok(CmdOutput::from_streams(0, String::new(), String::new()))
                     }
                 }
-                _ => panic!("unexpected gh args: {args:?}"),
+                _ => panic!("unexpected gh args: {refs:?}"),
             }
         } else {
-            assert_eq!(program, "cargo-audit");
-            self.audit_calls.push(owned);
+            assert_eq!(prog, "cargo-audit");
+            self.audit_calls.push(owned.clone());
             if self.case == "advisory" {
                 return Ok(CmdOutput::from_streams(
                     1,
@@ -322,9 +329,9 @@ impl CommandRunner for MockCanaryRunner {
                     "error: 1 vulnerability found\n".into(),
                 ));
             }
-            let bin_idx = args.iter().position(|&a| a == "bin").unwrap();
+            let bin_idx = refs.iter().position(|&a| a == "bin").unwrap();
             let mut msg = String::new();
-            for bin in &args[bin_idx + 1..] {
+            for bin in &refs[bin_idx + 1..] {
                 msg.push_str(&format!(
                     "Found 'cargo auditable' data in {bin} (2 dependencies)\n"
                 ));
@@ -348,8 +355,8 @@ fn canary_audit_verifies_extracts_and_audits_all_executables() {
         out: &mut out_fn,
         err: &mut err_fn,
     };
-    let env = CargoEnv {
-        cargo_home: Some(&fx.cargo_home),
+    let env = &CargoEnv {
+        cargo_home: Some(fx.cargo_home.clone()),
         home: None,
     };
     audit_binary_canaries_with(&fx.manifest, &work, &db, env, &mut runner, &mut io).unwrap();
@@ -383,8 +390,8 @@ fn canary_audit_verifies_extracts_and_audits_all_executables() {
 #[test]
 fn canary_audit_fails_closed_on_tampered_unsigned_empty_and_malformed_inputs() {
     let fx = CanaryFixture::new();
-    let env = CargoEnv {
-        cargo_home: Some(&fx.cargo_home),
+    let env = &CargoEnv {
+        cargo_home: Some(fx.cargo_home.clone()),
         home: None,
     };
     let mut out_fn = |_: &str| {};
@@ -431,7 +438,7 @@ fn canary_audit_fails_closed_on_tampered_unsigned_empty_and_malformed_inputs() {
     // gh failure with empty stderr still fails cleanly.
     struct SilentFailRunner;
     impl CommandRunner for SilentFailRunner {
-        fn run(&mut self, _cwd: &Path, _prog: &str, _args: &[&str]) -> AuditResult<CmdOutput> {
+        fn run(&mut self, _cwd: &Path, _prog: &OsStr, _args: &[&OsStr]) -> AuditResult<CmdOutput> {
             Ok(CmdOutput::from_streams(1, String::new(), String::new()))
         }
     }
@@ -563,7 +570,7 @@ fn canary_audit_fails_closed_on_tampered_unsigned_empty_and_malformed_inputs() {
     std::fs::write(&target_arc, &orig).unwrap();
     fx.write_sums(true);
 
-    // Missing provenance bundle fails.
+    // Missing provenance bundle fails; unsafe bundle name fails before download.
     std::fs::remove_file(fx.release.join("example-1.2.3.intoto.jsonl")).unwrap();
     let mut r_nobundle = MockCanaryRunner::new(fx.release.clone(), "clean");
     let e_nobundle = audit_binary_canaries_with(
@@ -579,6 +586,23 @@ fn canary_audit_fails_closed_on_tampered_unsigned_empty_and_malformed_inputs() {
         e_nobundle
             .message
             .contains("expected one provenance bundle")
+    );
+
+    std::fs::write(fx.release.join("-evil.intoto.jsonl"), "{}\n").unwrap();
+    let mut r_badbundle = MockCanaryRunner::new(fx.release.clone(), "clean");
+    let e_badbundle = audit_binary_canaries_with(
+        &fx.manifest,
+        &fx.root.join("w-badbundle"),
+        &fx.root.join("db-badbundle"),
+        env,
+        &mut r_badbundle,
+        &mut io,
+    )
+    .unwrap_err();
+    assert!(
+        e_badbundle
+            .message
+            .contains("unsafe provenance bundle name")
     );
 }
 
@@ -623,13 +647,23 @@ fn manifest_validation_rejects_missing_and_malformed_canaries() {
     assert!(is_target_archive(
         "app-1.0.0-x86_64-unknown-linux-musl.tar.gz"
     ));
+    // Double dots inside a filename are allowed; path traversal, globs and leading `-` are not.
+    assert!(is_target_archive(
+        "foo..bar-1.0.0-x86_64-unknown-linux-musl.tar.gz"
+    ));
     assert!(!is_target_archive(
         "../app-1.0.0-x86_64-unknown-linux-musl.tar.gz"
     ));
+    for bad_name in ["", ".", "..", "-flag", "a*b", "a?b", "a[0]", "a/b", "a\\b"] {
+        assert!(!is_safe_asset_name(bad_name), "{bad_name}");
+    }
     assert_eq!(
-        parse_sha256sums("\nonlyone\nabc  file.tar.gz\r\n"),
+        parse_sha256sums("abc  file.tar.gz\r\n").unwrap(),
         vec![("abc".into(), "file.tar.gz".into())]
     );
+    for malformed in ["\n", "onlyone\n", "abc  file.tar.gz extra\n"] {
+        assert!(parse_sha256sums(malformed).is_err());
+    }
 }
 
 #[test]
@@ -839,6 +873,7 @@ fn extractor_handles_formats_and_refuses_unsafe_or_corrupt_archives() {
 
     let mut bad_crc = build_zip(&[("a", b"hi", 0, 0)]);
     let cd_sig = bad_crc.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    bad_crc[14] ^= 0xFF;
     bad_crc[cd_sig + 16] ^= 0xFF;
     let p_crc = dir.path().join("bad-crc.zip");
     std::fs::write(&p_crc, &bad_crc).unwrap();
@@ -847,6 +882,21 @@ fn extractor_handles_formats_and_refuses_unsafe_or_corrupt_archives() {
             .unwrap_err()
             .message
             .contains("checksum")
+    );
+
+    let mut mismatch_cd = build_zip(&[("a", b"hi", 0, 0)]);
+    let cd_m = mismatch_cd
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .unwrap();
+    mismatch_cd[cd_m + 16] ^= 0xFF;
+    let p_mismatch = dir.path().join("mismatch-cd.zip");
+    std::fs::write(&p_mismatch, &mismatch_cd).unwrap();
+    assert!(
+        extract_archive(&p_mismatch, &d_pref)
+            .unwrap_err()
+            .message
+            .contains("disagrees with central directory")
     );
 
     let mut bad_local = build_zip(&[("a", b"hi", 0, 0)]);
@@ -1122,4 +1172,324 @@ fn cli_audit_binary_canaries_end_to_end() {
         &env_ref,
     );
     assert_eq!(res_gh.code, 1);
+}
+
+fn seal_tar_header(blk: &mut [u8; 512]) {
+    blk[148..156].fill(b' ');
+    let sum: u32 = blk.iter().map(|&b| u32::from(b)).sum();
+    blk[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+}
+
+fn write_gz_bytes(path: &Path, raw: &[u8]) {
+    let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+    enc.write_all(raw).unwrap();
+    std::fs::write(path, enc.finish().unwrap()).unwrap();
+}
+
+#[test]
+fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
+    let dir = tempdir();
+    let dest = dir.path().join("out");
+    std::fs::create_dir(&dest).unwrap();
+
+    // 1. Tar OOM DoS: huge octal size rejected before allocation.
+    let mut oom_hdr = tar_header("huge", "", b'0', 0);
+    oom_hdr[124..136].copy_from_slice(b"77777777777\0");
+    seal_tar_header(&mut oom_hdr);
+    let p_oom = dir.path().join("oom.tar.gz");
+    write_gz_bytes(&p_oom, &oom_hdr);
+    assert!(
+        extract_archive(&p_oom, &dest)
+            .unwrap_err()
+            .message
+            .contains("size limit")
+    );
+
+    // 2. Tar metadata cap: PAX global header > 64 KiB rejected by skip_tar_payload.
+    let mut big_g = tar_header("g", "", b'g', 70 * 1024);
+    seal_tar_header(&mut big_g);
+    let p_bigg = dir.path().join("big-g.tar.gz");
+    write_gz_bytes(&p_bigg, &big_g);
+    assert!(
+        extract_archive(&p_bigg, &dest)
+            .unwrap_err()
+            .message
+            .contains("size limit")
+    );
+
+    // Truncated skip_tar_payload (directory with non-zero size and no data).
+    let trunc_dir = tar_header("d/", "", b'5', 512);
+    let p_tdir = dir.path().join("trunc-dir.tar.gz");
+    write_gz_bytes(&p_tdir, &trunc_dir);
+    assert!(
+        extract_archive(&p_tdir, &dest)
+            .unwrap_err()
+            .message
+            .contains("truncated tar member")
+    );
+
+    // 3. Tar BoundedReader reports decompression limit (not truncated).
+    let p_lim = dir.path().join("lim.tar.gz");
+    write_tar_gz(&p_lim, &[("a", "", b'0', &[b'x'; 2048])]);
+    assert!(
+        extract_tar_gz_bounded(&p_lim, &dest, 1024)
+            .unwrap_err()
+            .message
+            .contains("decompression limit")
+    );
+
+    // 4. Corrupted gzip trailer after EOF zero block fails when draining stream.
+    let p_crc_gz = dir.path().join("bad-gz-crc.tar.gz");
+    write_tar_gz(&p_crc_gz, &[("a", "", b'0', b"ok")]);
+    let mut gz_bytes = std::fs::read(&p_crc_gz).unwrap();
+    let last = gz_bytes.len() - 5;
+    gz_bytes[last] ^= 0xFF;
+    std::fs::write(&p_crc_gz, &gz_bytes).unwrap();
+    assert!(extract_archive(&p_crc_gz, &dest).is_err());
+
+    // 5. Dangling PAX header at EOF fails.
+    let p_dangling = dir.path().join("dangling.tar.gz");
+    write_tar_gz(&p_dangling, &[("PaxHeaders/x", "", b'x', b"10 path=a\n")]);
+    assert!(
+        extract_archive(&p_dangling, &dest)
+            .unwrap_err()
+            .message
+            .contains("dangling tar extended header")
+    );
+
+    // 6. Strict byte-framed PAX parsing rejects malformed records and bad/overflowing size=.
+    for (idx, pax_raw) in [
+        &b"no-space\n"[..],
+        &b"\xFF path=a\n"[..],
+        &b"abc path=a\n"[..],
+        &b"99 path=a\n"[..],
+        &b"10 path=ax"[..],
+        &b"7 \xFF\xFE=a\n"[..],
+        &b"11 noequal\n"[..],
+        &b"12 size=+10\n"[..],
+        &b"34 size=9999999999999999999999999\n"[..],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let p = dir.path().join(format!("bad-pax-{idx}.tar.gz"));
+        write_tar_gz(&p, &[("PaxHeaders/x", "", b'x', pax_raw)]);
+        assert!(extract_archive(&p, &dest).is_err(), "pax case {idx}");
+    }
+
+    // 7. Non-USTAR header ignores garbage in [345..500], PAX overrides non-UTF-8 legacy name,
+    // repeated ././ is stripped, leading `+` octal refused, non-graphic typeflag formatted as hex.
+    let mut non_ustar = tar_header("././plain", "ignored-prefix", b'0', 2);
+    non_ustar[257..263].copy_from_slice(b"ustar ");
+    seal_tar_header(&mut non_ustar);
+    let mut raw_nu = Vec::new();
+    raw_nu.extend_from_slice(&non_ustar);
+    raw_nu.extend_from_slice(b"hi");
+    raw_nu.resize(raw_nu.len() + 510, 0);
+    // Add a PAX-overridden entry whose legacy 100-byte name contains invalid UTF-8.
+    push_tar_entry(&mut raw_nu, "PaxHeaders/u", "", b'x', b"16 path=frompax\n");
+    let mut bad_legacy = tar_header("x", "", b'0', 2);
+    bad_legacy[0] = 0xFF;
+    seal_tar_header(&mut bad_legacy);
+    raw_nu.extend_from_slice(&bad_legacy);
+    raw_nu.extend_from_slice(b"ok");
+    raw_nu.resize(raw_nu.len() + 510, 0);
+    raw_nu.resize(raw_nu.len() + 1024, 0);
+    let p_nu = dir.path().join("non-ustar.tar.gz");
+    write_gz_bytes(&p_nu, &raw_nu);
+    extract_archive(&p_nu, &dest).unwrap();
+    assert_eq!(std::fs::read(dest.join("plain")).unwrap(), b"hi");
+    assert_eq!(std::fs::read(dest.join("frompax")).unwrap(), b"ok");
+
+    let mut plus_oct = tar_header("a", "", b'0', 0);
+    plus_oct[124..136].copy_from_slice(b"+0000000001\0");
+    seal_tar_header(&mut plus_oct);
+    let p_plus = dir.path().join("plus-oct.tar.gz");
+    write_gz_bytes(&p_plus, &plus_oct);
+    assert!(
+        extract_archive(&p_plus, &dest)
+            .unwrap_err()
+            .message
+            .contains("octal")
+    );
+
+    let mut ctrl_flag = tar_header("a", "", 0x01, 0);
+    seal_tar_header(&mut ctrl_flag);
+    let p_ctrl = dir.path().join("ctrl-flag.tar.gz");
+    write_gz_bytes(&p_ctrl, &ctrl_flag);
+    assert!(
+        extract_archive(&p_ctrl, &dest)
+            .unwrap_err()
+            .message
+            .contains("0x01")
+    );
+
+    // 8. ZIP overlapping bomb fails cumulative decompression limit.
+    let mut bomb = build_zip(&[("a", b"0123456789", 0, 0), ("b", b"0123456789", 0, 0)]);
+    let p_bomb = dir.path().join("bomb.zip");
+    std::fs::write(&p_bomb, &bomb).unwrap();
+    assert!(
+        extract_zip_with_limits(&p_bomb, &dest, 4096, 15)
+            .unwrap_err()
+            .message
+            .contains("decompression limit")
+    );
+    bomb.push(0); // trailing byte after EOCD
+    let p_trail = dir.path().join("trail.zip");
+    std::fs::write(&p_trail, &bomb).unwrap();
+    assert!(
+        extract_archive(&p_trail, &dest)
+            .unwrap_err()
+            .message
+            .contains("trailing bytes")
+    );
+
+    // 9. ZIP64 locator, multi-disk, ZIP64 EOCD & CD sentinels, encrypted entry, Unix/DOS dirs.
+    let z64_loc = build_zip(&[("a", b"x", 0, 0)]);
+    let eocd_pos = z64_loc
+        .windows(4)
+        .rposition(|w| w == b"PK\x05\x06")
+        .unwrap();
+    let mut with_loc = Vec::new();
+    with_loc.extend_from_slice(&z64_loc[..eocd_pos]);
+    with_loc.extend_from_slice(b"PK\x06\x07");
+    with_loc.extend_from_slice(&[0u8; 16]);
+    with_loc.extend_from_slice(&z64_loc[eocd_pos..]);
+    let p_z64l = dir.path().join("z64loc.zip");
+    std::fs::write(&p_z64l, &with_loc).unwrap();
+    assert!(
+        extract_archive(&p_z64l, &dest)
+            .unwrap_err()
+            .message
+            .contains("ZIP64")
+    );
+
+    let mut multidisk = build_zip(&[("a", b"x", 0, 0)]);
+    let eo = multidisk
+        .windows(4)
+        .rposition(|w| w == b"PK\x05\x06")
+        .unwrap();
+    multidisk[eo + 4] = 1;
+    let p_md = dir.path().join("md.zip");
+    std::fs::write(&p_md, &multidisk).unwrap();
+    assert!(
+        extract_archive(&p_md, &dest)
+            .unwrap_err()
+            .message
+            .contains("multi-disk")
+    );
+
+    let mut z64_tot = build_zip(&[("a", b"x", 0, 0)]);
+    let eo2 = z64_tot
+        .windows(4)
+        .rposition(|w| w == b"PK\x05\x06")
+        .unwrap();
+    z64_tot[eo2 + 8..eo2 + 12].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]);
+    let p_z64t = dir.path().join("z64tot.zip");
+    std::fs::write(&p_z64t, &z64_tot).unwrap();
+    assert!(
+        extract_archive(&p_z64t, &dest)
+            .unwrap_err()
+            .message
+            .contains("ZIP64")
+    );
+
+    let mut z64_cd = build_zip(&[("a", b"x", 0, 0)]);
+    let cd_p = z64_cd.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    z64_cd[cd_p + 20..cd_p + 24].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    let p_z64cd = dir.path().join("z64cd.zip");
+    std::fs::write(&p_z64cd, &z64_cd).unwrap();
+    assert!(
+        extract_archive(&p_z64cd, &dest)
+            .unwrap_err()
+            .message
+            .contains("ZIP64")
+    );
+
+    let mut enc_zip = build_zip(&[("a", b"x", 0, 0)]);
+    let cd_e = enc_zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    enc_zip[cd_e + 8] |= 1;
+    let p_enc = dir.path().join("enc.zip");
+    std::fs::write(&p_enc, &enc_zip).unwrap();
+    assert!(
+        extract_archive(&p_enc, &dest)
+            .unwrap_err()
+            .message
+            .contains("encrypted")
+    );
+
+    // Directory entries via Unix mode (0o040755) and DOS attr (0x10) without trailing `/` skipped.
+    let dir_attrs = build_zip(&[
+        ("unixdir", b"", 0, 0o040755 << 16),
+        ("dosdir", b"", 0, 0x10),
+        ("real.txt", b"ok", 0, 0),
+    ]);
+    let p_da = dir.path().join("dir-attrs.zip");
+    std::fs::write(&p_da, &dir_attrs).unwrap();
+    extract_archive(&p_da, &dest).unwrap();
+    assert!(!dest.join("unixdir").exists());
+    assert!(!dest.join("dosdir").exists());
+    assert_eq!(std::fs::read(dest.join("real.txt")).unwrap(), b"ok");
+
+    // 10. Data descriptor bit (flags & 0x0008), stored comp!=uncomp, deflate unconsumed bytes.
+    let mut dd_zip = build_zip(&[("dd.txt", b"hello", 8, 0)]);
+    let cd_dd = dd_zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    dd_zip[6] |= 0x08;
+    dd_zip[14..26].fill(0);
+    dd_zip[cd_dd + 8] |= 0x08;
+    let p_dd = dir.path().join("dd.zip");
+    std::fs::write(&p_dd, &dd_zip).unwrap();
+    extract_archive(&p_dd, &dest).unwrap();
+    assert_eq!(std::fs::read(dest.join("dd.txt")).unwrap(), b"hello");
+
+    let mut stored_bad = build_zip(&[("s", b"hi", 0, 0)]);
+    let cd_sb = stored_bad
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .unwrap();
+    stored_bad[22..26].copy_from_slice(&3u32.to_le_bytes());
+    stored_bad[cd_sb + 24..cd_sb + 28].copy_from_slice(&3u32.to_le_bytes());
+    let p_sb = dir.path().join("stored-bad.zip");
+    std::fs::write(&p_sb, &stored_bad).unwrap();
+    assert!(
+        extract_archive(&p_sb, &dest)
+            .unwrap_err()
+            .message
+            .contains("stored member size mismatch")
+    );
+
+    // Deflate stream with 1 extra trailing byte inside comp_size fails total_in check.
+    let def_extra = build_zip(&[("d", b"hello", 8, 0)]);
+    let cd_de = def_extra
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .unwrap();
+    let old_comp = u32::from_le_bytes(def_extra[18..22].try_into().unwrap());
+    let new_comp = old_comp + 1;
+    let eocd_de = def_extra
+        .windows(4)
+        .rposition(|w| w == b"PK\x05\x06")
+        .unwrap();
+    let mut patched = Vec::new();
+    patched.extend_from_slice(&def_extra[..cd_de]);
+    patched.push(0xAA); // trailing byte inside compressed payload
+    let new_cd_off = patched.len() as u32;
+    patched.extend_from_slice(&def_extra[cd_de..eocd_de]);
+    patched.extend_from_slice(&def_extra[eocd_de..]);
+    patched[18..22].copy_from_slice(&new_comp.to_le_bytes());
+    let ncd = new_cd_off as usize;
+    patched[ncd + 20..ncd + 24].copy_from_slice(&new_comp.to_le_bytes());
+    let neocd = patched
+        .windows(4)
+        .rposition(|w| w == b"PK\x05\x06")
+        .unwrap();
+    patched[neocd + 16..neocd + 20].copy_from_slice(&new_cd_off.to_le_bytes());
+    let p_de = dir.path().join("def-extra.zip");
+    std::fs::write(&p_de, &patched).unwrap();
+    assert!(
+        extract_archive(&p_de, &dest)
+            .unwrap_err()
+            .message
+            .contains("did not consume")
+    );
 }

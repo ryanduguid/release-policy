@@ -9,6 +9,7 @@ use release_policy::audit::{
     linkage::{DEFAULT_TOOLCHAIN, admitted_linkage_with},
 };
 use serde_json::json;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use support::{FakeGh, cli_env, rule, tempdir};
 
@@ -31,13 +32,16 @@ impl ScriptedRunner {
 }
 
 impl CommandRunner for ScriptedRunner {
-    fn run(&mut self, cwd: &Path, program: &str, args: &[&str]) -> AuditResult<CmdOutput> {
-        self.calls.push((
-            cwd.to_path_buf(),
-            program.to_owned(),
-            args.iter().map(|s| (*s).to_owned()).collect(),
-        ));
-        (self.responder)(cwd, program, args)
+    fn run(&mut self, cwd: &Path, program: &OsStr, args: &[&OsStr]) -> AuditResult<CmdOutput> {
+        let prog = program.to_string_lossy().into_owned();
+        let owned: Vec<String> = args
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        self.calls
+            .push((cwd.to_path_buf(), prog.clone(), owned.clone()));
+        (self.responder)(cwd, &prog, &refs)
     }
 }
 
@@ -539,9 +543,23 @@ fn cli_admitted_linkage_runs_end_to_end_with_stub_toolchain() {
     }
     let env_ref: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
 
-    // Missing args exits 64.
+    // Missing args exits 64; unrequested --toolchain flag is rejected by clap (exit 2).
     let usage = cli_env(dir.path(), &["admitted_linkage", "extracted"], "", &env_ref);
     assert_eq!(usage.code, 64);
+    let bad_flag = cli_env(
+        dir.path(),
+        &[
+            "admitted-linkage",
+            "--toolchain",
+            "1.99.1",
+            "extracted",
+            "app",
+            "x86_64-apple-darwin",
+        ],
+        "",
+        &env_ref,
+    );
+    assert_eq!(bad_flag.code, 2);
 
     // Relative extracted path with both Linux and macOS targets succeeds.
     let ok = cli_env(

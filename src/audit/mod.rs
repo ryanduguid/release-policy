@@ -6,11 +6,17 @@
 
 pub mod canaries;
 pub mod extract;
+pub mod extract_zip;
 pub mod linkage;
 pub mod python_deps;
 pub mod rustsec;
+pub mod uv_lock;
 
 use crate::common;
+use sha2::{Digest, Sha256};
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -77,13 +83,13 @@ impl CmdOutput {
 }
 
 pub trait CommandRunner {
-    fn run(&mut self, cwd: &Path, program: &str, args: &[&str]) -> AuditResult<CmdOutput>;
+    fn run(&mut self, cwd: &Path, program: &OsStr, args: &[&OsStr]) -> AuditResult<CmdOutput>;
 }
 
 pub struct SystemRunner;
 
 impl CommandRunner for SystemRunner {
-    fn run(&mut self, cwd: &Path, program: &str, args: &[&str]) -> AuditResult<CmdOutput> {
+    fn run(&mut self, cwd: &Path, program: &OsStr, args: &[&OsStr]) -> AuditResult<CmdOutput> {
         let actual = resolve_program(program);
         let out = Command::new(&actual)
             .args(args)
@@ -101,14 +107,24 @@ impl CommandRunner for SystemRunner {
     }
 }
 
-fn resolve_program(program: &str) -> std::ffi::OsString {
-    if program == "gh" {
+fn resolve_program(program: &OsStr) -> OsString {
+    if program == OsStr::new("gh") {
         std::env::var_os("GH")
             .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| "gh".into())
+            .unwrap_or_else(|| OsString::from("gh"))
     } else {
-        program.into()
+        program.to_os_string()
     }
+}
+
+pub(crate) fn run_strs(
+    runner: &mut dyn CommandRunner,
+    cwd: &Path,
+    program: &str,
+    args: &[&str],
+) -> AuditResult<CmdOutput> {
+    let os_args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+    runner.run(cwd, OsStr::new(program), &os_args)
 }
 
 pub struct Io<'a> {
@@ -148,6 +164,28 @@ pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
 
 pub(crate) fn home_dir() -> Option<PathBuf> {
     env_path("HOME").or_else(|| env_path("USERPROFILE"))
+}
+
+pub(crate) fn starts_with_hyphen(path: &Path) -> bool {
+    path.as_os_str().as_encoded_bytes().starts_with(b"-")
+}
+
+pub(crate) fn file_sha256(path: &Path) -> AuditResult<String> {
+    let mut file = File::open(path).map_err(io_fail)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).map_err(io_fail)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 #[cfg(windows)]

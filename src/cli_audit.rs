@@ -37,9 +37,6 @@ pub(super) struct AuditBinaryCanariesArgs {
 
 #[derive(Args)]
 pub(super) struct AdmittedLinkageArgs {
-    /// Pinned Rust toolchain channel for llvm-readobj (default 1.99.1)
-    #[arg(long)]
-    toolchain: Option<String>,
     /// Directory holding one subdirectory per target
     extracted_root: Option<PathBuf>,
     /// Space-separated executable names
@@ -138,7 +135,7 @@ fn run_audit(command: AuditCommand) -> AuditResult<()> {
                     "usage: release-policy admitted-linkage EXTRACTED_ROOT BINARY TARGET...",
                 ));
             };
-            linkage::admitted_linkage(&root, &binary, &a.targets, a.toolchain.as_deref())
+            linkage::admitted_linkage(&root, &binary, &a.targets)
         }
         AuditCommand::PythonDeps(a) => run_python_deps(a),
     }

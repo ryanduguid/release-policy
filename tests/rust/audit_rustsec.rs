@@ -13,6 +13,7 @@ use release_policy::audit::{
     },
 };
 use serde_json::json;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use support::{FakeGh, cli_env, rule, tempdir};
 
@@ -35,13 +36,16 @@ impl ScriptedRunner {
 }
 
 impl CommandRunner for ScriptedRunner {
-    fn run(&mut self, cwd: &Path, program: &str, args: &[&str]) -> AuditResult<CmdOutput> {
-        self.calls.push((
-            cwd.to_path_buf(),
-            program.to_owned(),
-            args.iter().map(|s| (*s).to_owned()).collect(),
-        ));
-        (self.responder)(cwd, program, args)
+    fn run(&mut self, cwd: &Path, program: &OsStr, args: &[&OsStr]) -> AuditResult<CmdOutput> {
+        let prog = program.to_string_lossy().into_owned();
+        let owned: Vec<String> = args
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        self.calls
+            .push((cwd.to_path_buf(), prog.clone(), owned.clone()));
+        (self.responder)(cwd, &prog, &refs)
     }
 }
 
@@ -82,9 +86,9 @@ fn refuse_unsafe_setup_blocks_existing_db_and_audit_toml() {
     // Clean setup passes.
     refuse_unsafe_setup(
         &db,
-        CargoEnv {
-            cargo_home: Some(&cargo_home),
-            home: Some(&home),
+        &CargoEnv {
+            cargo_home: Some(cargo_home.clone()),
+            home: Some(home.clone()),
         },
     )
     .unwrap();
@@ -93,9 +97,9 @@ fn refuse_unsafe_setup_blocks_existing_db_and_audit_toml() {
     std::fs::write(home.join(".cargo").join("audit.toml"), "").unwrap();
     let err = refuse_unsafe_setup(
         &db,
-        CargoEnv {
+        &CargoEnv {
             cargo_home: None,
-            home: Some(&home),
+            home: Some(home.clone()),
         },
     )
     .unwrap_err();
@@ -106,8 +110,8 @@ fn refuse_unsafe_setup_blocks_existing_db_and_audit_toml() {
     std::fs::write(cargo_home.join("audit.toml"), "").unwrap();
     let err = refuse_unsafe_setup(
         &db,
-        CargoEnv {
-            cargo_home: Some(&cargo_home),
+        &CargoEnv {
+            cargo_home: Some(cargo_home.clone()),
             home: None,
         },
     )
@@ -120,8 +124,8 @@ fn refuse_unsafe_setup_blocks_existing_db_and_audit_toml() {
     std::fs::create_dir(&db).unwrap();
     let err = refuse_unsafe_setup(
         &db,
-        CargoEnv {
-            cargo_home: Some(&cargo_home),
+        &CargoEnv {
+            cargo_home: Some(cargo_home),
             home: None,
         },
     )
@@ -131,7 +135,7 @@ fn refuse_unsafe_setup_blocks_existing_db_and_audit_toml() {
 
     // Neither CARGO_HOME nor HOME set falls back cleanly to relative .cargo/audit.toml.
     let fresh = dir.path().join("fresh-db");
-    refuse_unsafe_setup(&fresh, CargoEnv::default()).unwrap();
+    refuse_unsafe_setup(&fresh, &CargoEnv::default()).unwrap();
 }
 
 #[test]
@@ -160,8 +164,8 @@ fn audit_lockfiles_audits_all_files_in_empty_dir_and_aggregates_failures() {
     std::fs::write(&lf2, "version = 4\n").unwrap();
     let cargo_home = dir.path().join("cargo-home");
     std::fs::create_dir(&cargo_home).unwrap();
-    let env = CargoEnv {
-        cargo_home: Some(&cargo_home),
+    let env = &CargoEnv {
+        cargo_home: Some(cargo_home),
         home: None,
     };
 
@@ -297,6 +301,21 @@ fn audit_lockfiles_audits_all_files_in_empty_dir_and_aggregates_failures() {
     assert_eq!(err_missing.code, 64);
     assert!(err_missing.message.contains("no such lockfile"));
 
+    // Hyphen-led DB path rejected to prevent option injection.
+    assert_eq!(
+        audit_lockfiles_with(
+            "change",
+            Path::new("-injected"),
+            std::slice::from_ref(&lf1),
+            env,
+            &mut runner4,
+            &mut io4,
+        )
+        .unwrap_err()
+        .code,
+        64
+    );
+
     // Relative DB path is resolved cleanly, and uncreatable DB parent fails cleanly.
     let blocker = dir.path().join("blocker-file");
     std::fs::write(&blocker, b"x").unwrap();
@@ -329,8 +348,8 @@ fn audit_binaries_checks_exit_yanked_and_embedded_data() {
     let dir = tempdir();
     let cargo_home = dir.path().join("cargo-home");
     std::fs::create_dir(&cargo_home).unwrap();
-    let env = CargoEnv {
-        cargo_home: Some(&cargo_home),
+    let env = &CargoEnv {
+        cargo_home: Some(cargo_home),
         home: None,
     };
     let b1 = dir.path().join("tool");
@@ -424,18 +443,64 @@ fn audit_binaries_checks_exit_yanked_and_embedded_data() {
     .unwrap_err();
     assert_eq!(err_fail.code, 1);
 
-    // Invalid lane / empty binaries -> 64.
+    // Invalid lane, empty binaries, relative/hyphen-led binary, and hyphen-led DB -> 64.
     let mut runner_unused = ScriptedRunner::new(|_, _, _| unreachable!());
     assert_eq!(
-        audit_binaries_with("change", &db, &[b1], env, &mut runner_unused, &mut io)
-            .unwrap_err()
-            .code,
+        audit_binaries_with(
+            "change",
+            &db,
+            std::slice::from_ref(&b1),
+            env,
+            &mut runner_unused,
+            &mut io
+        )
+        .unwrap_err()
+        .code,
         64
     );
     assert_eq!(
         audit_binaries_with("release", &db, &[], env, &mut runner_unused, &mut io)
             .unwrap_err()
             .code,
+        64
+    );
+    assert_eq!(
+        audit_binaries_with(
+            "release",
+            &db,
+            &[PathBuf::from("relative-bin")],
+            env,
+            &mut runner_unused,
+            &mut io
+        )
+        .unwrap_err()
+        .code,
+        64
+    );
+    assert_eq!(
+        audit_binaries_with(
+            "release",
+            &db,
+            &[PathBuf::from("-injected")],
+            env,
+            &mut runner_unused,
+            &mut io
+        )
+        .unwrap_err()
+        .code,
+        64
+    );
+    assert_eq!(
+        audit_binaries_with(
+            "release",
+            Path::new("-db"),
+            std::slice::from_ref(&b1),
+            env,
+            &mut runner_unused,
+            &mut io
+        )
+        .unwrap_err()
+        .code,
         64
     );
 }

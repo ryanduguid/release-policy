@@ -6,13 +6,14 @@
 //! Ports `scripts/audit_binary_canaries.sh`.
 
 use super::{
-    AuditError, AuditResult, CommandRunner, Io, SystemRunner, env_path, extract, home_dir, io_fail,
+    AuditError, AuditResult, CommandRunner, Io, SystemRunner, extract, file_sha256, io_fail,
     rustsec::{self, CargoEnv},
     with_stdio,
 };
 use crate::binary_release::TARGETS;
-use crate::common::{REPOSITORY, SEMVER, SHA, full, read_bytes, sha256};
+use crate::common::{REPOSITORY, SEMVER, SHA, full, read_bytes};
 use serde_json::Value;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 pub const SIGNER_WORKFLOW: &str = "ryanduguid/release-policy/.github/workflows/release-binary.yml";
@@ -86,26 +87,33 @@ pub fn load_binary_canaries(manifest: &Path) -> AuditResult<Vec<Canary>> {
     Ok(canaries)
 }
 
-pub fn is_target_archive(name: &str) -> bool {
-    let safe = !name.is_empty()
-        && !name.contains('/')
-        && !name.contains('\\')
-        && !name.contains("..")
-        && !name.contains('\0');
-    safe && TARGETS
-        .iter()
-        .any(|t| name.ends_with(&format!("-{}{}", t.triple, t.suffix)))
+pub fn is_safe_asset_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.starts_with('-')
+        && !name.contains(['/', '\\', '\0', '*', '?', '[', ']'])
 }
 
-pub fn parse_sha256sums(text: &str) -> Vec<(String, String)> {
+pub fn is_target_archive(name: &str) -> bool {
+    is_safe_asset_name(name)
+        && TARGETS
+            .iter()
+            .any(|t| name.ends_with(&format!("-{}{}", t.triple, t.suffix)))
+}
+
+pub fn parse_sha256sums(text: &str) -> AuditResult<Vec<(String, String)>> {
     let mut pairs = Vec::new();
     for raw_line in text.lines() {
-        let mut parts = raw_line.trim_end_matches('\r').split_whitespace();
-        if let (Some(digest), Some(name)) = (parts.next(), parts.next()) {
-            pairs.push((digest.to_owned(), name.to_owned()));
+        let parts: Vec<&str> = raw_line.trim_end_matches('\r').split_whitespace().collect();
+        if parts.len() != 2 {
+            return Err(AuditError::fail(format!(
+                "malformed SHA256SUMS line: {raw_line}"
+            )));
         }
+        pairs.push((parts[0].to_owned(), parts[1].to_owned()));
     }
-    pairs
+    Ok(pairs)
 }
 
 struct GhCtx<'a, 'b> {
@@ -116,19 +124,28 @@ struct GhCtx<'a, 'b> {
 }
 
 impl GhCtx<'_, '_> {
-    fn run_gh(&mut self, args: &[&str]) -> AuditResult<String> {
-        let out = self.runner.run(self.release_dir, "gh", args)?;
+    fn run_gh_os(&mut self, args: &[&OsStr]) -> AuditResult<String> {
+        let out = self.runner.run(self.release_dir, OsStr::new("gh"), args)?;
         if out.code != 0 {
             if !out.stderr.is_empty() {
                 self.io.err(&out.stderr);
             }
+            let rendered: Vec<String> = args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
             return Err(AuditError::fail(format!(
                 "gh {} failed with exit status {}",
-                args.join(" "),
+                rendered.join(" "),
                 out.code
             )));
         }
         Ok(out.stdout)
+    }
+
+    fn run_gh(&mut self, args: &[&str]) -> AuditResult<String> {
+        let os_args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        self.run_gh_os(&os_args)
     }
 
     fn verify_attestation(&mut self, subject: &str, bundle: &str) -> AuditResult<()> {
@@ -155,21 +172,20 @@ impl GhCtx<'_, '_> {
     }
 
     fn download(&mut self, patterns: &[&str]) -> AuditResult<()> {
-        let release_str = self.release_dir.to_string_lossy().into_owned();
-        let mut args = vec![
-            "release",
-            "download",
-            &self.canary.tag,
-            "--repo",
-            &self.canary.repository,
-            "--dir",
-            &release_str,
+        let mut args: Vec<&OsStr> = vec![
+            OsStr::new("release"),
+            OsStr::new("download"),
+            OsStr::new(&self.canary.tag),
+            OsStr::new("--repo"),
+            OsStr::new(&self.canary.repository),
+            OsStr::new("--dir"),
+            self.release_dir.as_os_str(),
         ];
         for pattern in patterns {
-            args.push("--pattern");
-            args.push(pattern);
+            args.push(OsStr::new("--pattern"));
+            args.push(OsStr::new(pattern));
         }
-        let _ = self.run_gh(&args)?;
+        let _ = self.run_gh_os(&args)?;
         Ok(())
     }
 }
@@ -199,6 +215,12 @@ fn find_provenance_bundle(ctx: &mut GhCtx<'_, '_>) -> AuditResult<String> {
             stdout.trim_end()
         )));
     }
+    if !is_safe_asset_name(bundles[0]) {
+        return Err(AuditError::fail(format!(
+            "{repo} {tag}: unsafe provenance bundle name: {}",
+            bundles[0]
+        )));
+    }
     Ok(bundles[0].to_owned())
 }
 
@@ -222,7 +244,7 @@ fn verify_and_extract_archive(
         )));
     }
     let archive_path = ctx.release_dir.join(archive);
-    let actual = sha256(&read_bytes(&archive_path).map_err(AuditError::fail)?);
+    let actual = file_sha256(&archive_path)?;
     if !matches[0].eq_ignore_ascii_case(&actual) {
         return Err(AuditError::fail(format!(
             "{} {}: SHA-256 mismatch for {archive}",
@@ -261,7 +283,7 @@ fn collect_canary_executables(
     ctx.download(&["SHA256SUMS", &bundle])?;
     ctx.verify_attestation("SHA256SUMS", &bundle)?;
     let sums_raw = std::fs::read_to_string(release_dir.join("SHA256SUMS")).map_err(io_fail)?;
-    let sums = parse_sha256sums(&sums_raw);
+    let sums = parse_sha256sums(&sums_raw)?;
     let archives: Vec<String> = sums
         .iter()
         .filter(|(_, name)| is_target_archive(name))
@@ -288,7 +310,7 @@ pub fn audit_binary_canaries_with(
     manifest: &Path,
     work: &Path,
     db: &Path,
-    env: CargoEnv<'_>,
+    env: &CargoEnv,
     runner: &mut dyn CommandRunner,
     io: &mut Io<'_>,
 ) -> AuditResult<()> {
@@ -309,12 +331,7 @@ pub fn audit_binary_canaries_with(
 }
 
 pub fn audit_binary_canaries(manifest: &Path, work: &Path, db: &Path) -> AuditResult<()> {
-    let cargo_home = env_path("CARGO_HOME");
-    let home = home_dir();
-    let env = CargoEnv {
-        cargo_home: cargo_home.as_deref(),
-        home: home.as_deref(),
-    };
+    let env = CargoEnv::from_env();
     let mut runner = SystemRunner;
-    with_stdio(|io| audit_binary_canaries_with(manifest, work, db, env, &mut runner, io))
+    with_stdio(|io| audit_binary_canaries_with(manifest, work, db, &env, &mut runner, io))
 }

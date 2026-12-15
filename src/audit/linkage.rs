@@ -5,8 +5,12 @@
 //!
 //! Ports `scripts/admitted_linkage.sh`.
 
-use super::{AuditError, AuditResult, CommandRunner, Io, SystemRunner, io_fail, with_stdio};
-use crate::{binary_release, common, py};
+use super::{
+    AuditError, AuditResult, CommandRunner, Io, SystemRunner, io_fail, run_strs, with_stdio,
+};
+use crate::binary_release::{self, resolve_path};
+use crate::common;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_TOOLCHAIN: &str = "1.99.1";
@@ -33,7 +37,7 @@ fn classify_target(target: &str) -> AuditResult<TargetKind> {
 }
 
 fn rustc_query(work: &Path, args: &[&str], runner: &mut dyn CommandRunner) -> AuditResult<String> {
-    let out = runner.run(work, "rustc", args)?;
+    let out = run_strs(runner, work, "rustc", args)?;
     if out.code != 0 {
         return Err(AuditError::fail(format!(
             "rustc {} failed with exit status {}",
@@ -60,7 +64,7 @@ fn install_readobj(
         "llvm-tools",
         "--no-self-update",
     ];
-    let install = runner.run(work, "rustup", &install_args)?;
+    let install = run_strs(runner, work, "rustup", &install_args)?;
     if !install.combined.is_empty() {
         io.err(&install.combined);
     }
@@ -99,14 +103,12 @@ fn check_readobj_linkage(
     kind: TargetKind,
     runner: &mut dyn CommandRunner,
 ) -> AuditResult<()> {
-    let readobj_str = readobj.to_string_lossy();
-    let exe_str = executable.to_string_lossy();
-    let mut args = vec!["--file-headers", "--needed-libs"];
+    let mut args: Vec<&OsStr> = vec![OsStr::new("--file-headers"), OsStr::new("--needed-libs")];
     if kind == TargetKind::LinuxMusl {
-        args.push("--program-headers");
+        args.push(OsStr::new("--program-headers"));
     }
-    args.push(&exe_str);
-    let out = runner.run(work, &readobj_str, &args)?;
+    args.push(executable.as_os_str());
+    let out = runner.run(work, readobj.as_os_str(), &args)?;
     if out.code != 0 {
         return Err(AuditError::fail(format!(
             "llvm-readobj failed on {} with exit status {}: {}",
@@ -166,11 +168,7 @@ pub fn admitted_linkage_with(
         .iter()
         .map(|t| classify_target(t).map(|k| (t.as_str(), k)))
         .collect::<AuditResult<_>>()?;
-    let extracted = if extracted_root.is_absolute() {
-        extracted_root.to_path_buf()
-    } else {
-        py::resolve(extracted_root)
-    };
+    let extracted = resolve_path(extracted_root);
     let work = tempfile::tempdir().map_err(io_fail)?;
     let mut readobj: Option<PathBuf> = None;
     for (target, kind) in classified {
@@ -194,9 +192,16 @@ pub fn admitted_linkage(
     extracted_root: &Path,
     binary: &str,
     targets: &[String],
-    toolchain: Option<&str>,
 ) -> AuditResult<()> {
-    let tc = toolchain.unwrap_or(DEFAULT_TOOLCHAIN);
     let mut runner = SystemRunner;
-    with_stdio(|io| admitted_linkage_with(extracted_root, binary, targets, tc, &mut runner, io))
+    with_stdio(|io| {
+        admitted_linkage_with(
+            extracted_root,
+            binary,
+            targets,
+            DEFAULT_TOOLCHAIN,
+            &mut runner,
+            io,
+        )
+    })
 }

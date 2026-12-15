@@ -13,6 +13,7 @@ use release_policy::audit::{
     },
 };
 use serde_json::json;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -37,13 +38,16 @@ impl ScriptedRunner {
 }
 
 impl CommandRunner for ScriptedRunner {
-    fn run(&mut self, cwd: &Path, program: &str, args: &[&str]) -> AuditResult<CmdOutput> {
-        self.calls.push((
-            cwd.to_path_buf(),
-            program.to_owned(),
-            args.iter().map(|s| (*s).to_owned()).collect(),
-        ));
-        (self.responder)(cwd, program, args)
+    fn run(&mut self, cwd: &Path, program: &OsStr, args: &[&OsStr]) -> AuditResult<CmdOutput> {
+        let prog = program.to_string_lossy().into_owned();
+        let owned: Vec<String> = args
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        self.calls
+            .push((cwd.to_path_buf(), prog.clone(), owned.clone()));
+        (self.responder)(cwd, &prog, &refs)
     }
 }
 
@@ -60,10 +64,14 @@ fn workspace_glob_matcher_covers_stars_question_double_star_and_char_classes() {
     assert!(workspace_glob_match("packages/demo-member", "packages/*"));
     assert!(workspace_glob_match("packages/a/b/c", "packages/**"));
     assert!(workspace_glob_match("packages/demo", "./packages/demo/"));
+    assert!(workspace_glob_match("packages/demo", "packages/./demo"));
     assert!(workspace_glob_match("pkg/a1", "pkg/a?"));
     assert!(workspace_glob_match("pkg/b", "pkg/[a-c]"));
     assert!(!workspace_glob_match("pkg/d", "pkg/[a-c]"));
     assert!(workspace_glob_match("pkg/x", "pkg/[!a-c]"));
+    // fnmatch/glob only negates with [!...] — ^ is literal inside [...].
+    assert!(workspace_glob_match("pkg/^", "pkg/[^a]"));
+    assert!(!workspace_glob_match("pkg/b", "pkg/[^a]"));
     assert!(workspace_glob_match("pkg/a", "pkg/[abc]"));
     assert!(workspace_glob_match("pkg/[unclosed", "pkg/[unclosed"));
     assert!(!workspace_glob_match("pkg/a", "pkg/["));
@@ -157,7 +165,7 @@ fn resolve_uv_lock_matches_workspace_rules_and_rejects_ambiguous_or_escaped_path
             .contains("no regular uv.lock found")
     );
 
-    // Escape and missing dir refusals.
+    // Escape (both relative `..` and absolute) and missing dir refusals.
     assert!(
         resolve_uv_lock(&plain, "../outside")
             .unwrap_err()
@@ -165,7 +173,13 @@ fn resolve_uv_lock_matches_workspace_rules_and_rejects_ambiguous_or_escaped_path
             .contains("escapes repository root")
     );
     assert!(
-        resolve_uv_lock(&plain, "does-not-exist")
+        resolve_uv_lock(&plain, &dir.path().to_string_lossy())
+            .unwrap_err()
+            .message
+            .contains("escapes repository root")
+    );
+    assert!(
+        resolve_uv_lock(&plain, "./does-not-exist")
             .unwrap_err()
             .message
             .contains("does not exist")
@@ -234,6 +248,25 @@ fn resolve_uv_lock_matches_workspace_rules_and_rejects_ambiguous_or_escaped_path
                 .unwrap_err()
                 .message
                 .contains("refusing symlinked pyproject.toml")
+        );
+    }
+
+    // Intra-repo symlinked workspace member (packages/link -> ../real-pkg) matches members glob.
+    let link_ws = dir.path().join("link-ws");
+    let real_pkg = link_ws.join("real-pkg");
+    std::fs::create_dir_all(&real_pkg).unwrap();
+    std::fs::create_dir_all(link_ws.join("packages")).unwrap();
+    std::fs::write(
+        link_ws.join("pyproject.toml"),
+        "[tool.uv.workspace]\nmembers = [\"packages/*\"]\n",
+    )
+    .unwrap();
+    std::fs::write(link_ws.join("uv.lock"), "version = 1\n").unwrap();
+    if symlink(&real_pkg, &link_ws.join("packages").join("link")) {
+        let got = resolve_uv_lock(&link_ws, "packages/link").unwrap();
+        assert_eq!(
+            release_policy::py::resolve(Path::new(&got)),
+            release_policy::py::resolve(&link_ws.join("uv.lock"))
         );
     }
 }
@@ -492,6 +525,8 @@ fn audit_python_deps_covers_all_orchestration_and_retry_cases() {
         .bin()
         .join(format!("osv-scanner{}", std::env::consts::EXE_SUFFIX));
     assert!(find_executable(&direct_exe.to_string_lossy()).is_some());
+    // Explicit path without .exe suffix also resolves on Windows via find_candidate.
+    assert!(find_executable(&fake_direct.bin().join("osv-scanner").to_string_lossy()).is_some());
 }
 
 #[test]
