@@ -82,6 +82,9 @@ fn parse_eocd(raw: &[u8]) -> AuditResult<Eocd> {
         eocd,
         "malformed ZIP central directory bounds",
     )?;
+    if cd_end != eocd {
+        return Err(AuditError::fail("malformed ZIP central directory bounds"));
+    }
     Ok(Eocd {
         total: total as usize,
         cd_start,
@@ -263,16 +266,22 @@ fn extract_zip_entry(
     if unix_kind == 0o120000 {
         return Err(AuditError::fail(format!("refusing ZIP symlink: {name}")));
     }
-    if name.ends_with('/') || unix_kind == 0o040000 || (ext_attr & 0x10) != 0 {
+    let directory_name = name.ends_with('/');
+    let directory_attr = unix_kind == 0o040000 || ext_attr & 0x10 != 0;
+    if directory_attr && !directory_name
+        || directory_name && (meta.uncomp_size != 0 || !matches!(unix_kind, 0 | 0o040000))
+    {
+        return Err(AuditError::fail(format!(
+            "conflicting ZIP directory metadata: {name}"
+        )));
+    }
+    if directory_name {
         check_local_header(local, &meta, name)?;
         return Ok(());
     }
     let data = read_zip_local_data(local, &meta, name, remaining)?;
-    let mode = if unix_kind == 0 {
-        0o666
-    } else {
-        ext_attr >> 16
-    };
+    let unix_mode = ext_attr >> 16;
+    let mode = if unix_mode == 0 { 0o666 } else { unix_mode };
     write_member(dest, name, &data, mode)
 }
 

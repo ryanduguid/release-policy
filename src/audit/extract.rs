@@ -291,7 +291,13 @@ fn handle_tar_block(
             let raw = read_tar_payload(stream, size, MAX_TAR_META_BYTES)?;
             (state.pax_path, state.pax_size) = parse_pax_records(&raw)?;
         }
-        b'g' => skip_tar_payload(stream, size, MAX_TAR_META_BYTES)?,
+        b'g' => {
+            let raw = read_tar_payload(stream, size, MAX_TAR_META_BYTES)?;
+            let (path, size) = parse_pax_records(&raw)?;
+            if path.is_some() || size.is_some() {
+                return Err(AuditError::fail("refusing global PAX path or size"));
+            }
+        }
         b'L' => {
             let raw = read_tar_payload(stream, size, MAX_TAR_META_BYTES)?;
             state.gnu_name = Some(header_str(&raw)?);

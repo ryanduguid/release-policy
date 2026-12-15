@@ -139,21 +139,20 @@ fn parse_string_list(
 fn read_workspace_globs(pyproject: &Path) -> AuditResult<Option<(Vec<String>, Vec<String>)>> {
     let text = std::fs::read_to_string(pyproject)
         .map_err(|e| AuditError::fail(format!("failed to parse {}: {e}", pyproject.display())))?;
-    let data: toml::Value = toml::from_str(&text)
+    let data: toml::Table = toml::from_str(&text)
         .map_err(|e| AuditError::fail(format!("failed to parse {}: {e}", pyproject.display())))?;
-    let Some(workspace) = data
-        .get("tool")
-        .and_then(|t| t.get("uv"))
-        .and_then(|u| u.get("workspace"))
-    else {
-        return Ok(None);
-    };
-    let ws = workspace.as_table().ok_or_else(|| {
-        AuditError::fail(format!(
-            "malformed [tool.uv.workspace] in {}",
-            pyproject.display()
-        ))
-    })?;
+    let mut ws = &data;
+    for key in ["tool", "uv", "workspace"] {
+        let Some(value) = ws.get(key) else {
+            return Ok(None);
+        };
+        ws = value.as_table().ok_or_else(|| {
+            AuditError::fail(format!(
+                "malformed [tool.uv.workspace] in {}",
+                pyproject.display()
+            ))
+        })?;
+    }
     let members = parse_string_list(ws, "members", pyproject)?;
     let exclude = parse_string_list(ws, "exclude", pyproject)?;
     Ok(Some((members, exclude)))

@@ -681,6 +681,15 @@ fn extractor_handles_formats_and_refuses_unsafe_or_corrupt_archives() {
     std::fs::create_dir(&d_pref).unwrap();
     extract_archive(&prefixed, &d_pref).unwrap();
     assert!(d_pref.join("sub").join("app").is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(d_pref.join("sub/app"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_ne!(mode & 0o100, 0);
+    }
     std::fs::create_dir_all(d_pref.join("sub").join("nested-dir")).unwrap();
     assert!(find_executables(&d_pref.join("sub")).unwrap().len() == 1);
 
@@ -1075,7 +1084,7 @@ fn cli_audit_binary_canaries_end_to_end() {
                 "--signer-workflow", SIGNER_WORKFLOW,
                 "--signer-digest", &sha2
             ],
-            "",
+            "Verified checksum manifest provenance\n",
             "",
             0
         ),
@@ -1156,6 +1165,7 @@ fn cli_audit_binary_canaries_end_to_end() {
     );
     assert_eq!(ok.code, 0, "stderr: {}", ok.stderr);
     assert!(ok.stdout.contains("Found 'cargo auditable' data in"));
+    assert!(ok.stdout.contains("Verified checksum manifest provenance"));
 
     // Exercise GH with a fresh work directory and the same stub expectations.
     std::fs::remove_dir_all(&work).unwrap();
@@ -1421,10 +1431,10 @@ fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
             .contains("encrypted")
     );
 
-    // Directory entries via Unix mode (0o040755) and DOS attr (0x10) without trailing `/` skipped.
+    // Canonical directory entries with Unix mode or DOS attributes are skipped.
     let dir_attrs = build_zip(&[
-        ("unixdir", b"", 0, 0o040755 << 16),
-        ("dosdir", b"", 0, 0x10),
+        ("unixdir/", b"", 0, 0o040755 << 16),
+        ("dosdir/", b"", 0, 0x10),
         ("real.txt", b"ok", 0, 0),
     ]);
     let p_da = dir.path().join("dir-attrs.zip");

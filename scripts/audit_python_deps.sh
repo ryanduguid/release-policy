@@ -82,10 +82,14 @@ for anc in ancestors:
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
         fail(f"failed to parse {pyproject}: {exc}")
-    workspace = data.get("tool", {}).get("uv", {}).get("workspace")
-    if workspace is not None:
+    workspace = data
+    for key in ("tool", "uv", "workspace"):
+        if key not in workspace:
+            break
+        workspace = workspace[key]
         if not isinstance(workspace, dict):
             fail(f"malformed [tool.uv.workspace] in {pyproject}")
+    else:
         members = workspace.get("members", [])
         exclude = workspace.get("exclude", [])
         if not isinstance(members, list) or not isinstance(exclude, list):
