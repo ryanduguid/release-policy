@@ -45,10 +45,6 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: policy
           persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - name: Require an immutable policy pin
         env:
           MODULE_SHA: ${{ job.workflow_sha }}
@@ -69,6 +65,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           args=(--repo . --config "$DOCS_CONFIG")
           if [[ -n "$DOCS_CHANGED_FROM" ]]; then
             args+=(--changed-from "$DOCS_CHANGED_FROM")
@@ -80,4 +79,4 @@ jobs:
           marker=$(cat /proc/sys/kernel/random/uuid)
           printf '::stop-commands::%s\n' "$marker"
           trap 'printf "\n::%s::\n" "$marker"' EXIT
-          python -I ../policy/scripts/check_docs_policy.py "${args[@]}"
+          "$rp" check-docs-policy "${args[@]}"

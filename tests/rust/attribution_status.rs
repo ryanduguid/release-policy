@@ -363,6 +363,37 @@ fn cli_reports_only_policy_outcome_and_closes_failed_scan() {
         (1, "Invalid policy identity\n")
     );
     assert_eq!(fake.calls().len(), calls);
+
+    // Stage-two workflow invokes `prepare` without `--job-status`, and the underscore alias works.
+    std::fs::remove_file(&f.snapshot).unwrap();
+    let stage2_prepare: Vec<String> = [
+        "attribution_status",
+        "prepare",
+        "--repository",
+        REPOSITORY,
+        "--number",
+        "1",
+        "--snapshot",
+        &f.snapshot.to_string_lossy(),
+        "--result",
+        &f.result.to_string_lossy(),
+        "--run-url",
+        RUN_URL,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    assert_eq!(run(&fake, &stage2_prepare).code, 0);
+
+    // Non-positive PR numbers are rejected before calling GitHub.
+    let mut bad_number = stage2_prepare;
+    bad_number[5] = "0".into();
+    let calls = fake.calls().len();
+    let out = run(&fake, &bad_number);
+    assert_eq!(
+        (out.code, out.stderr.as_str()),
+        (1, "Invalid policy identity\n")
+    );
+    assert_eq!(fake.calls().len(), calls);
 }
 
 #[test]

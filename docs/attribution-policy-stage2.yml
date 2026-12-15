@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"
-          cp policy/scripts/attribution_status.py "$RUNNER_TEMP/attribution_status.py"
+          cp policy/scripts/gates.sh "$RUNNER_TEMP/gates.sh"
       - name: Prepare current PR snapshot and pending status
         if: ${{ github.event_name == 'pull_request_target' }}
         env:
@@ -38,7 +38,11 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         shell: bash
         run: |
-          python "$RUNNER_TEMP/attribution_status.py" prepare \
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$RUNNER_TEMP/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" attribution-status prepare \
             --repository "$GITHUB_REPOSITORY" --number "$PR_NUMBER" \
             --snapshot "$RUNNER_TEMP/attribution-snapshot.json" \
             --result "$RUNNER_TEMP/attribution-result.json" \
@@ -65,7 +69,11 @@ jobs:
           JOB_STATUS: ${{ job.status }}
         shell: bash
         run: |
-          python "$RUNNER_TEMP/attribution_status.py" finish \
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$RUNNER_TEMP/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" attribution-status finish \
             --repository "$GITHUB_REPOSITORY" --number "$PR_NUMBER" \
             --snapshot "$RUNNER_TEMP/attribution-snapshot.json" \
             --result "$RUNNER_TEMP/attribution-result.json" --job-status "$JOB_STATUS" \

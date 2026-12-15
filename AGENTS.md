@@ -13,10 +13,12 @@ between source review, recorded canary evidence and a verified release. Read
 The Rust CLI (`src/`, [docs/rust-cli.md](docs/rust-cli.md)) must keep the
 ported scripts' exact behaviour; change both together. Workflows call the
 published `v0.14.0` binary (including `binary-release`, `build-skill-bundle`,
-`publish-*`, `admitted-linkage`, `audit-lockfiles`, `audit-binaries`,
-`audit-binary-canaries` and `audit-python-deps`, plus source-built CI checks,
+`check-docs-policy`, `publish-*`, `admitted-linkage`, `audit-lockfiles`,
+`audit-binaries`, `audit-binary-canaries` and `audit-python-deps`, plus
+`attribution-status` in the stage-two draft and source-built CI checks,
 retiring `.github/ci/check_gates.py`, `scripts/build_skill_bundle.py`,
-`scripts/binary_release.py`, `scripts/commit-msg`, `scripts/rustsec_lanes.sh`,
+`scripts/binary_release.py`, `scripts/check_docs_policy.py`,
+`scripts/attribution_status.py`, `scripts/commit-msg`, `scripts/rustsec_lanes.sh`,
 `scripts/audit_lockfiles.sh`, `scripts/audit_binaries.sh`,
 `scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh` and
 `scripts/audit_python_deps.sh`); retain the remaining Python scripts for parity

@@ -1,14 +1,17 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests and Python-vs-Rust differential parity checks for `release-policy check-docs-policy`.
+//! Tests and frozen Python parity checks for `release-policy check-docs-policy`.
 mod support;
 
 use release_policy::check_docs_policy::{SCHEMA, glob_match, parse_markdown};
 use serde_json::{Value, json};
 use std::path::Path;
+#[cfg(unix)]
 use std::process::Command;
 use support::{Repo, cli};
+
+const PARITY: &str = include_str!("data/check_docs_policy_parity.json");
 
 fn valid_doc(title: &str, extra: &str) -> String {
     format!(
@@ -68,54 +71,15 @@ fn make_clean_repo() -> Repo {
     repo
 }
 
-fn run_python(cwd: &Path, args: &[&str]) -> Option<(i32, String, String)> {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("scripts")
-        .join("check_docs_policy.py");
-    let py = ["python3", "python"].into_iter().find(|bin| {
-        Command::new(bin)
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-    })?;
-    let out = Command::new(py)
-        .current_dir(cwd)
-        .env("PYTHONIOENCODING", "utf-8:backslashreplace")
-        .arg(&script)
-        .args(args)
-        .output()
-        .expect("python check_docs_policy.py failed to start");
-    Some((
-        out.status.code().unwrap_or(1),
-        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
-        String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n"),
-    ))
-}
-
-fn assert_parity(args: &[&str]) -> (i32, String, String) {
+fn run_cli(args: &[&str]) -> (i32, String, String) {
     let mut rust_args = vec!["check-docs-policy"];
     rust_args.extend_from_slice(args);
     let r = cli(Path::new(env!("CARGO_MANIFEST_DIR")), &rust_args, "");
-    let r_code = r.code;
-    let r_out = r.stdout.replace("\r\n", "\n");
-    let r_err = r.stderr.replace("\r\n", "\n");
-    if let Some((p_code, p_out, p_err)) = run_python(Path::new(env!("CARGO_MANIFEST_DIR")), args) {
-        assert_eq!(
-            r_code, p_code,
-            "exit code mismatch for {args:?}: {r_err} / {p_err}"
-        );
-        if args.contains(&"--json") && r_code != 2 {
-            let rv: Value = serde_json::from_str(&r_out).unwrap();
-            let pv: Value = serde_json::from_str(&p_out).unwrap();
-            assert_eq!(rv, pv, "JSON output mismatch for {args:?}");
-        } else {
-            assert_eq!(r_out, p_out, "stdout mismatch for {args:?}");
-        }
-        if r_code != 2 {
-            assert_eq!(r_err, p_err, "stderr mismatch for {args:?}");
-        }
-    }
-    (r_code, r_out, r_err)
+    (
+        r.code,
+        r.stdout.replace("\r\n", "\n"),
+        r.stderr.replace("\r\n", "\n"),
+    )
 }
 
 #[test]
@@ -137,24 +101,27 @@ fn glob_and_markdown_parsing() {
               ```md\n## Fake\n    ```\n[x](y.md)\n```\n\
                  ~~~\n## Fake Tilde\n   ~~~~  \n\
               `[no](a.md)` `a```b` ``a```b`` unclosed ``tick\n\
-              [angle](<sub/a%20b.md>) [dq](b.md \"Title\") [sq](c.md 'T') [badhex](%ZZ.md)\n";
+              [angle](<sub/a%20b.md>) [dq](b.md \"Title\") [sq](c.md 'T') [proto](//ex.com/a) [empty]( ) [badhex](%ZZ.md)\n";
     let (hs, links) = parse_markdown(md);
     assert_eq!(hs.len(), 1);
     assert!(hs.contains("real heading"));
-    assert_eq!(links, vec!["sub/a%20b.md", "b.md", "c.md", "%ZZ.md"]);
+    assert_eq!(
+        links,
+        vec!["sub/a%20b.md", "b.md", "c.md", "//ex.com/a", "", "%ZZ.md"]
+    );
 }
 
 #[test]
-fn clean_repo_passes_with_python_parity_and_alias() {
+fn clean_repo_passes_and_supports_alias() {
     let repo = make_clean_repo();
     let root = repo.root().to_string_lossy().into_owned();
 
-    let (code, out, err) = assert_parity(&["--repo", &root]);
+    let (code, out, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 0);
     assert_eq!(out, "documentation check: passed (core)\n");
     assert_eq!(err, "");
 
-    let (code, out, _) = assert_parity(&["--repo", &root, "--json"]);
+    let (code, out, _) = run_cli(&["--repo", &root, "--json"]);
     assert_eq!(code, 0);
     let parsed: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(parsed["schema"], SCHEMA);
@@ -169,7 +136,7 @@ fn clean_repo_passes_with_python_parity_and_alias() {
         let mut config = base_config();
         config["coverage"][0]["docs"] = json!([owner]);
         repo.write("docs-standard.json", config.to_string());
-        assert_eq!(assert_parity(&["--repo", &root]).0, 0);
+        assert_eq!(run_cli(&["--repo", &root]).0, 0);
     }
 
     // Minimal config exercises default fields
@@ -188,13 +155,13 @@ fn clean_repo_passes_with_python_parity_and_alias() {
         })
         .to_string(),
     );
-    let (code, out, _) = assert_parity(&["--repo", &root, "--config", "minimal.json"]);
+    let (code, out, _) = run_cli(&["--repo", &root, "--config", "minimal.json"]);
     assert_eq!(code, 1);
     assert!(out.contains("missing-section: docs/adr/0001.md"));
 }
 
 #[test]
-fn findings_baseline_stale_and_git_modes_match_python() {
+fn findings_baseline_stale_and_git_modes() {
     let repo = make_clean_repo();
     let root = repo.root().to_string_lossy().into_owned();
     repo.write(
@@ -216,9 +183,9 @@ fn findings_baseline_stale_and_git_modes_match_python() {
         format!("{}\n", serde_json::to_string_pretty(&cfg).unwrap()),
     );
 
-    let (code, out, _) = assert_parity(&["--repo", &root]);
+    let (code, out, _) = run_cli(&["--repo", &root]);
     assert_eq!(code, 1);
-    let (jcode, jout, _) = assert_parity(&["--repo", &root, "--json"]);
+    let (jcode, jout, _) = run_cli(&["--repo", &root, "--json"]);
     assert_eq!(jcode, 1);
     assert!(jout.contains("\"passed\": false"));
     assert!(out.contains("unindexed-document: docs/orphan.md"));
@@ -248,15 +215,15 @@ fn findings_baseline_stale_and_git_modes_match_python() {
     );
     assert_eq!(wb.code, 0);
 
-    let (code, out, _) = assert_parity(&["--repo", &root]);
+    let (code, out, _) = run_cli(&["--repo", &root]);
     assert_eq!(code, 0);
     assert!(out.contains("baselined legacy finding(s)"));
 
     // One new finding alongside baselined findings
     repo.write("docs/extra.md", valid_doc("Extra", ""));
-    let (code, out, _) = assert_parity(&["--repo", &root]);
+    let (code, out, _) = run_cli(&["--repo", &root]);
     assert_eq!(code, 1);
-    let (jcode, jout, _) = assert_parity(&["--repo", &root, "--json"]);
+    let (jcode, jout, _) = run_cli(&["--repo", &root, "--json"]);
     assert_eq!(jcode, 1);
     assert!(jout.contains("\"passed\": false"));
     assert!(out.contains("1 new finding(s), "));
@@ -280,7 +247,7 @@ fn findings_baseline_stale_and_git_modes_match_python() {
         })
         .to_string(),
     );
-    let (code, out, _) = assert_parity(&["--repo", &clean_root]);
+    let (code, out, _) = run_cli(&["--repo", &clean_root]);
     assert_eq!(code, 0);
     assert!(out.contains("2 stale baseline entries"));
 
@@ -292,31 +259,30 @@ fn findings_baseline_stale_and_git_modes_match_python() {
         })
         .to_string(),
     );
-    let (code, out, _) = assert_parity(&["--repo", &clean_root]);
+    let (code, out, _) = run_cli(&["--repo", &clean_root]);
     assert_eq!(code, 0);
     assert!(out.contains("1 stale baseline entry"));
 
     // Git modes: --changed-from, --working-tree, invalid revisions and mutual exclusion
     let base = repo.commit("initial");
     repo.write("src/app.py", "x = 2\n");
-    let (code, out, _) = assert_parity(&["--repo", &root, "--working-tree"]);
+    let (code, out, _) = run_cli(&["--repo", &root, "--working-tree"]);
     assert_eq!(code, 1);
     assert!(out.contains("missing-documentation-impact: change_rules[1]"));
 
     repo.commit("code change");
-    let (code, out, _) = assert_parity(&["--repo", &root, "--changed-from", &base]);
+    let (code, out, _) = run_cli(&["--repo", &root, "--changed-from", &base]);
     assert_eq!(code, 1);
     assert!(out.contains("missing-documentation-impact: change_rules[1]"));
 
     for bad_rev in ["", "-bad", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"] {
         let flag = format!("--changed-from={bad_rev}");
-        let (code, _, err) = assert_parity(&["--repo", &root, &flag]);
+        let (code, _, err) = run_cli(&["--repo", &root, &flag]);
         assert_eq!(code, 2);
         assert!(err.contains("revision is not a commit"));
     }
 
-    let (code, _, err) =
-        assert_parity(&["--repo", &root, "--changed-from", &base, "--working-tree"]);
+    let (code, _, err) = run_cli(&["--repo", &root, "--changed-from", &base, "--working-tree"]);
     assert_eq!(code, 2);
     assert!(err.contains("cannot be used together"));
 }
@@ -327,20 +293,20 @@ fn change_rules_track_moves_and_cannot_be_baselined() {
     let root = repo.root().to_string_lossy().into_owned();
     let guide = valid_doc("Guide", "").replace("## Purpose", "text\u{2028}## Purpose");
     repo.write("docs/guide.md", guide);
-    assert_eq!(assert_parity(&["--repo", &root]).0, 1);
+    assert_eq!(run_cli(&["--repo", &root]).0, 1);
     for newline in ["\r", "\r\n"] {
         let guide = valid_doc("Jericho", "").replace("## Purpose", "## Purpose ###");
         repo.write("docs/guide.md", guide.replace('\n', newline));
-        assert_eq!(assert_parity(&["--repo", &root]).0, 0);
+        assert_eq!(run_cli(&["--repo", &root]).0, 0);
     }
     let base = repo.commit("initial");
     repo.git(&["mv", "src/app.py", "app.py"]);
     repo.git(&["rm", "docs/guide.md"]);
     let working = ["--repo", &root, "--working-tree"];
-    assert!(assert_parity(&working).1.contains("changes to src/app.py"));
+    assert!(run_cli(&working).1.contains("changes to src/app.py"));
     repo.commit("move source and remove guide");
     let committed = ["--repo", &root, "--changed-from", &base];
-    let (code, out, _) = assert_parity(&committed);
+    let (code, out, _) = run_cli(&committed);
     assert_eq!(code, 1);
     assert!(out.contains("changes to src/app.py"));
     let write = [
@@ -366,24 +332,24 @@ fn change_rules_track_moves_and_cannot_be_baselined() {
     let mut config = base_config();
     config["baseline"] = json!("legacy.json");
     repo.write("docs-standard.json", config.to_string());
-    let (code, out, _) = assert_parity(&committed);
+    let (code, out, _) = run_cli(&committed);
     assert_eq!(code, 1);
     assert!(out.contains("missing-documentation-impact"));
     repo.write("src/new.py", "pass\n");
     repo.write("docs/guide.md", valid_doc("Guide", ""));
-    assert_eq!(assert_parity(&working).0, 0);
+    assert_eq!(run_cli(&working).0, 0);
     assert!(
-        assert_parity(&committed)
+        run_cli(&committed)
             .1
             .contains("missing-documentation-impact")
     );
     repo.commit("update guide");
     std::fs::remove_file(repo.path("docs/guide.md")).unwrap();
-    let (code, out, _) = assert_parity(&committed);
+    let (code, out, _) = run_cli(&committed);
     assert_eq!(code, 0);
     assert!(!out.contains("missing-documentation-impact"));
     repo.git(&["mv", "app.py", "src/back.py"]);
-    assert!(assert_parity(&working).1.contains("changes to src/back.py"));
+    assert!(run_cli(&working).1.contains("changes to src/back.py"));
 }
 
 #[test]
@@ -403,11 +369,6 @@ fn missing_sibling_repository_cannot_write_to_a_local_namesake() {
                 .contains("--repo must name an existing directory")
         );
         assert!(!repo.path("probe.json").exists());
-        if let Some((code, _, err)) = run_python(cwd, &args) {
-            assert_eq!(code, 2);
-            assert_eq!(result.stderr.trim_end(), err.trim_end());
-            assert!(!repo.path("probe.json").exists());
-        }
     };
     check(&sibling);
     #[cfg(windows)]
@@ -433,11 +394,6 @@ fn an_empty_repository_does_not_select_the_working_directory() {
     assert_eq!(result.code, 2);
     assert!(result.stderr.contains("--repo"));
     assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
-    if let Some((code, _, err)) = run_python(repo.root(), &args) {
-        assert_eq!(code, 2);
-        assert!(err.contains("--repo"));
-        assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
-    }
 }
 
 #[cfg(unix)]
@@ -453,7 +409,7 @@ fn a_broken_target_cannot_become_valid_by_collapsing_parents() {
         "docs/INDEX.md",
         index.replace("(guide.md)", "(../bad-guide)"),
     );
-    let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+    let (code, out, _) = run_cli(&["--repo", &repo.root().to_string_lossy()]);
     assert_eq!(code, 1);
     assert!(out.contains("broken-link: docs/guide.md: target does not exist: ../bad"));
     assert!(out.contains("broken-link: docs/INDEX.md: target does not exist: ../bad-guide"));
@@ -471,7 +427,7 @@ fn a_broken_target_cannot_become_valid_by_collapsing_parents() {
             "docs/guide.md",
             valid_doc("Guide", &format!("[broken]({link})")),
         );
-        let (code, out, _) = assert_parity(&["--repo", &root]);
+        let (code, out, _) = run_cli(&["--repo", &root]);
         assert_eq!(code, 1);
         assert!(out.contains("broken-link: docs/guide.md: target "));
     }
@@ -482,7 +438,7 @@ fn a_broken_target_cannot_become_valid_by_collapsing_parents() {
             valid_doc("Guide", &format!("[loop]({link})")),
         );
         let args = ["--repo", &root, "--write-baseline", "probe.json"];
-        assert_eq!(assert_parity(&args).0, 2);
+        assert_eq!(run_cli(&args).0, 2);
         assert_eq!(std::fs::read(repo.path("probe.json")).unwrap(), b"keep");
     }
 }
@@ -498,7 +454,7 @@ fn a_missing_file_below_a_case_variant_of_the_root_is_not_an_escape() {
         "docs/guide.md",
         valid_doc("Guide", &format!("[missing]({link})")),
     );
-    let (code, out, _) = assert_parity(&["--repo", &root.to_string_lossy()]);
+    let (code, out, _) = run_cli(&["--repo", &root.to_string_lossy()]);
     assert_eq!(code, 1);
     assert!(out.contains("broken-link: docs/guide.md: target does not exist:"));
 }
@@ -524,7 +480,7 @@ fn broken_link_baselines_are_interchangeable_after_aliases_and_long_chains() {
         valid_doc("Guide", "[alias](../missing/../alias) [chain](../link0)"),
     );
     let root = repo.root().to_string_lossy();
-    let (code, out, _) = assert_parity(&["--repo", &root]);
+    let (code, out, _) = run_cli(&["--repo", &root]);
     assert_eq!(code, 1);
     for link in links {
         assert!(out.contains(&format!("target escapes repository: {link}")));
@@ -532,7 +488,6 @@ fn broken_link_baselines_are_interchangeable_after_aliases_and_long_chains() {
     let mut config = base_config();
     config["baseline"] = json!("old.json");
     repo.write("docs-standard.json", config.to_string());
-    let write = ["--write-baseline", "old.json"];
     let rust = cli(
         repo.root(),
         &["check-docs-policy", "--write-baseline", "old.json"],
@@ -540,11 +495,7 @@ fn broken_link_baselines_are_interchangeable_after_aliases_and_long_chains() {
     );
     assert_eq!(rust.code, 0);
     let check = ["--repo", &root, "--json"];
-    assert_eq!(assert_parity(&check).0, 0);
-    if let Some((code, _, _)) = run_python(repo.root(), &write) {
-        assert_eq!(code, 0);
-        assert_eq!(assert_parity(&check).0, 0);
-    }
+    assert_eq!(run_cli(&check).0, 0);
 }
 
 #[test]
@@ -558,7 +509,7 @@ fn root_index_exemption_is_literal_and_links_through_files_are_broken() {
     for (index, missing) in [("./docs/HOME.md", true), ("docs/HOME.md", false)] {
         config["root_index"] = json!(index);
         repo.write("docs-standard.json", config.to_string());
-        let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+        let (code, out, _) = run_cli(&["--repo", &repo.root().to_string_lossy()]);
         assert_eq!(code, 1);
         assert_eq!(
             out.contains("missing-section: docs/HOME.md: missing section: Purpose"),
@@ -576,7 +527,7 @@ fn heading_separators_use_unicode_whitespace() {
         let guide =
             valid_doc("Guide", "").replace("`Related` _docs_", &format!("Related{separator}docs"));
         repo.write("docs/guide.md", guide);
-        let (code, out, _) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+        let (code, out, _) = run_cli(&["--repo", &repo.root().to_string_lossy()]);
         let missing = !separator.is_whitespace();
         assert_eq!(code, i32::from(missing));
         assert_eq!(out.contains("missing-section"), missing);
@@ -610,11 +561,11 @@ fn a_legacy_finding_cannot_hide_a_different_native_filename() {
     };
     repo.write(display, "# Incomplete\n");
     let write = ["--repo", &root, "--write-baseline", "old.json"];
-    assert_eq!(assert_parity(&write).0, 0);
+    assert_eq!(run_cli(&write).0, 0);
     repo.write(display, valid_doc("Fixed", ""));
     std::fs::write(repo.path("docs/stubs").join(other), "# Incomplete\n").unwrap();
     let args = ["--repo", &root, "--json"];
-    let (code, out, _) = assert_parity(&args);
+    let (code, out, _) = run_cli(&args);
     assert_eq!(code, 1);
     assert!(out.contains("missing section: Purpose"));
     let written = cli(
@@ -629,17 +580,22 @@ fn a_legacy_finding_cannot_hide_a_different_native_filename() {
         "",
     );
     assert_eq!(written.code, 0);
-    assert_eq!(assert_parity(&args).0, 0);
-    if let Some((code, _, _)) = run_python(
-        repo.root(),
-        &["--repo", &root, "--write-baseline", "python.json"],
-    ) {
-        assert_eq!(code, 0);
-        let read = |name| {
-            serde_json::from_slice::<Value>(&std::fs::read(repo.path(name)).unwrap()).unwrap()
-        };
-        assert_eq!(read("old.json"), read("python.json"));
-    }
+    assert_eq!(run_cli(&args).0, 0);
+    let baseline: Value =
+        serde_json::from_slice(&std::fs::read(repo.path("old.json")).unwrap()).unwrap();
+    let expected_prefix = if cfg!(windows) {
+        "//utf16/"
+    } else {
+        "//bytes/"
+    };
+    let findings = baseline["findings"].as_array().unwrap();
+    assert!(!findings.is_empty());
+    assert!(
+        findings
+            .iter()
+            .all(|f| f["path"].as_str().unwrap().starts_with(expected_prefix)),
+        "expected reversible native finding key: {baseline}"
+    );
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -665,17 +621,13 @@ fn validate_native_document_names_without_reopening_their_display_text() {
     let result = cli(repo.root(), &["check-docs-policy", "--repo", &root], "");
     assert_eq!(result.code, 1);
     assert!(result.stdout.contains("Purpose"));
-    if let Some((code, out, _)) = run_python(repo.root(), &args) {
-        assert_eq!(code, 1);
-        assert!(out.contains("Purpose"));
-    }
     std::fs::write(&other, valid_doc("Other", "")).unwrap();
     std::fs::remove_file(repo.path(display)).unwrap();
     let mut config = base_config();
     for owner in [display, "docs/stubs/*\u{fffd}.md", "docs/stubs/?.md"] {
         config["coverage"][0]["docs"] = json!([owner]);
         repo.write("docs-standard.json", config.to_string());
-        let (code, out, _) = assert_parity(&args);
+        let (code, out, _) = run_cli(&args);
         let missing = owner.contains('\u{fffd}');
         assert_eq!(code, i32::from(missing));
         assert_eq!(out.contains("missing-coverage-owner"), missing);
@@ -693,7 +645,7 @@ fn validate_coverage_owners_and_resolve_link_prefixes_before_parents() {
     let mut config = base_config();
     config["coverage"][0]["docs"] = json!(["owner.md"]);
     repo.write("docs-standard.json", config.to_string());
-    assert_eq!(assert_parity(&["--repo", &root]).0, 2);
+    assert_eq!(run_cli(&["--repo", &root]).0, 2);
     repo.write("docs-standard.json", base_config().to_string());
     let outside = support::tempdir();
     std::fs::write(outside.path().join("ok"), "").unwrap();
@@ -702,7 +654,7 @@ fn validate_coverage_owners_and_resolve_link_prefixes_before_parents() {
         "docs/guide.md",
         valid_doc("Guide", "[link](../out/missing/../ok)"),
     );
-    let (code, out, _) = assert_parity(&["--repo", &root]);
+    let (code, out, _) = run_cli(&["--repo", &root]);
     assert_eq!(code, 1);
     assert!(out.contains("target escapes repository"));
     symlink("../absent", repo.path("dangling")).unwrap();
@@ -710,7 +662,7 @@ fn validate_coverage_owners_and_resolve_link_prefixes_before_parents() {
         "docs/guide.md",
         valid_doc("Guide", "[link](../dangling/missing/../../README.md)"),
     );
-    let (code, out, _) = assert_parity(&["--repo", &root]);
+    let (code, out, _) = run_cli(&["--repo", &root]);
     assert_eq!(code, 1);
     assert!(out.contains("target escapes repository"));
 }
@@ -733,14 +685,14 @@ fn reject_linked_documents_indexes_directories_and_baseline_parents() {
             std::fs::remove_file(&path).unwrap();
         }
         symlink(outside.path(), path).unwrap();
-        let (code, _, err) = assert_parity(&["--repo", &repo.root().to_string_lossy()]);
+        let (code, _, err) = run_cli(&["--repo", &repo.root().to_string_lossy()]);
         assert_eq!(code, 2);
         assert!(err.contains("symbolic links"), "{err}");
     }
     let repo = make_clean_repo();
     symlink(outside.path(), repo.path("out")).unwrap();
     for dest in ["out/result.json", "out/missing/../result.json"] {
-        let (code, _, _) = assert_parity(&[
+        let (code, _, _) = run_cli(&[
             "--repo",
             &repo.root().to_string_lossy(),
             "--write-baseline",
@@ -756,14 +708,11 @@ fn baseline_destination_requires_a_directory_in_the_checkout() {
     let repo = make_clean_repo();
     let root = repo.root().to_string_lossy().into_owned();
     for dest in [".", "missing/../result.json"] {
-        assert_eq!(
-            assert_parity(&["--repo", &root, "--write-baseline", dest]).0,
-            2
-        );
+        assert_eq!(run_cli(&["--repo", &root, "--write-baseline", dest]).0, 2);
     }
     assert!(!repo.path("result.json").exists());
     assert_eq!(
-        assert_parity(&["--repo", &root, "--config", "./docs-standard.json"]).0,
+        run_cli(&["--repo", &root, "--config", "./docs-standard.json"]).0,
         0
     );
 }
@@ -774,7 +723,7 @@ fn missing_docs_root_and_validation_errors() {
     let root = repo.root().to_string_lossy().into_owned();
 
     // Missing config
-    let (code, _, err) = assert_parity(&["--repo", &root]);
+    let (code, _, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("missing configuration"));
 
@@ -782,9 +731,9 @@ fn missing_docs_root_and_validation_errors() {
     let mut cfg = base_config();
     cfg["coverage"] = json!([]);
     repo.write("docs-standard.json", cfg.to_string());
-    let (code, out, _) = assert_parity(&["--repo", &root]);
+    let (code, out, _) = run_cli(&["--repo", &root]);
     assert_eq!(code, 1);
-    let (jcode, jout, _) = assert_parity(&["--repo", &root, "--json"]);
+    let (jcode, jout, _) = run_cli(&["--repo", &root, "--json"]);
     assert_eq!(jcode, 1);
     assert!(jout.contains("\"passed\": false"));
     assert!(out.contains("missing-docs-root: docs"));
@@ -802,7 +751,7 @@ fn missing_docs_root_and_validation_errors() {
         (r#"{"version": true}"#, "unsupported configuration version"),
     ] {
         repo.write("docs-standard.json", raw);
-        let (code, _, err) = assert_parity(&["--repo", &root]);
+        let (code, _, err) = run_cli(&["--repo", &root]);
         assert_eq!(code, 2);
         assert!(err.contains(expected), "got: {err}");
     }
@@ -810,42 +759,42 @@ fn missing_docs_root_and_validation_errors() {
     let mut bad = base_config();
     bad["unexpected"] = json!(true);
     repo.write("docs-standard.json", bad.to_string());
-    let (code, _, err) = assert_parity(&["--repo", &root]);
+    let (code, _, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("unknown field(s)"));
 
     let mut bad_profile = base_config();
     bad_profile["profile"] = json!("");
     repo.write("docs-standard.json", bad_profile.to_string());
-    let (code, _, err) = assert_parity(&["--repo", &root]);
+    let (code, _, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("profile must be a non-empty string"));
 
     let mut bad_fi = base_config();
     bad_fi["folder_index"] = json!("sub/INDEX.md");
     repo.write("docs-standard.json", bad_fi.to_string());
-    let (code, _, err) = assert_parity(&["--repo", &root]);
+    let (code, _, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("folder_index must be a single file name"));
 
     let mut bad_bl = base_config();
     bad_bl["baseline"] = json!("");
     repo.write("docs-standard.json", bad_bl.to_string());
-    let (code, _, err) = assert_parity(&["--repo", &root]);
+    let (code, _, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("baseline must be a non-empty string"));
 
     let mut bad_req = base_config();
     bad_req["required_paths"] = json!([""]);
     repo.write("docs-standard.json", bad_req.to_string());
-    let (code, _, err) = assert_parity(&["--repo", &root]);
+    let (code, _, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("required_paths must contain non-empty strings"));
 
     let mut bad_req_type = base_config();
     bad_req_type["required_paths"] = json!("not-a-list");
     repo.write("docs-standard.json", bad_req_type.to_string());
-    let (code, _, err) = assert_parity(&["--repo", &root]);
+    let (code, _, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("required_paths must contain non-empty strings"));
 
@@ -857,7 +806,7 @@ fn missing_docs_root_and_validation_errors() {
         base_config().to_string(),
     )
     .unwrap();
-    let (code, _, _) = assert_parity(&["--repo", &ng_root, "--working-tree"]);
+    let (code, _, _) = run_cli(&["--repo", &ng_root, "--working-tree"]);
     assert_eq!(code, 2);
 
     for (cov, expected) in [
@@ -875,14 +824,14 @@ fn missing_docs_root_and_validation_errors() {
         let mut c = base_config();
         c["coverage"] = cov;
         repo.write("docs-standard.json", c.to_string());
-        let (code, _, err) = assert_parity(&["--repo", &root]);
+        let (code, _, err) = run_cli(&["--repo", &root]);
         assert_eq!(code, 2);
         assert!(err.contains(expected), "got: {err}");
     }
 
     // Path traversal / empty / absolute config
     for bad_cfg in ["", "../outside.json", "/abs.json"] {
-        let (code, _, _) = assert_parity(&["--repo", &root, "--config", bad_cfg]);
+        let (code, _, _) = run_cli(&["--repo", &root, "--config", bad_cfg]);
         assert_eq!(code, 2);
     }
 
@@ -890,12 +839,16 @@ fn missing_docs_root_and_validation_errors() {
     let mut with_bl = base_config();
     with_bl["baseline"] = json!("b.json");
     repo.write("docs-standard.json", with_bl.to_string());
-    let (code, _, err) = assert_parity(&["--repo", &root]);
+    let (code, _, err) = run_cli(&["--repo", &root]);
     assert_eq!(code, 2);
     assert!(err.contains("missing documentation baseline"));
 
     for (content, expected) in [
         ("[]", "unsupported documentation baseline"),
+        (
+            r#"{"version": true, "findings": []}"#,
+            "unsupported documentation baseline",
+        ),
         (
             r#"{"version": 2, "findings": []}"#,
             "unsupported documentation baseline",
@@ -918,7 +871,7 @@ fn missing_docs_root_and_validation_errors() {
         ),
     ] {
         repo.write("b.json", content);
-        let (code, _, err) = assert_parity(&["--repo", &root]);
+        let (code, _, err) = run_cli(&["--repo", &root]);
         assert_eq!(code, 2);
         assert!(err.contains(expected), "got: {err}");
     }
@@ -936,12 +889,268 @@ fn edge_cases_and_io_errors() {
     repo.commit("init");
     repo.write("src/app.py", "x = 2\n");
     repo.write("docs/guide.md", valid_doc("Guide", "Updated.\n"));
-    let (code, _, _) = assert_parity(&["--repo", &root, "--working-tree"]);
+    let (code, _, _) = run_cli(&["--repo", &root, "--working-tree"]);
     assert_eq!(code, 0);
 
     let mut cfg = base_config();
     cfg["docs_root"] = json!("README.md");
     repo.write("docs-standard.json", cfg.to_string());
-    let (code, _, _) = assert_parity(&["--repo", &root]);
+    let (code, _, _) = run_cli(&["--repo", &root]);
     assert_eq!(code, 1);
+}
+
+fn canonical_display(path: &Path) -> String {
+    let resolved = std::fs::canonicalize(path).unwrap();
+    let text = resolved.to_string_lossy();
+    #[cfg(windows)]
+    if let Some(stripped) = text.strip_prefix(r"\\?\") {
+        return stripped.to_owned();
+    }
+    text.into_owned()
+}
+
+#[test]
+fn matches_the_frozen_python_answers() {
+    let frozen: Value = serde_json::from_str(PARITY).unwrap();
+    let bases = frozen["bases"].as_object().unwrap();
+    let cases = frozen["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 36);
+
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let repo = Repo::new();
+        let base_key = case["base"].as_str().unwrap();
+        for (rel, content) in bases[base_key].as_object().unwrap() {
+            repo.write(rel, content.as_str().unwrap());
+        }
+        if let Some(files) = case.get("files").and_then(Value::as_object) {
+            for (rel, content) in files {
+                repo.write(rel, content.as_str().unwrap());
+            }
+        }
+        let mut base_sha = String::new();
+        if let Some(git_spec) = case.get("git").and_then(Value::as_object) {
+            base_sha = repo.commit("initial");
+            if let Some(commits) = git_spec.get("commits").and_then(Value::as_array) {
+                for (idx, commit) in commits.iter().enumerate() {
+                    if let Some(moves) = commit.get("mv").and_then(Value::as_array) {
+                        for pair in moves {
+                            let arr = pair.as_array().unwrap();
+                            repo.git(&["mv", arr[0].as_str().unwrap(), arr[1].as_str().unwrap()]);
+                        }
+                    }
+                    if let Some(removes) = commit.get("rm").and_then(Value::as_array) {
+                        for path in removes {
+                            repo.git(&["rm", "-q", path.as_str().unwrap()]);
+                        }
+                    }
+                    if let Some(files) = commit.get("files").and_then(Value::as_object) {
+                        for (rel, content) in files {
+                            repo.write(rel, content.as_str().unwrap());
+                        }
+                    }
+                    repo.commit(&format!("step {}", idx + 1));
+                }
+            }
+            if let Some(working) = git_spec.get("working_files").and_then(Value::as_object) {
+                for (rel, content) in working {
+                    repo.write(rel, content.as_str().unwrap());
+                }
+            }
+        }
+        let root_str = repo.root().to_string_lossy().into_owned();
+        let resolved: Vec<String> = case["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| {
+                arg.as_str()
+                    .unwrap()
+                    .replace("{repo}", &root_str)
+                    .replace("{base}", &base_sha)
+            })
+            .collect();
+        let arg_refs: Vec<&str> = resolved.iter().map(String::as_str).collect();
+        let (code, out, err) = run_cli(&arg_refs);
+        let expected_code = case["code"].as_i64().unwrap() as i32;
+        assert_eq!(code, expected_code, "{name}: stderr={err}");
+
+        if expected_code != 2 {
+            assert_eq!(err, case["stderr"].as_str().unwrap(), "{name}: stderr");
+            if let Some(expected_json) = case.get("json") {
+                let mut parsed: Value = serde_json::from_str(&out).unwrap();
+                assert_eq!(
+                    parsed["repository"].as_str().unwrap(),
+                    canonical_display(repo.root()),
+                    "{name}: repository"
+                );
+                parsed["repository"] = json!("{repo}");
+                assert_eq!(&parsed, expected_json, "{name}: json");
+            } else {
+                assert_eq!(out, case["stdout"].as_str().unwrap(), "{name}: stdout");
+            }
+        } else {
+            assert!(out.is_empty(), "{name}: expected empty stdout, got {out}");
+            let expected_err = case["stderr"].as_str().unwrap();
+            if name == "error_bool_version" {
+                assert!(
+                    err.starts_with(
+                        "documentation check failed: unsupported configuration version:"
+                    ),
+                    "{name}: unexpected stderr {err}"
+                );
+            } else if name == "error_duplicate_key" {
+                assert!(
+                    err.starts_with(expected_err.trim_end()),
+                    "{name}: expected prefix {expected_err:?}, got {err:?}"
+                );
+            } else {
+                assert_eq!(err, expected_err, "{name}: stderr");
+            }
+        }
+
+        if let Some(bp) = case.get("write_baseline_path").and_then(Value::as_str) {
+            let written: Value =
+                serde_json::from_slice(&std::fs::read(repo.path(bp)).unwrap()).unwrap();
+            assert_eq!(&written, &case["written_baseline"], "{name}: baseline");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_non_regular_files_and_unreadable_directories() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = make_clean_repo();
+    let root = repo.root().to_string_lossy().into_owned();
+    let fifo = repo.path("docs/pipe.md");
+    let status = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo failed to start");
+    assert!(status.success());
+    let (code, _, err) = run_cli(&["--repo", &root]);
+    assert_eq!(code, 2);
+    assert!(err.contains("regular file"), "{err}");
+    std::fs::remove_file(&fifo).unwrap();
+
+    for dir in ["docs", "src"] {
+        let blocked = repo.path(dir);
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let actually_blocked = std::fs::read_dir(&blocked).is_err();
+        let outcome = run_cli(&["--repo", &root]);
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if actually_blocked {
+            assert_eq!(outcome.0, 2, "{dir}: expected exit 2, got {}", outcome.0);
+            assert!(
+                outcome.2.contains("documentation check failed:"),
+                "{dir}: {}",
+                outcome.2
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn workflow_wraps_checker_output_and_preserves_status() {
+    let workflow_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".github")
+        .join("workflows")
+        .join("docs-policy.yml");
+    let workflow = std::fs::read_to_string(workflow_path).unwrap();
+    let raw_step = workflow.rsplit_once("        run: |\n").unwrap().1;
+    let indent = raw_step
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let step: String = raw_step
+        .lines()
+        .map(|line| {
+            if line.len() >= indent {
+                &line[indent..]
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let workspace = support::tempdir();
+    let consumer = workspace.path().join("consumer");
+    let scripts = workspace.path().join("policy").join("scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+
+    let clean = make_clean_repo();
+    for entry in [
+        "README.md",
+        "src/app.py",
+        "docs/INDEX.md",
+        "docs/guide.md",
+        "docs/sub/INDEX.md",
+        "docs/sub/topic.md",
+        "docs/adr/INDEX.md",
+        "docs/adr/0001.md",
+        "docs/stubs/draft.md",
+        "docs/.hidden/note.md",
+    ] {
+        let dest = consumer.join(entry);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(clean.path(entry), dest).unwrap();
+    }
+    let mut prof_cfg = base_config();
+    prof_cfg["profile"] = json!("first\n::notice::profile");
+    std::fs::write(consumer.join("docs-standard.json"), prof_cfg.to_string()).unwrap();
+    let mut find_cfg = base_config();
+    find_cfg["required_paths"] = json!(["missing.md"]);
+    std::fs::write(consumer.join("finding.json"), find_cfg.to_string()).unwrap();
+
+    std::fs::write(
+        scripts.join("gates.sh"),
+        "release_policy_bin() {\n\
+         if [ -n \"${RELEASE_POLICY_BIN:-}\" ]; then echo 'override leaked' >&2; return 99; fi\n\
+         printf '%s\\n' \"$TEST_RP_BIN\"\n\
+         }\n",
+    )
+    .unwrap();
+
+    for (config, expected, needle) in [
+        ("docs-standard.json", 0, "::notice::profile"),
+        ("finding.json", 1, "missing-required-path"),
+        ("missing.json", 2, "missing configuration"),
+    ] {
+        let out = Command::new("bash")
+            .args(["-c", &step])
+            .current_dir(&consumer)
+            .env("GITHUB_WORKSPACE", workspace.path())
+            .env("RELEASE_POLICY_BIN", "/nonexistent/poison")
+            .env("TEST_RP_BIN", env!("CARGO_BIN_EXE_release-policy"))
+            .env("DOCS_CONFIG", config)
+            .env("DOCS_CHANGED_FROM", "")
+            .env("DOCS_JSON", "false")
+            .output()
+            .expect("bash workflow step failed to start");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(expected),
+            "{config}: stdout={stdout} stderr={stderr}"
+        );
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert!(lines.len() >= 2, "{config}: stdout={stdout}");
+        let marker = lines[0]
+            .strip_prefix("::stop-commands::")
+            .unwrap_or_else(|| panic!("{config}: missing stop-commands marker: {stdout}"));
+        assert_eq!(marker.len(), 36, "{config}: {marker}");
+        assert_eq!(*lines.last().unwrap(), format!("::{marker}::"), "{config}");
+        let combined = format!("{}\n{stderr}", lines[1..lines.len() - 1].join("\n"));
+        assert!(
+            combined.contains(needle),
+            "{config}: expected {needle} in {combined}"
+        );
+    }
 }

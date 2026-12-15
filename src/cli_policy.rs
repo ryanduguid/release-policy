@@ -11,7 +11,7 @@ use super::cli_checks::{
 
 #[derive(Subcommand)]
 pub(super) enum CheckCommand {
-    /// Bind attribution statuses to one current PR snapshot and completed scan (scripts/attribution_status.py)
+    /// Bind attribution statuses to one current PR snapshot and completed scan
     #[command(name = "attribution-status", alias = "attribution_status")]
     AttributionStatus(AttributionArgs),
     /// Refuse AI authorship credit in a commit message: the commit-msg hook's check (.githooks/commit-msg)

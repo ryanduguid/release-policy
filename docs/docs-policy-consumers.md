@@ -70,7 +70,7 @@ Glob patterns use POSIX `/` segment semantics (`*` within a segment, `?` for one
 
 ## Local CLI usage
 
-Both the Python script (`scripts/check_docs_policy.py`) and the Rust subcommand (`release-policy check-docs-policy`) accept the same flags and produce identical output and exit codes:
+Run the Rust subcommand (`release-policy check-docs-policy`) locally with the same flags and exit codes the reusable workflow uses:
 
 ```bash
 release-policy check-docs-policy --repo . --config docs-standard.json

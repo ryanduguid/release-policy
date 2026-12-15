@@ -5,11 +5,12 @@ under `scripts/`. The published `v0.14.0` binary handles `python-release` and
 `audit-python-deps` in `release-python.yml`, `build-release-archives` in
 `publish-archives.yml` and `release-binary.yml`, `binary-release`,
 `admitted-linkage` and `audit-binaries` in `release-binary.yml`,
-`publish-archives`, `publish-binaries` and `publish-python` across the release
-workflows, and `audit-lockfiles`, `audit-binary-canaries` and
-`audit-python-deps` in `ci.yml`. The release workflows run each release gate as
-`gates` from the same pinned binary, which `scripts/gates.sh` downloads and
-checks.
+`check-docs-policy` in `docs-policy.yml`, `publish-archives`,
+`publish-binaries` and `publish-python` across the release workflows, and
+`audit-lockfiles`, `audit-binary-canaries` and `audit-python-deps` in `ci.yml`
+(`docs/attribution-policy-stage2.yml` also targets `attribution-status`). The
+release workflows run each release gate as `gates` from the same pinned binary,
+which `scripts/gates.sh` downloads and checks.
 
 A `v*` tag releases it through this repository's own binary family:
 `.github/workflows/release.yml` calls `release-binary.yml` at a merged commit,
@@ -48,7 +49,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | Script | Command |
 | --- | --- |
 | `scripts/admitted_linkage.sh` (retired) | `release-policy admitted-linkage` |
-| `scripts/attribution_status.py` | `release-policy attribution-status` |
+| `scripts/attribution_status.py` (retired) | `release-policy attribution-status` |
 | `scripts/audit_binaries.sh` (retired) | `release-policy audit-binaries` |
 | `scripts/audit_binary_canaries.sh` (retired) | `release-policy audit-binary-canaries` |
 | `scripts/audit_lockfiles.sh` and `scripts/rustsec_lanes.sh` (retired) | `release-policy audit-lockfiles` |
@@ -58,7 +59,7 @@ bytes and file formats. Underscored names are accepted as aliases.
 | `scripts/build_skill_bundle.py` (retired) | `release-policy build-skill-bundle` |
 | `.github/ci/check_gates.py` (retired) | `release-policy check-gates` |
 | `scripts/check_canaries.py` (retired) | `release-policy check-canaries` |
-| `scripts/check_docs_policy.py` | `release-policy check-docs-policy` |
+| `scripts/check_docs_policy.py` (retired) | `release-policy check-docs-policy` |
 | `scripts/check_egress.py` (retired) | `release-policy check-egress` |
 | `scripts/check_reviews.py` (retired) | `release-policy check-reviews` |
 | `scripts/gates.sh` gate functions (removed, see below) | `release-policy gates` |
@@ -103,9 +104,12 @@ the Wave 2 portability notes. `scripts/publish_archives.sh`,
 `scripts/publish_binaries.sh`, `scripts/publish_python.sh`,
 `scripts/publish_common.sh`, `scripts/rustsec_lanes.sh`,
 `scripts/audit_lockfiles.sh`, `scripts/audit_binaries.sh`,
-`scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh` and
-`scripts/audit_python_deps.sh` are retired (cut over to the `publish-*`,
-`audit-*` and `admitted-linkage` Rust subcommands); the bootstrap, build and
+`scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh`,
+`scripts/audit_python_deps.sh`, `scripts/check_docs_policy.py` and
+`scripts/attribution_status.py` are retired (cut over to the `publish-*`,
+`audit-*`, `admitted-linkage`, `check-docs-policy` and `attribution-status`
+Rust subcommands; `tests/rust/data/check_docs_policy_parity.json` freezes the
+retired docs checker's `36` Python parity answers); the bootstrap, build and
 installer shell scripts stay shell.
 
 ## The gate check

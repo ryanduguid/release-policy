@@ -1,0 +1,845 @@
+{
+ "bases": {
+  "empty": {},
+  "clean": {
+   "README.md": "# Repo\n",
+   "src/app.py": "x = 1\n",
+   "docs/INDEX.md": "# Docs\n- [Guide](guide.md)\n- [Sub](sub/INDEX.md)\n- [ADR](adr/INDEX.md)\n",
+   "docs/guide.md": "# Guide\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\n[README](../README.md) [ext](https://example.com) [frag](#purpose) [q](?v=1)\n",
+   "docs/sub/INDEX.md": "# Sub\n- [Topic](topic.md)\n",
+   "docs/sub/topic.md": "# Topic\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\n",
+   "docs/adr/INDEX.md": "# ADRs\n- [0001](0001.md)\n",
+   "docs/adr/0001.md": "# ADR 1\nNo required sections.\n",
+   "docs/stubs/draft.md": "# Draft\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\n",
+   "docs/.hidden/note.md": "# Hidden\n",
+   "docs-standard.json": "{\n  \"version\": 1,\n  \"profile\": \"core\",\n  \"docs_root\": \"docs\",\n  \"root_index\": \"docs/INDEX.md\",\n  \"folder_index\": \"INDEX.md\",\n  \"required_paths\": [\n    \"README.md\",\n    \"docs/INDEX.md\"\n  ],\n  \"index_exempt_directories\": [\n    \"stubs\"\n  ],\n  \"section_exemptions\": [\n    \"docs/adr/**\"\n  ],\n  \"required_sections\": [\n    \"Purpose\",\n    \"Overview\",\n    \"Related docs\",\n    \"Notes\"\n  ],\n  \"coverage\": [\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/guide.md\"\n      ]\n    }\n  ],\n  \"change_rules\": [\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/guide.md\"\n      ]\n    }\n  ]\n}\n"
+  },
+  "findings": {
+   "README.md": "# Repo\n",
+   "src/app.py": "x = 1\n",
+   "docs/INDEX.md": "# Docs\n- [Guide](guide.md)\n- [Sub](sub/INDEX.md)\n- [ADR](adr/INDEX.md)\n",
+   "docs/guide.md": "# Guide\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\n[README](../README.md) [ext](https://example.com) [frag](#purpose) [q](?v=1)\n",
+   "docs/sub/INDEX.md": "# Sub\n- [Topic](topic.md)\n",
+   "docs/sub/topic.md": "# Topic\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\n",
+   "docs/adr/INDEX.md": "# ADRs\n- [0001](0001.md)\n",
+   "docs/adr/0001.md": "# ADR 1\nNo required sections.\n",
+   "docs/stubs/draft.md": "# Draft\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\n",
+   "docs/.hidden/note.md": "# Hidden\n",
+   "docs-standard.json": "{\n  \"version\": 1,\n  \"profile\": \"core\",\n  \"docs_root\": \"docs\",\n  \"root_index\": \"docs/INDEX.md\",\n  \"folder_index\": \"INDEX.md\",\n  \"required_paths\": [\n    \"README.md\",\n    \"docs/INDEX.md\"\n  ],\n  \"index_exempt_directories\": [\n    \"stubs\"\n  ],\n  \"section_exemptions\": [\n    \"docs/adr/**\"\n  ],\n  \"required_sections\": [\n    \"Purpose\",\n    \"Overview\",\n    \"Related docs\",\n    \"Notes\"\n  ],\n  \"coverage\": [\n    {\n      \"paths\": [\n        \"absent/**\"\n      ],\n      \"docs\": [\n        \"docs/none.md\"\n      ]\n    },\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/missing_owner.md\"\n      ]\n    }\n  ],\n  \"change_rules\": [\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/guide.md\"\n      ]\n    }\n  ]\n}\n",
+   "docs/orphan.md": "# Orphan\n[bad](missing.md)\n[esc](../../out.md)\n[abs](/abs.md)\n[pct](%41%6a%20%ZZ.md)\n",
+   "docs/no_index/child.md": "# Child\n",
+   "docs/unlinked_dir/INDEX.md": "# Dir\n",
+   "node_modules/skip.md": "# Skip\n",
+   "docs/target/skip.md": "# Skip\n"
+  }
+ },
+ "cases": [
+  {
+   "name": "clean_text",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 0,
+   "stderr": "",
+   "stdout": "documentation check: passed (core)\n"
+  },
+  {
+   "name": "clean_json",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--json"
+   ],
+   "code": 0,
+   "stderr": "",
+   "json": {
+    "baselined_findings": 0,
+    "findings": [],
+    "passed": true,
+    "profile": "core",
+    "repository": "{repo}",
+    "schema": "release-policy.documentation-check.v1",
+    "stale_baseline_entries": 0
+   }
+  },
+  {
+   "name": "minimal_config",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--config",
+    "minimal.json"
+   ],
+   "code": 1,
+   "stderr": "",
+   "files": {
+    "minimal.json": "{\"version\": 1, \"profile\": \"minimal\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": null, \"coverage\": null, \"change_rules\": null, \"baseline\": null}"
+   },
+   "stdout": "missing-section: docs/adr/0001.md: missing section: Notes\nmissing-section: docs/adr/0001.md: missing section: Overview\nmissing-section: docs/adr/0001.md: missing section: Purpose\nmissing-section: docs/adr/0001.md: missing section: Related docs\ndocumentation check: 4 new finding(s)\n"
+  },
+  {
+   "name": "wildcard_coverage_owner",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 0,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/gu?de.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}]}"
+   },
+   "stdout": "documentation check: passed (core)\n"
+  },
+  {
+   "name": "findings_text",
+   "base": "findings",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 1,
+   "stderr": "",
+   "stdout": "broken-link: docs/orphan.md: target does not exist: %41%6a%20%ZZ.md\nbroken-link: docs/orphan.md: target does not exist: missing.md\nbroken-link: docs/orphan.md: target escapes repository: ../../out.md\nbroken-link: docs/orphan.md: target escapes repository: /abs.md\nmissing-coverage-owner: coverage[2]: no documentation matches configured owners: docs/missing_owner.md\nmissing-index: docs/no_index/INDEX.md: documentation folder lacks its configured index\nmissing-index: docs/target/INDEX.md: documentation folder lacks its configured index\nmissing-section: docs/no_index/child.md: missing section: Notes\nmissing-section: docs/no_index/child.md: missing section: Overview\nmissing-section: docs/no_index/child.md: missing section: Purpose\nmissing-section: docs/no_index/child.md: missing section: Related docs\nmissing-section: docs/orphan.md: missing section: Notes\nmissing-section: docs/orphan.md: missing section: Overview\nmissing-section: docs/orphan.md: missing section: Purpose\nmissing-section: docs/orphan.md: missing section: Related docs\nunindexed-document: docs/orphan.md: not linked from docs/INDEX.md\nunindexed-folder: docs/no_index: folder index not linked from docs/INDEX.md\nunindexed-folder: docs/target: folder index not linked from docs/INDEX.md\nunindexed-folder: docs/unlinked_dir: folder index not linked from docs/INDEX.md\ndocumentation check: 19 new finding(s)\n"
+  },
+  {
+   "name": "findings_json",
+   "base": "findings",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--json"
+   ],
+   "code": 1,
+   "stderr": "",
+   "json": {
+    "baselined_findings": 0,
+    "findings": [
+     {
+      "code": "broken-link",
+      "message": "target does not exist: %41%6a%20%ZZ.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "broken-link",
+      "message": "target does not exist: missing.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "broken-link",
+      "message": "target escapes repository: ../../out.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "broken-link",
+      "message": "target escapes repository: /abs.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "missing-coverage-owner",
+      "message": "no documentation matches configured owners: docs/missing_owner.md",
+      "path": "coverage[2]"
+     },
+     {
+      "code": "missing-index",
+      "message": "documentation folder lacks its configured index",
+      "path": "docs/no_index/INDEX.md"
+     },
+     {
+      "code": "missing-index",
+      "message": "documentation folder lacks its configured index",
+      "path": "docs/target/INDEX.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Notes",
+      "path": "docs/no_index/child.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Overview",
+      "path": "docs/no_index/child.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Purpose",
+      "path": "docs/no_index/child.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Related docs",
+      "path": "docs/no_index/child.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Notes",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Overview",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Purpose",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Related docs",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "unindexed-document",
+      "message": "not linked from docs/INDEX.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "unindexed-folder",
+      "message": "folder index not linked from docs/INDEX.md",
+      "path": "docs/no_index"
+     },
+     {
+      "code": "unindexed-folder",
+      "message": "folder index not linked from docs/INDEX.md",
+      "path": "docs/target"
+     },
+     {
+      "code": "unindexed-folder",
+      "message": "folder index not linked from docs/INDEX.md",
+      "path": "docs/unlinked_dir"
+     }
+    ],
+    "passed": false,
+    "profile": "core",
+    "repository": "{repo}",
+    "schema": "release-policy.documentation-check.v1",
+    "stale_baseline_entries": 0
+   }
+  },
+  {
+   "name": "write_baseline",
+   "base": "findings",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--write-baseline",
+    "baselines/docs-baseline.json"
+   ],
+   "code": 0,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\n  \"version\": 1,\n  \"profile\": \"core\",\n  \"docs_root\": \"docs\",\n  \"root_index\": \"docs/INDEX.md\",\n  \"folder_index\": \"INDEX.md\",\n  \"required_paths\": [\n    \"README.md\",\n    \"docs/INDEX.md\"\n  ],\n  \"index_exempt_directories\": [\n    \"stubs\"\n  ],\n  \"section_exemptions\": [\n    \"docs/adr/**\"\n  ],\n  \"required_sections\": [\n    \"Purpose\",\n    \"Overview\",\n    \"Related docs\",\n    \"Notes\"\n  ],\n  \"coverage\": [\n    {\n      \"paths\": [\n        \"absent/**\"\n      ],\n      \"docs\": [\n        \"docs/none.md\"\n      ]\n    },\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/missing_owner.md\"\n      ]\n    }\n  ],\n  \"change_rules\": [\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/guide.md\"\n      ]\n    }\n  ],\n  \"baseline\": \"baselines/docs-baseline.json\"\n}\n"
+   },
+   "stdout": "documentation baseline: wrote 19 finding(s) to baselines/docs-baseline.json\n",
+   "write_baseline_path": "baselines/docs-baseline.json",
+   "written_baseline": {
+    "findings": [
+     {
+      "code": "broken-link",
+      "message": "target does not exist: %41%6a%20%ZZ.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "broken-link",
+      "message": "target does not exist: missing.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "broken-link",
+      "message": "target escapes repository: ../../out.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "broken-link",
+      "message": "target escapes repository: /abs.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "missing-coverage-owner",
+      "message": "no documentation matches configured owners: docs/missing_owner.md",
+      "path": "coverage[2]"
+     },
+     {
+      "code": "missing-index",
+      "message": "documentation folder lacks its configured index",
+      "path": "docs/no_index/INDEX.md"
+     },
+     {
+      "code": "missing-index",
+      "message": "documentation folder lacks its configured index",
+      "path": "docs/target/INDEX.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Notes",
+      "path": "docs/no_index/child.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Overview",
+      "path": "docs/no_index/child.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Purpose",
+      "path": "docs/no_index/child.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Related docs",
+      "path": "docs/no_index/child.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Notes",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Overview",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Purpose",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "missing-section",
+      "message": "missing section: Related docs",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "unindexed-document",
+      "message": "not linked from docs/INDEX.md",
+      "path": "docs/orphan.md"
+     },
+     {
+      "code": "unindexed-folder",
+      "message": "folder index not linked from docs/INDEX.md",
+      "path": "docs/no_index"
+     },
+     {
+      "code": "unindexed-folder",
+      "message": "folder index not linked from docs/INDEX.md",
+      "path": "docs/target"
+     },
+     {
+      "code": "unindexed-folder",
+      "message": "folder index not linked from docs/INDEX.md",
+      "path": "docs/unlinked_dir"
+     }
+    ],
+    "version": 1
+   }
+  },
+  {
+   "name": "baselined_pass",
+   "base": "findings",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 0,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\n  \"version\": 1,\n  \"profile\": \"core\",\n  \"docs_root\": \"docs\",\n  \"root_index\": \"docs/INDEX.md\",\n  \"folder_index\": \"INDEX.md\",\n  \"required_paths\": [\n    \"README.md\",\n    \"docs/INDEX.md\"\n  ],\n  \"index_exempt_directories\": [\n    \"stubs\"\n  ],\n  \"section_exemptions\": [\n    \"docs/adr/**\"\n  ],\n  \"required_sections\": [\n    \"Purpose\",\n    \"Overview\",\n    \"Related docs\",\n    \"Notes\"\n  ],\n  \"coverage\": [\n    {\n      \"paths\": [\n        \"absent/**\"\n      ],\n      \"docs\": [\n        \"docs/none.md\"\n      ]\n    },\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/missing_owner.md\"\n      ]\n    }\n  ],\n  \"change_rules\": [\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/guide.md\"\n      ]\n    }\n  ],\n  \"baseline\": \"baselines/docs-baseline.json\"\n}\n",
+    "baselines/docs-baseline.json": "{\n  \"findings\": [\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target does not exist: %41%6a%20%ZZ.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target does not exist: missing.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target escapes repository: ../../out.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target escapes repository: /abs.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-coverage-owner\",\n      \"message\": \"no documentation matches configured owners: docs/missing_owner.md\",\n      \"path\": \"coverage[2]\"\n    },\n    {\n      \"code\": \"missing-index\",\n      \"message\": \"documentation folder lacks its configured index\",\n      \"path\": \"docs/no_index/INDEX.md\"\n    },\n    {\n      \"code\": \"missing-index\",\n      \"message\": \"documentation folder lacks its configured index\",\n      \"path\": \"docs/target/INDEX.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Notes\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Overview\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Purpose\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Related docs\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Notes\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Overview\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Purpose\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Related docs\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"unindexed-document\",\n      \"message\": \"not linked from docs/INDEX.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/no_index\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/target\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/unlinked_dir\"\n    }\n  ],\n  \"version\": 1\n}\n"
+   },
+   "stdout": "documentation check: passed (core; 19 baselined legacy finding(s))\n"
+  },
+  {
+   "name": "baselined_pass_json",
+   "base": "findings",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--json"
+   ],
+   "code": 0,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\n  \"version\": 1,\n  \"profile\": \"core\",\n  \"docs_root\": \"docs\",\n  \"root_index\": \"docs/INDEX.md\",\n  \"folder_index\": \"INDEX.md\",\n  \"required_paths\": [\n    \"README.md\",\n    \"docs/INDEX.md\"\n  ],\n  \"index_exempt_directories\": [\n    \"stubs\"\n  ],\n  \"section_exemptions\": [\n    \"docs/adr/**\"\n  ],\n  \"required_sections\": [\n    \"Purpose\",\n    \"Overview\",\n    \"Related docs\",\n    \"Notes\"\n  ],\n  \"coverage\": [\n    {\n      \"paths\": [\n        \"absent/**\"\n      ],\n      \"docs\": [\n        \"docs/none.md\"\n      ]\n    },\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/missing_owner.md\"\n      ]\n    }\n  ],\n  \"change_rules\": [\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/guide.md\"\n      ]\n    }\n  ],\n  \"baseline\": \"baselines/docs-baseline.json\"\n}\n",
+    "baselines/docs-baseline.json": "{\n  \"findings\": [\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target does not exist: %41%6a%20%ZZ.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target does not exist: missing.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target escapes repository: ../../out.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target escapes repository: /abs.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-coverage-owner\",\n      \"message\": \"no documentation matches configured owners: docs/missing_owner.md\",\n      \"path\": \"coverage[2]\"\n    },\n    {\n      \"code\": \"missing-index\",\n      \"message\": \"documentation folder lacks its configured index\",\n      \"path\": \"docs/no_index/INDEX.md\"\n    },\n    {\n      \"code\": \"missing-index\",\n      \"message\": \"documentation folder lacks its configured index\",\n      \"path\": \"docs/target/INDEX.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Notes\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Overview\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Purpose\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Related docs\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Notes\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Overview\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Purpose\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Related docs\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"unindexed-document\",\n      \"message\": \"not linked from docs/INDEX.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/no_index\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/target\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/unlinked_dir\"\n    }\n  ],\n  \"version\": 1\n}\n"
+   },
+   "json": {
+    "baselined_findings": 19,
+    "findings": [],
+    "passed": true,
+    "profile": "core",
+    "repository": "{repo}",
+    "schema": "release-policy.documentation-check.v1",
+    "stale_baseline_entries": 0
+   }
+  },
+  {
+   "name": "new_plus_baselined",
+   "base": "findings",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 1,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\n  \"version\": 1,\n  \"profile\": \"core\",\n  \"docs_root\": \"docs\",\n  \"root_index\": \"docs/INDEX.md\",\n  \"folder_index\": \"INDEX.md\",\n  \"required_paths\": [\n    \"README.md\",\n    \"docs/INDEX.md\"\n  ],\n  \"index_exempt_directories\": [\n    \"stubs\"\n  ],\n  \"section_exemptions\": [\n    \"docs/adr/**\"\n  ],\n  \"required_sections\": [\n    \"Purpose\",\n    \"Overview\",\n    \"Related docs\",\n    \"Notes\"\n  ],\n  \"coverage\": [\n    {\n      \"paths\": [\n        \"absent/**\"\n      ],\n      \"docs\": [\n        \"docs/none.md\"\n      ]\n    },\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/missing_owner.md\"\n      ]\n    }\n  ],\n  \"change_rules\": [\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/guide.md\"\n      ]\n    }\n  ],\n  \"baseline\": \"baselines/docs-baseline.json\"\n}\n",
+    "baselines/docs-baseline.json": "{\n  \"findings\": [\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target does not exist: %41%6a%20%ZZ.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target does not exist: missing.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target escapes repository: ../../out.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target escapes repository: /abs.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-coverage-owner\",\n      \"message\": \"no documentation matches configured owners: docs/missing_owner.md\",\n      \"path\": \"coverage[2]\"\n    },\n    {\n      \"code\": \"missing-index\",\n      \"message\": \"documentation folder lacks its configured index\",\n      \"path\": \"docs/no_index/INDEX.md\"\n    },\n    {\n      \"code\": \"missing-index\",\n      \"message\": \"documentation folder lacks its configured index\",\n      \"path\": \"docs/target/INDEX.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Notes\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Overview\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Purpose\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Related docs\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Notes\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Overview\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Purpose\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Related docs\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"unindexed-document\",\n      \"message\": \"not linked from docs/INDEX.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/no_index\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/target\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/unlinked_dir\"\n    }\n  ],\n  \"version\": 1\n}\n",
+    "docs/extra.md": "# Extra\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\n"
+   },
+   "stdout": "unindexed-document: docs/extra.md: not linked from docs/INDEX.md\ndocumentation check: 1 new finding(s), 19 baselined\n"
+  },
+  {
+   "name": "new_plus_baselined_json",
+   "base": "findings",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--json"
+   ],
+   "code": 1,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\n  \"version\": 1,\n  \"profile\": \"core\",\n  \"docs_root\": \"docs\",\n  \"root_index\": \"docs/INDEX.md\",\n  \"folder_index\": \"INDEX.md\",\n  \"required_paths\": [\n    \"README.md\",\n    \"docs/INDEX.md\"\n  ],\n  \"index_exempt_directories\": [\n    \"stubs\"\n  ],\n  \"section_exemptions\": [\n    \"docs/adr/**\"\n  ],\n  \"required_sections\": [\n    \"Purpose\",\n    \"Overview\",\n    \"Related docs\",\n    \"Notes\"\n  ],\n  \"coverage\": [\n    {\n      \"paths\": [\n        \"absent/**\"\n      ],\n      \"docs\": [\n        \"docs/none.md\"\n      ]\n    },\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/missing_owner.md\"\n      ]\n    }\n  ],\n  \"change_rules\": [\n    {\n      \"paths\": [\n        \"src/**\"\n      ],\n      \"docs\": [\n        \"docs/guide.md\"\n      ]\n    }\n  ],\n  \"baseline\": \"baselines/docs-baseline.json\"\n}\n",
+    "baselines/docs-baseline.json": "{\n  \"findings\": [\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target does not exist: %41%6a%20%ZZ.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target does not exist: missing.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target escapes repository: ../../out.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"broken-link\",\n      \"message\": \"target escapes repository: /abs.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-coverage-owner\",\n      \"message\": \"no documentation matches configured owners: docs/missing_owner.md\",\n      \"path\": \"coverage[2]\"\n    },\n    {\n      \"code\": \"missing-index\",\n      \"message\": \"documentation folder lacks its configured index\",\n      \"path\": \"docs/no_index/INDEX.md\"\n    },\n    {\n      \"code\": \"missing-index\",\n      \"message\": \"documentation folder lacks its configured index\",\n      \"path\": \"docs/target/INDEX.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Notes\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Overview\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Purpose\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Related docs\",\n      \"path\": \"docs/no_index/child.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Notes\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Overview\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Purpose\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"missing-section\",\n      \"message\": \"missing section: Related docs\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"unindexed-document\",\n      \"message\": \"not linked from docs/INDEX.md\",\n      \"path\": \"docs/orphan.md\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/no_index\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/target\"\n    },\n    {\n      \"code\": \"unindexed-folder\",\n      \"message\": \"folder index not linked from docs/INDEX.md\",\n      \"path\": \"docs/unlinked_dir\"\n    }\n  ],\n  \"version\": 1\n}\n",
+    "docs/extra.md": "# Extra\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\n"
+   },
+   "json": {
+    "baselined_findings": 19,
+    "findings": [
+     {
+      "code": "unindexed-document",
+      "message": "not linked from docs/INDEX.md",
+      "path": "docs/extra.md"
+     }
+    ],
+    "passed": false,
+    "profile": "core",
+    "repository": "{repo}",
+    "schema": "release-policy.documentation-check.v1",
+    "stale_baseline_entries": 0
+   }
+  },
+  {
+   "name": "stale_baseline_plural",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 0,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"baseline\": \"b.json\"}",
+    "b.json": "{\"version\": 1, \"findings\": [{\"code\": \"c1\", \"path\": \"p1\", \"message\": \"m1\"}, {\"code\": \"c2\", \"path\": \"p2\", \"message\": \"m2\"}]}"
+   },
+   "stdout": "documentation check: passed (core; 2 stale baseline entries)\n"
+  },
+  {
+   "name": "stale_baseline_singular",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 0,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"baseline\": \"b.json\"}",
+    "b.json": "{\"version\": 1, \"findings\": [{\"code\": \"c1\", \"path\": \"p1\", \"message\": \"m1\"}]}"
+   },
+   "stdout": "documentation check: passed (core; 1 stale baseline entry)\n"
+  },
+  {
+   "name": "missing_docs_root_text",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 1,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}]}"
+   },
+   "stdout": "missing-docs-root: docs: configured docs root does not exist\nmissing-required-path: README.md: required documentation surface is missing\nmissing-required-path: docs/INDEX.md: required documentation surface is missing\ndocumentation check: 3 new finding(s)\n"
+  },
+  {
+   "name": "missing_docs_root_json",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--json"
+   ],
+   "code": 1,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}]}"
+   },
+   "json": {
+    "baselined_findings": 0,
+    "findings": [
+     {
+      "code": "missing-docs-root",
+      "message": "configured docs root does not exist",
+      "path": "docs"
+     },
+     {
+      "code": "missing-required-path",
+      "message": "required documentation surface is missing",
+      "path": "README.md"
+     },
+     {
+      "code": "missing-required-path",
+      "message": "required documentation surface is missing",
+      "path": "docs/INDEX.md"
+     }
+    ],
+    "passed": false,
+    "profile": "core",
+    "repository": "{repo}",
+    "schema": "release-policy.documentation-check.v1",
+    "stale_baseline_entries": 0
+   }
+  },
+  {
+   "name": "root_index_relative_dot",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 1,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"./docs/HOME.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}]}",
+    "docs/HOME.md": "# Home\n[old](INDEX.md) [bad](../README.md/x) [nul](bad%00.md)\n"
+   },
+   "stdout": "broken-link: docs/HOME.md: target does not exist: ../README.md/x\nbroken-link: docs/HOME.md: target does not exist: bad%00.md\nmissing-section: docs/HOME.md: missing section: Notes\nmissing-section: docs/HOME.md: missing section: Overview\nmissing-section: docs/HOME.md: missing section: Purpose\nmissing-section: docs/HOME.md: missing section: Related docs\nunindexed-document: docs/guide.md: not linked from docs/HOME.md\nunindexed-folder: docs/adr: folder index not linked from docs/HOME.md\nunindexed-folder: docs/sub: folder index not linked from docs/HOME.md\ndocumentation check: 9 new finding(s)\n"
+  },
+  {
+   "name": "root_index_literal",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 1,
+   "stderr": "",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/HOME.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}]}",
+    "docs/HOME.md": "# Home\n[old](INDEX.md) [bad](../README.md/x) [nul](bad%00.md)\n"
+   },
+   "stdout": "broken-link: docs/HOME.md: target does not exist: ../README.md/x\nbroken-link: docs/HOME.md: target does not exist: bad%00.md\nunindexed-document: docs/guide.md: not linked from docs/HOME.md\nunindexed-folder: docs/adr: folder index not linked from docs/HOME.md\nunindexed-folder: docs/sub: folder index not linked from docs/HOME.md\ndocumentation check: 5 new finding(s)\n"
+  },
+  {
+   "name": "heading_unicode_em_space",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 0,
+   "stderr": "",
+   "files": {
+    "docs/guide.md": "# Guide\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## Related docs\nText.\n\n## ~Notes~\nText.\n"
+   },
+   "stdout": "documentation check: passed (core)\n"
+  },
+  {
+   "name": "heading_unicode_file_sep",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 1,
+   "stderr": "",
+   "files": {
+    "docs/guide.md": "# Guide\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## Related\u001cdocs\nText.\n\n## ~Notes~\nText.\n"
+   },
+   "stdout": "missing-section: docs/guide.md: missing section: Related docs\ndocumentation check: 1 new finding(s)\n"
+  },
+  {
+   "name": "change_working_tree_fail",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--working-tree"
+   ],
+   "code": 1,
+   "stderr": "",
+   "git": {
+    "working_files": {
+     "src/app.py": "x = 2\n"
+    }
+   },
+   "stdout": "missing-documentation-impact: change_rules[1]: changes to src/app.py require one of: docs/guide.md\ndocumentation check: 1 new finding(s)\n"
+  },
+  {
+   "name": "change_working_tree_pass",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--working-tree"
+   ],
+   "code": 0,
+   "stderr": "",
+   "git": {
+    "working_files": {
+     "src/app.py": "x = 2\n",
+     "docs/guide.md": "# Guide\n\n## Purpose\nText.\n\n## **Overview**\nText.\n\n## `Related` _docs_\nText.\n\n## ~Notes~\nText.\nUpdated.\n"
+    }
+   },
+   "stdout": "documentation check: passed (core)\n"
+  },
+  {
+   "name": "change_committed_move_and_delete",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--changed-from",
+    "{base}"
+   ],
+   "code": 1,
+   "stderr": "",
+   "git": {
+    "commits": [
+     {
+      "mv": [
+       [
+        "src/app.py",
+        "app.py"
+       ]
+      ],
+      "rm": [
+       "docs/guide.md"
+      ]
+     }
+    ]
+   },
+   "stdout": "broken-link: docs/INDEX.md: target does not exist: guide.md\nmissing-coverage-owner: coverage[1]: no documentation matches configured owners: docs/guide.md\nmissing-documentation-impact: change_rules[1]: changes to src/app.py require one of: docs/guide.md\ndocumentation check: 3 new finding(s)\n"
+  },
+  {
+   "name": "change_impact_not_baselined",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--changed-from",
+    "{base}"
+   ],
+   "code": 1,
+   "stderr": "",
+   "git": {
+    "commits": [
+     {
+      "mv": [
+       [
+        "src/app.py",
+        "app.py"
+       ]
+      ],
+      "rm": [
+       "docs/guide.md"
+      ],
+      "files": {
+       "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"baseline\": \"legacy.json\"}",
+       "legacy.json": "{\"version\": 1, \"findings\": [{\"code\": \"broken-link\", \"path\": \"docs/INDEX.md\", \"message\": \"target does not exist: guide.md\"}, {\"code\": \"missing-documentation-impact\", \"path\": \"change_rules[1]\", \"message\": \"changes to src/app.py require one of: docs/guide.md\"}]}"
+      }
+     }
+    ]
+   },
+   "stdout": "missing-coverage-owner: coverage[1]: no documentation matches configured owners: docs/guide.md\nmissing-documentation-impact: change_rules[1]: changes to src/app.py require one of: docs/guide.md\ndocumentation check: 2 new finding(s), 1 baselined\n"
+  },
+  {
+   "name": "error_missing_config",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: missing configuration: docs-standard.json\n",
+   "stdout": ""
+  },
+  {
+   "name": "error_duplicate_key",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: invalid JSON in docs-standard.json: duplicate JSON key: version\n",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"version\": 1}"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_non_object_root",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: configuration root must be an object\n",
+   "files": {
+    "docs-standard.json": "[]"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_unknown_field",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: unknown field(s) in configuration: unexpected\n",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"unexpected\": true}"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_bool_version",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: unsupported configuration version: True\n",
+   "files": {
+    "docs-standard.json": "{\"version\": true, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}]}"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_bad_folder_index",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: folder_index must be a single file name: sub/INDEX.md\n",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"sub/INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}]}"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_bad_coverage_empty_docs",
+   "base": "empty",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: coverage[1] requires paths and docs\n",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"a\"], \"docs\": []}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}]}"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_missing_baseline",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: missing documentation baseline: b.json\n",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"baseline\": \"b.json\"}"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_baseline_bool_version",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: unsupported documentation baseline: b.json\n",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"baseline\": \"b.json\"}",
+    "b.json": "{\"version\": true, \"findings\": []}"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_baseline_incomplete_finding",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: documentation baseline finding 1 is incomplete\n",
+   "files": {
+    "docs-standard.json": "{\"version\": 1, \"profile\": \"core\", \"docs_root\": \"docs\", \"root_index\": \"docs/INDEX.md\", \"folder_index\": \"INDEX.md\", \"required_paths\": [\"README.md\", \"docs/INDEX.md\"], \"index_exempt_directories\": [\"stubs\"], \"section_exemptions\": [\"docs/adr/**\"], \"required_sections\": [\"Purpose\", \"Overview\", \"Related docs\", \"Notes\"], \"coverage\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"change_rules\": [{\"paths\": [\"src/**\"], \"docs\": [\"docs/guide.md\"]}], \"baseline\": \"b.json\"}",
+    "b.json": "{\"version\": 1, \"findings\": [{\"code\": \"a\"}]}"
+   },
+   "stdout": ""
+  },
+  {
+   "name": "error_mutually_exclusive_git",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--changed-from",
+    "{base}",
+    "--working-tree"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: --changed-from and --working-tree cannot be used together\n",
+   "git": {},
+   "stdout": ""
+  },
+  {
+   "name": "error_invalid_revision",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--changed-from=-bad"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: revision is not a commit in this checkout: -bad\n",
+   "git": {},
+   "stdout": ""
+  },
+  {
+   "name": "error_config_traversal",
+   "base": "clean",
+   "args": [
+    "--repo",
+    "{repo}",
+    "--config",
+    "../outside.json"
+   ],
+   "code": 2,
+   "stderr": "documentation check failed: config must stay within repository: ../outside.json\n",
+   "stdout": ""
+  }
+ ]
+}

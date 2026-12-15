@@ -255,6 +255,17 @@ fn real_skill_families_share_the_verifier_inputs() {
 }
 
 #[test]
+fn the_real_docs_policy_family_tracks_gates_sh() {
+    let found =
+        pin_families::inputs(".github/workflows/docs-policy.yml", "HEAD", checkout()).unwrap();
+    assert_eq!(
+        found,
+        set(&[".github/workflows/docs-policy.yml", "scripts/gates.sh"])
+    );
+    assert!(!found.contains("scripts/check_docs_policy.py"));
+}
+
+#[test]
 fn only_the_moved_families_are_named() {
     let (repo, _) = fixture();
     assert_eq!(

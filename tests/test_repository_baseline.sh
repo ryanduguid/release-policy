@@ -25,7 +25,7 @@ root = Path(sys.argv[1]).resolve()
 # workflow documents avoids a second, drift-prone representation here.
 CANONICAL_SHA256 = {
     "docs/release-preflight.md": "a8d073c5534a56f29010f3c6865d253dfcc42a1b6469348778a0a3faa6ab3979",
-    "docs/attribution-policy-stage2.yml": "e8e9921e796bb308117778d8444b21e01f8d6b04a45bc37ad49a3a8f18b2fde2",
+    "docs/attribution-policy-stage2.yml": "acefb4bbb5c87a85fef2225f3836abff1a034415971f44a06b2c0302e2abd010",
     ".github/workflows/pr-review-central.yml": "b17d9cf3d7758d71122e068df7dc2c4e264433de6cb20a8d70bf8900ac7d5841",
     ".github/pr-review-build-wheels.txt": "567614fc86335120c54ed44c43f431dc5b618ff95e1ed4a19b423e32227e94dd",
     "docs/pr-review.md": "b5bf78e1003172f61d1447e4817e120844caf397e6074a7c34a2c4a9991f0612",
@@ -52,8 +52,8 @@ CANONICAL_SHA256 = {
     ".github/workflows/release-skills.yml": "e21021e145ab8d50bcad1671042e1040ed0e5e28b8ecf40c3e09aa2cec03ac82",
     ".github/workflows/verify-skills.yml": "30b1eaf3e9c3b778d2144f0cd9eead1590e8ba95b8bc7b6a8a7e6a532b852610",
     ".github/workflows/virustotal-release.yml": "08893856bdfedaa6083f91bf4f5e47ddf1e5c78fb1701b45c034713846491551",
-    ".github/workflows/docs-policy.yml": "29fb69b69de80667d1b3e8e23f58cc6f798202330506635c1d88ec1a385c3420",
-    "docs/docs-policy-consumers.md": "000558460ab4a70ad5da72ce92d85a3bd0d58f6cba3a13327212ff9852635353",
+    ".github/workflows/docs-policy.yml": "de98832d93fa48dcdc6c4b6cd62370be69802fd3d80afa77a15668d2fd1f1294",
+    "docs/docs-policy-consumers.md": "ce230b5c825d775ef9c92e81aa75aab59bf77c2b5f6803558a01cb3c32d6834d",
     "README.md": "b2f0a2d923913a7b60bf98d7568b7a93d7137a9bae6acfcb842226f930888d76",
     "docs/python-consumers.md": "f394075beb0d92788c54b37f212db574eaf42f6146d1ab938d7e691f30afd503",
     "docs/pypi-publishing.md": "666e5aea1e655141d07b2465d95707feb3fa920edaa5cc3f62fab4fd8978c101",
