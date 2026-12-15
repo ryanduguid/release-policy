@@ -5,7 +5,7 @@
 //! validation and local-header cross-checking for `audit-binary-canaries`.
 
 use super::{AuditError, AuditResult, extract::write_member, io_fail};
-use crate::binary_release::{MAX_DECOMPRESSED_BYTES, check_zip_extra};
+use crate::binary_release::{MAX_DECOMPRESSED_BYTES, check_zip_extra, check_zip_flags};
 use flate2::read::DeflateDecoder;
 use std::io::Read;
 use std::path::Path;
@@ -134,7 +134,7 @@ fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>, name: &str) -> AuditResult
         ));
     }
     check_zip_extra(&raw[name_end..data_start], name, "canary archive").map_err(io_fail)?;
-    if descriptor {
+    let entry_end = if descriptor {
         let end = checked_end(data_end, 16, raw.len(), "missing ZIP data descriptor")?;
         let field = &raw[data_end..end];
         if &field[..4] != b"PK\x07\x08"
@@ -146,6 +146,14 @@ fn check_local_header(raw: &[u8], meta: &ZipMeta<'_>, name: &str) -> AuditResult
                 "ZIP data descriptor disagrees with central directory",
             ));
         }
+        end
+    } else {
+        data_end
+    };
+    if entry_end != raw.len() {
+        return Err(AuditError::fail(
+            "bytes after ZIP member belong to no entry",
+        ));
     }
     Ok((data_start, data_end))
 }
@@ -203,6 +211,7 @@ fn parse_cd_entry<'a>(
         return Err(AuditError::fail("malformed ZIP central directory entry"));
     }
     let flags = u16_le(raw, *cd_pos + 8);
+    let method = u16_le(raw, *cd_pos + 10);
     let comp_u32 = u32_le(raw, *cd_pos + 20);
     let uncomp_u32 = u32_le(raw, *cd_pos + 24);
     let local_u32 = u32_le(raw, *cd_pos + 42);
@@ -235,10 +244,11 @@ fn parse_cd_entry<'a>(
     let name =
         std::str::from_utf8(raw_name).map_err(|_| AuditError::fail("non-UTF-8 ZIP member name"))?;
     check_zip_extra(&raw[name_end..extra_end], name, "canary archive").map_err(io_fail)?;
+    check_zip_flags(flags, method, name).map_err(io_fail)?;
     let meta = ZipMeta {
         raw_name,
         flags,
-        method: u16_le(raw, *cd_pos + 10),
+        method,
         crc: u32_le(raw, *cd_pos + 16),
         comp_size: comp_u32 as usize,
         uncomp_size: uncomp_u32 as usize,
@@ -249,19 +259,13 @@ fn parse_cd_entry<'a>(
 }
 
 fn extract_zip_entry(
-    raw: &[u8],
-    cd_pos: &mut usize,
-    eocd: &Eocd,
+    local: &[u8],
+    meta: &ZipMeta<'_>,
+    name: &str,
+    ext_attr: u32,
     dest: &Path,
     remaining: &mut usize,
 ) -> AuditResult<()> {
-    let (meta, name, ext_attr) = parse_cd_entry(raw, cd_pos, eocd.cd_end)?;
-    let local = &raw[..eocd.cd_start];
-    if meta.flags & 0x0001 != 0 || meta.flags & 0x0040 != 0 {
-        return Err(AuditError::fail(format!(
-            "refusing encrypted ZIP entry: {name}"
-        )));
-    }
     let unix_kind = (ext_attr >> 16) & 0o170000;
     if unix_kind == 0o120000 {
         return Err(AuditError::fail(format!("refusing ZIP symlink: {name}")));
@@ -275,11 +279,10 @@ fn extract_zip_entry(
             "conflicting ZIP directory metadata: {name}"
         )));
     }
+    let data = read_zip_local_data(local, meta, name, remaining)?;
     if directory_name {
-        check_local_header(local, &meta, name)?;
         return Ok(());
     }
-    let data = read_zip_local_data(local, &meta, name, remaining)?;
     let unix_mode = ext_attr >> 16;
     let mode = if unix_mode == 0 { 0o666 } else { unix_mode };
     write_member(dest, name, &data, mode)
@@ -302,14 +305,31 @@ pub fn extract_zip_with_limits(
     let raw = std::fs::read(archive).map_err(io_fail)?;
     let eocd = parse_eocd(&raw)?;
     let mut cd_pos = eocd.cd_start;
-    let mut remaining = max_decompressed_bytes;
-    for _ in 0..eocd.total {
-        extract_zip_entry(&raw, &mut cd_pos, &eocd, dest, &mut remaining)?;
-    }
+    let mut entries = (0..eocd.total)
+        .map(|_| parse_cd_entry(&raw, &mut cd_pos, eocd.cd_end))
+        .collect::<AuditResult<Vec<_>>>()?;
     if cd_pos != eocd.cd_end {
         return Err(AuditError::fail(
             "ZIP central directory entry count mismatch",
         ));
+    }
+    entries.sort_unstable_by_key(|(meta, _, _)| meta.local_off);
+    if entries
+        .first()
+        .map_or(eocd.cd_start, |(meta, _, _)| meta.local_off)
+        != 0
+    {
+        return Err(AuditError::fail(
+            "bytes before ZIP members belong to no entry",
+        ));
+    }
+    let mut entries = entries.into_iter().peekable();
+    let mut remaining = max_decompressed_bytes;
+    while let Some((meta, name, ext_attr)) = entries.next() {
+        let end = entries.peek().map_or(eocd.cd_start, |(next, _, _)| {
+            next.local_off.min(eocd.cd_start)
+        });
+        extract_zip_entry(&raw[..end], &meta, name, ext_attr, dest, &mut remaining)?;
     }
     Ok(())
 }

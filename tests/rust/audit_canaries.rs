@@ -840,7 +840,21 @@ fn extractor_handles_formats_and_refuses_unsafe_or_corrupt_archives() {
     // ZIP error cases: size limit, missing EOCD, bad CD bounds, symlink, unsupported method,
     // bad CRC, malformed local header, bad deflate, bad CD sig, truncated CD, non-UTF-8 name.
     let valid_zip = dir.path().join("ok.zip");
-    std::fs::write(&valid_zip, build_zip(&[("a.txt", b"hi", 0, 0)])).unwrap();
+    std::fs::write(
+        &valid_zip,
+        build_zip(&[("a.txt", b"hi", 0, 0o100755 << 16)]),
+    )
+    .unwrap();
+    extract_archive(&valid_zip, &d_pref).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(d_pref.join("a.txt"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_ne!(mode & 0o100, 0);
+    }
     assert!(
         extract_zip_bounded(&valid_zip, &d_pref, 4)
             .unwrap_err()
@@ -1286,6 +1300,19 @@ fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
         write_tar_gz(&p, &[("PaxHeaders/x", "", b'x', pax_raw)]);
         assert!(extract_archive(&p, &dest).is_err(), "pax case {idx}");
     }
+    for (header_type, record, message) in [
+        (b'g', &b"10 size=0\n"[..], "global PAX path or size"),
+        (b'x', &b"22 GNU.sparse.major=1\n"[..], "sparse PAX metadata"),
+    ] {
+        let path = dir.path().join("unsupported-pax.tar.gz");
+        write_tar_gz(&path, &[("PaxHeaders/x", "", header_type, record)]);
+        assert!(
+            extract_archive(&path, &dest)
+                .unwrap_err()
+                .message
+                .contains(message)
+        );
+    }
 
     // 7. Non-USTAR header ignores garbage in [345..500], PAX overrides non-UTF-8 legacy name,
     // repeated ././ is stripped, leading `+` octal refused, non-graphic typeflag formatted as hex.
@@ -1443,6 +1470,14 @@ fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
     assert!(!dest.join("unixdir").exists());
     assert!(!dest.join("dosdir").exists());
     assert_eq!(std::fs::read(dest.join("real.txt")).unwrap(), b"ok");
+    let invalid_dir = dir.path().join("invalid-dir.zip");
+    std::fs::write(&invalid_dir, build_zip(&[("data/", b"hi", 0, 0x10)])).unwrap();
+    assert!(
+        extract_archive(&invalid_dir, &dest)
+            .unwrap_err()
+            .message
+            .contains("conflicting ZIP directory metadata")
+    );
 
     // 10. Data descriptor bit (flags & 0x0008), stored comp!=uncomp, deflate unconsumed bytes.
     let mut dd_zip = build_zip(&[("dd.txt", b"hello", 8, 0)]);
@@ -1459,6 +1494,15 @@ fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
     std::fs::write(&p_dd, &dd_zip).unwrap();
     extract_archive(&p_dd, &dest).unwrap();
     assert_eq!(std::fs::read(dest.join("dd.txt")).unwrap(), b"hello");
+    dd_zip[cd_dd + 4] ^= 1;
+    let bad_descriptor = dir.path().join("bad-descriptor.zip");
+    std::fs::write(&bad_descriptor, &dd_zip).unwrap();
+    assert!(
+        extract_archive(&bad_descriptor, &dest)
+            .unwrap_err()
+            .message
+            .contains("data descriptor disagrees")
+    );
 
     let mut stored_bad = build_zip(&[("s", b"hi", 0, 0)]);
     let cd_sb = stored_bad

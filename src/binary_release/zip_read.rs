@@ -174,25 +174,25 @@ pub(super) fn check_zip_cd_entry(
             "{archive_name} is a ZIP64 archive; release archives are not"
         ));
     }
-    let flag = u16_le(header, 8);
+    check_zip_flags(entry.flags, entry.method, &entry.name)
+}
+
+pub(crate) fn check_zip_flags(flag: u16, method: u16, name: &str) -> Result<()> {
     for (mask, what) in [
         (0x20, "compressed patched data (flag bit 5)"),
         (0x40, "strong encryption (flag bit 6)"),
         (0x01, "encrypted ZIP entries are unsupported"),
     ] {
         if flag & mask != 0 {
-            return Err(format!("{}: {what}", entry.name));
+            return Err(format!("{name}: {what}"));
         }
     }
     // Beyond those, only the deflate options (bits 1, 2), the data descriptor
     // (bit 3) and UTF-8 names (bit 11) are read. A streaming extractor finds
     // the end of a described entry from its deflate stream, which stored
     // data does not have.
-    if flag & !0x080e != 0 || (flag & 0x08 != 0 && entry.method != 8) {
-        return Err(format!(
-            "{}: ZIP flags {flag:#06x} are unsupported",
-            entry.name
-        ));
+    if flag & !0x080e != 0 || (flag & 0x08 != 0 && method != 8) {
+        return Err(format!("{name}: ZIP flags {flag:#06x} are unsupported"));
     }
     Ok(())
 }
