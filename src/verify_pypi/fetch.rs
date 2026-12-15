@@ -288,7 +288,7 @@ pub fn certificate_commit(der: &[u8]) -> Result<Option<String>> {
     Ok(commits.into_iter().next())
 }
 
-pub(super) fn decode_base64_strict(input: &str) -> Option<Vec<u8>> {
+pub fn decode_base64_strict(input: &str) -> Option<Vec<u8>> {
     let bytes = input.as_bytes();
     if !bytes.len().is_multiple_of(4) {
         return None;

@@ -49,8 +49,22 @@ enum Frame {
     Object(HashMap<String, StrictValue>, String),
 }
 
+enum ParseErr {
+    Syntax,
+    DuplicateKey,
+    NonFinite,
+}
+
 fn invalid() -> ReviewError {
     ReviewError::new("invalid_measurement_input")
+}
+
+fn map_api_err(err: ParseErr) -> ReviewError {
+    match err {
+        ParseErr::Syntax => ReviewError::new("api_transport_or_json_error"),
+        ParseErr::DuplicateKey => ReviewError::new("duplicate_api_json_key"),
+        ParseErr::NonFinite => ReviewError::new("non_finite_api_json_number"),
+    }
 }
 
 /// Detect UTF-8/UTF-16/UTF-32 encoding as Python's `json.loads(bytes)` does.
@@ -131,7 +145,16 @@ fn decode_utf32(raw: &[u8], big: bool) -> Result<String, ReviewError> {
 
 /// Parse bytes as strict JSON without duplicate keys or NaN/Infinity constants.
 pub fn parse_strict_bytes(raw: &[u8]) -> Result<StrictValue, ReviewError> {
-    let text = decode_json_bytes(raw)?;
+    parse_strict_inner(raw).map_err(|_| invalid())
+}
+
+/// Parse API response bytes, keeping duplicate-key and non-finite error codes distinct.
+pub fn parse_api_json_bytes(raw: &[u8]) -> Result<StrictValue, ReviewError> {
+    parse_strict_inner(raw).map_err(map_api_err)
+}
+
+fn parse_strict_inner(raw: &[u8]) -> Result<StrictValue, ParseErr> {
+    let text = decode_json_bytes(raw).map_err(|_| ParseErr::Syntax)?;
     let chars: Vec<char> = text.chars().collect();
     let mut idx = skip_ws(&chars, 0);
     let mut stack: Vec<Frame> = Vec::new();
@@ -153,15 +176,15 @@ fn skip_ws(s: &[char], mut idx: usize) -> usize {
     idx
 }
 
-fn read_key(s: &[char], idx: &mut usize) -> Result<String, ReviewError> {
+fn read_key(s: &[char], idx: &mut usize) -> Result<String, ParseErr> {
     if *idx >= s.len() || s[*idx] != '"' {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
     *idx += 1;
     let key = scan_string(s, idx)?;
     *idx = skip_ws(s, *idx);
     if *idx >= s.len() || s[*idx] != ':' {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
     *idx = skip_ws(s, *idx + 1);
     Ok(key)
@@ -171,9 +194,9 @@ fn next_value_or_open(
     s: &[char],
     idx: &mut usize,
     stack: &mut Vec<Frame>,
-) -> Result<Option<StrictValue>, ReviewError> {
+) -> Result<Option<StrictValue>, ParseErr> {
     if *idx >= s.len() {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
     match s[*idx] {
         '"' => {
@@ -210,11 +233,11 @@ fn close_frames(
     idx: &mut usize,
     stack: &mut Vec<Frame>,
     value: &mut StrictValue,
-) -> Result<Option<StrictValue>, ReviewError> {
+) -> Result<Option<StrictValue>, ParseErr> {
     loop {
         let Some(frame) = stack.last_mut() else {
             if skip_ws(s, *idx) != s.len() {
-                return Err(invalid());
+                return Err(ParseErr::Syntax);
             }
             return Ok(Some(std::mem::replace(value, StrictValue::Null)));
         };
@@ -235,7 +258,7 @@ fn close_array_frame(
     idx: &mut usize,
     items: &mut Vec<StrictValue>,
     value: &mut StrictValue,
-) -> Result<bool, ReviewError> {
+) -> Result<bool, ParseErr> {
     items.push(std::mem::replace(value, StrictValue::Null));
     *idx = skip_ws(s, *idx);
     if *idx < s.len() && s[*idx] == ']' {
@@ -244,7 +267,7 @@ fn close_array_frame(
         return Ok(true);
     }
     if *idx >= s.len() || s[*idx] != ',' {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
     *idx = skip_ws(s, *idx + 1);
     Ok(false)
@@ -256,11 +279,11 @@ fn close_object_frame(
     map: &mut HashMap<String, StrictValue>,
     key: &mut String,
     value: &mut StrictValue,
-) -> Result<bool, ReviewError> {
+) -> Result<bool, ParseErr> {
     let k = std::mem::take(key);
     let v = std::mem::replace(value, StrictValue::Null);
     if map.insert(k, v).is_some() {
-        return Err(invalid());
+        return Err(ParseErr::DuplicateKey);
     }
     *idx = skip_ws(s, *idx);
     if *idx < s.len() && s[*idx] == '}' {
@@ -269,14 +292,14 @@ fn close_object_frame(
         return Ok(true);
     }
     if *idx >= s.len() || s[*idx] != ',' {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
     *idx = skip_ws(s, *idx + 1);
     *key = read_key(s, idx)?;
     Ok(false)
 }
 
-fn scan_literal_or_number(s: &[char], idx: &mut usize) -> Result<StrictValue, ReviewError> {
+fn scan_literal_or_number(s: &[char], idx: &mut usize) -> Result<StrictValue, ParseErr> {
     let matches_word = |word: &str| {
         let n = word.len();
         *idx + n <= s.len() && s[*idx..*idx + n].iter().copied().eq(word.chars())
@@ -293,12 +316,15 @@ fn scan_literal_or_number(s: &[char], idx: &mut usize) -> Result<StrictValue, Re
         *idx += 5;
         return Ok(StrictValue::Bool(false));
     }
+    if matches_word("NaN") || matches_word("Infinity") || matches_word("-Infinity") {
+        return Err(ParseErr::NonFinite);
+    }
     scan_number(s, idx)
 }
 
-fn consume_digits(s: &[char], idx: &mut usize) -> Result<(), ReviewError> {
+fn consume_digits(s: &[char], idx: &mut usize) -> Result<(), ParseErr> {
     if *idx >= s.len() || !s[*idx].is_ascii_digit() {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
     while *idx < s.len() && s[*idx].is_ascii_digit() {
         *idx += 1;
@@ -306,12 +332,12 @@ fn consume_digits(s: &[char], idx: &mut usize) -> Result<(), ReviewError> {
     Ok(())
 }
 
-fn scan_number(s: &[char], idx: &mut usize) -> Result<StrictValue, ReviewError> {
+fn scan_number(s: &[char], idx: &mut usize) -> Result<StrictValue, ParseErr> {
     let start = *idx;
     if s[*idx] == '-' {
         *idx += 1;
         if *idx >= s.len() {
-            return Err(invalid());
+            return Err(ParseErr::Syntax);
         }
     }
     if ('1'..='9').contains(&s[*idx]) {
@@ -319,7 +345,7 @@ fn scan_number(s: &[char], idx: &mut usize) -> Result<StrictValue, ReviewError> 
     } else if s[*idx] == '0' {
         *idx += 1;
     } else {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
     let mut is_float = false;
     if *idx < s.len() && s[*idx] == '.' {
@@ -337,17 +363,19 @@ fn scan_number(s: &[char], idx: &mut usize) -> Result<StrictValue, ReviewError> 
     }
     let token: String = s[start..*idx].iter().collect();
     if is_float {
-        return Ok(StrictValue::Decimal(Decimal::parse(&token)?));
+        return Ok(StrictValue::Decimal(
+            Decimal::parse(&token).map_err(|_| ParseErr::Syntax)?,
+        ));
     }
     let digits = token.strip_prefix('-').unwrap_or(&token);
     if digits.len() > py::INT_MAX_STR_DIGITS {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
-    let int = BigInt::parse_bytes(token.as_bytes(), 10).ok_or_else(invalid)?;
+    let int = BigInt::parse_bytes(token.as_bytes(), 10).ok_or(ParseErr::Syntax)?;
     Ok(StrictValue::Int(int))
 }
 
-fn scan_string(s: &[char], idx: &mut usize) -> Result<String, ReviewError> {
+fn scan_string(s: &[char], idx: &mut usize) -> Result<String, ParseErr> {
     let mut out = String::new();
     while *idx < s.len() {
         let c = s[*idx];
@@ -356,14 +384,14 @@ fn scan_string(s: &[char], idx: &mut usize) -> Result<String, ReviewError> {
             return Ok(out);
         }
         if (c as u32) <= 0x1f {
-            return Err(invalid());
+            return Err(ParseErr::Syntax);
         }
         if c != '\\' {
             out.push(c);
             continue;
         }
         if *idx >= s.len() {
-            return Err(invalid());
+            return Err(ParseErr::Syntax);
         }
         let esc = s[*idx];
         *idx += 1;
@@ -377,14 +405,14 @@ fn scan_string(s: &[char], idx: &mut usize) -> Result<String, ReviewError> {
             'r' => '\r',
             't' => '\t',
             'u' => scan_unicode_escape(s, idx)?,
-            _ => return Err(invalid()),
+            _ => return Err(ParseErr::Syntax),
         };
         out.push(ch);
     }
-    Err(invalid())
+    Err(ParseErr::Syntax)
 }
 
-fn scan_unicode_escape(s: &[char], idx: &mut usize) -> Result<char, ReviewError> {
+fn scan_unicode_escape(s: &[char], idx: &mut usize) -> Result<char, ParseErr> {
     let mut code = read_hex4(s, idx)?;
     if (0xd800..=0xdbff).contains(&code)
         && *idx + 6 <= s.len()
@@ -394,20 +422,20 @@ fn scan_unicode_escape(s: &[char], idx: &mut usize) -> Result<char, ReviewError>
         *idx += 2;
         let low = read_hex4(s, idx)?;
         if !(0xdc00..=0xdfff).contains(&low) {
-            return Err(invalid());
+            return Err(ParseErr::Syntax);
         }
         code = 0x10000 + (((code - 0xd800) << 10) | (low - 0xdc00));
     }
-    char::from_u32(code).ok_or_else(invalid)
+    char::from_u32(code).ok_or(ParseErr::Syntax)
 }
 
-fn read_hex4(s: &[char], idx: &mut usize) -> Result<u32, ReviewError> {
+fn read_hex4(s: &[char], idx: &mut usize) -> Result<u32, ParseErr> {
     if *idx + 4 > s.len() {
-        return Err(invalid());
+        return Err(ParseErr::Syntax);
     }
     let mut val = 0u32;
     for &ch in &s[*idx..*idx + 4] {
-        val = (val << 4) | ch.to_digit(16).ok_or_else(invalid)?;
+        val = (val << 4) | ch.to_digit(16).ok_or(ParseErr::Syntax)?;
     }
     *idx += 4;
     Ok(val)

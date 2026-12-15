@@ -1,0 +1,332 @@
+// Copyright 2026 Ryan Duguid
+// SPDX-License-Identifier: Apache-2.0
+
+//! Bounded, redirect-free GitHub and Anthropic REST transport.
+
+use std::time::Duration;
+
+use serde_json::{Map, Value};
+use ureq::Agent;
+use ureq::http::Response;
+
+use super::json::{StrictValue, canonical, parse_api_json_bytes};
+use super::redact::sanitise_api_error_reader;
+use super::{
+    ANTHROPIC_API, ANTHROPIC_VERSION, GITHUB_API, MAX_RESPONSE_BYTES, ReviewError, require,
+};
+use crate::common::{self, full};
+
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(240);
+
+/// Fixed-origin REST client shared across PR-review subcommands.
+pub struct HttpClient {
+    github_origin: String,
+    anthropic_origin: String,
+    https_only: bool,
+    timeout: Duration,
+}
+
+impl HttpClient {
+    pub fn production() -> Self {
+        Self {
+            github_origin: GITHUB_API.to_owned(),
+            anthropic_origin: ANTHROPIC_API.to_owned(),
+            https_only: true,
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
+    /// Loopback-only client for local integration and differential parity tests.
+    pub fn loopback(
+        github_origin: &str,
+        anthropic_origin: &str,
+        timeout: Duration,
+    ) -> Result<Self, ReviewError> {
+        let gh = normalise_loopback_origin(github_origin)?;
+        let an = normalise_loopback_origin(anthropic_origin)?;
+        Ok(Self {
+            github_origin: gh,
+            anthropic_origin: an,
+            https_only: false,
+            timeout,
+        })
+    }
+
+    pub fn github_url(&self, path: &str) -> String {
+        format!("{}{path}", self.github_origin)
+    }
+
+    pub fn github(&self, path: &str, payload: Option<&Value>) -> Result<Value, ReviewError> {
+        let token = std::env::var("GH_TOKEN").unwrap_or_default();
+        self.request_json(&self.github_url(path), &token, payload, None)
+    }
+
+    pub fn request_json(
+        &self,
+        url: &str,
+        key: &str,
+        payload: Option<&Value>,
+        observer: Option<&mut dyn FnMut()>,
+    ) -> Result<Value, ReviewError> {
+        self.request_json_with_stderr(url, key, payload, observer, &mut |line| {
+            common::print(line, true);
+        })
+    }
+
+    pub fn request_json_with_stderr(
+        &self,
+        url: &str,
+        key: &str,
+        payload: Option<&Value>,
+        observer: Option<&mut dyn FnMut()>,
+        stderr: &mut dyn FnMut(&str),
+    ) -> Result<Value, ReviewError> {
+        let is_anthropic = validate_api_url(url, &self.github_origin, &self.anthropic_origin)?;
+        let agent = self.build_agent();
+        let response = send_request(&agent, url, is_anthropic, key, payload)?;
+        if let Some(obs) = observer {
+            obs();
+        }
+        handle_response(response, key, stderr)
+    }
+
+    fn build_agent(&self) -> Agent {
+        Agent::config_builder()
+            .https_only(self.https_only)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .http_status_as_error(false)
+            .user_agent(ureq::config::AutoHeaderValue::None)
+            .timeout_global(Some(self.timeout))
+            .build()
+            .new_agent()
+    }
+}
+
+fn normalise_loopback_origin(origin: &str) -> Result<String, ReviewError> {
+    let trimmed = origin.trim_end_matches('/');
+    require(
+        full(r"http://127\.0\.0\.1:[0-9]{1,5}(?:/v1)?", trimmed),
+        "untrusted_api_origin",
+    )?;
+    Ok(format!("{trimmed}/"))
+}
+
+fn url_path(url: &str) -> &str {
+    let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let after_authority = after_scheme
+        .find('/')
+        .map_or("", |idx| &after_scheme[idx..]);
+    after_authority.split(['?', '#']).next().unwrap_or("")
+}
+
+pub fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+pub fn validate_api_url(
+    url: &str,
+    github_origin: &str,
+    anthropic_origin: &str,
+) -> Result<bool, ReviewError> {
+    let is_anthropic = url.starts_with(anthropic_origin);
+    require(
+        is_anthropic || url.starts_with(github_origin),
+        "untrusted_api_origin",
+    )?;
+    for part in url_path(url).split('/') {
+        require(part != "." && part != "..", "dot_segment_api_path")?;
+        let decoded = percent_decode(part);
+        require(decoded != "." && decoded != "..", "dot_segment_api_path")?;
+    }
+    Ok(is_anthropic)
+}
+
+fn send_request(
+    agent: &Agent,
+    url: &str,
+    is_anthropic: bool,
+    key: &str,
+    payload: Option<&Value>,
+) -> Result<Response<ureq::Body>, ReviewError> {
+    let transport_err = |_| ReviewError::new("api_transport_or_json_error");
+    if let Some(body_value) = payload {
+        let body = canonical(body_value)?;
+        let mut req = agent
+            .post(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "independent-pr-review/1")
+            .header("Content-Type", "application/json");
+        req = apply_auth(req, is_anthropic, key);
+        req.send(&body[..]).map_err(transport_err)
+    } else {
+        let mut req = agent
+            .get(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "independent-pr-review/1");
+        req = apply_auth(req, is_anthropic, key);
+        req.call().map_err(transport_err)
+    }
+}
+
+fn apply_auth<B>(
+    req: ureq::RequestBuilder<B>,
+    is_anthropic: bool,
+    key: &str,
+) -> ureq::RequestBuilder<B> {
+    if is_anthropic {
+        req.header("x-api-key", key)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+    } else if !key.is_empty() {
+        req.header("Authorization", &format!("Bearer {key}"))
+    } else {
+        req
+    }
+}
+
+fn handle_response(
+    response: Response<ureq::Body>,
+    key: &str,
+    stderr: &mut dyn FnMut(&str),
+) -> Result<Value, ReviewError> {
+    let status = response.status().as_u16();
+    if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        return Err(ReviewError::new("http_redirect_refused"));
+    }
+    if !(200..300).contains(&status) {
+        let cl_owned: Vec<Option<String>> = response
+            .headers()
+            .get_all("content-length")
+            .iter()
+            .map(|hv| hv.to_str().ok().map(str::to_owned))
+            .collect();
+        let cl_refs: Vec<Option<&str>> = cl_owned.iter().map(Option::as_deref).collect();
+        let mut reader = response.into_body().into_reader();
+        let detail = sanitise_api_error_reader(&mut reader, &cl_refs, key);
+        if !detail.is_empty() {
+            stderr(&format!("API error body: {detail}\n"));
+        }
+        return Err(ReviewError::new(format!("http_{status}")));
+    }
+    let body = match response
+        .into_body()
+        .into_with_config()
+        .limit((MAX_RESPONSE_BYTES + 1) as u64)
+        .read_to_vec()
+    {
+        Ok(bytes) if bytes.len() <= MAX_RESPONSE_BYTES => bytes,
+        Ok(_) | Err(ureq::Error::BodyExceedsLimit(_)) => {
+            return Err(ReviewError::new("oversized_api_response"));
+        }
+        Err(_) => return Err(ReviewError::new("api_transport_or_json_error")),
+    };
+    let strict = parse_api_json_bytes(&body)?;
+    Ok(strict_to_value(strict))
+}
+
+enum ConvFrame {
+    Array(std::vec::IntoIter<StrictValue>, Vec<Value>),
+    Object(
+        std::collections::hash_map::IntoIter<String, StrictValue>,
+        Map<String, Value>,
+        String,
+    ),
+}
+
+fn strict_number(raw: &str) -> Value {
+    Value::Number(serde_json::from_str(raw).expect("validated JSON number"))
+}
+
+fn enter_strict(node: &mut StrictValue, stack: &mut Vec<ConvFrame>) -> Result<Value, StrictValue> {
+    match node {
+        StrictValue::Null => Ok(Value::Null),
+        StrictValue::Bool(b) => Ok(Value::Bool(*b)),
+        StrictValue::Int(i) => Ok(strict_number(&i.to_string())),
+        StrictValue::Decimal(d) => {
+            let mut s = d.to_string();
+            if !s.contains(['.', 'e', 'E']) {
+                s.push_str(".0");
+            }
+            Ok(strict_number(&s))
+        }
+        StrictValue::Str(s) => Ok(Value::String(std::mem::take(s))),
+        StrictValue::Array(items) => {
+            let mut iter = std::mem::take(items).into_iter();
+            if let Some(first) = iter.next() {
+                stack.push(ConvFrame::Array(iter, Vec::new()));
+                Err(first)
+            } else {
+                Ok(Value::Array(Vec::new()))
+            }
+        }
+        StrictValue::Object(map) => {
+            let mut iter = std::mem::take(map).into_iter();
+            if let Some((k, v)) = iter.next() {
+                stack.push(ConvFrame::Object(iter, Map::new(), k));
+                Err(v)
+            } else {
+                Ok(Value::Object(Map::new()))
+            }
+        }
+    }
+}
+
+pub(crate) fn strict_to_value(mut pending: StrictValue) -> Value {
+    let mut stack: Vec<ConvFrame> = Vec::new();
+    'outer: loop {
+        let mut val = match enter_strict(&mut pending, &mut stack) {
+            Ok(v) => v,
+            Err(child) => {
+                pending = child;
+                continue 'outer;
+            }
+        };
+        while let Some(frame) = stack.pop() {
+            match frame {
+                ConvFrame::Array(mut iter, mut out) => {
+                    out.push(val);
+                    if let Some(next) = iter.next() {
+                        stack.push(ConvFrame::Array(iter, out));
+                        pending = next;
+                        continue 'outer;
+                    }
+                    val = Value::Array(out);
+                }
+                ConvFrame::Object(mut iter, mut out, key) => {
+                    out.insert(key, val);
+                    if let Some((k, v)) = iter.next() {
+                        stack.push(ConvFrame::Object(iter, out, k));
+                        pending = v;
+                        continue 'outer;
+                    }
+                    val = Value::Object(out);
+                }
+            }
+        }
+        return val;
+    }
+}
