@@ -476,8 +476,9 @@ jobs:
           set -euo pipefail
           read -r -a targets <<< "$TARGETS"
           unset RELEASE_POLICY_BIN
-          bash "$GITHUB_WORKSPACE/policy/scripts/admitted_linkage.sh" \
-            "$RUNNER_TEMP/extracted" "$BINARY" "${targets[@]}"
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" admitted-linkage "$RUNNER_TEMP/extracted" "$BINARY" "${targets[@]}"
 
       # Only the executables: a data file such as a lock file in the admitted
       # directory would add packages the target does not ship.
@@ -577,10 +578,10 @@ jobs:
           done
 
       # cargo-audit reads the same embedded dependency lists. The policy pins
-      # the tool and fetches a fresh advisory database, and the script runs it
-      # outside the consumer tree, so no consumer file can waive an advisory.
+      # the tool and fetches a fresh advisory database, and release-policy runs
+      # it outside the consumer tree, so no consumer file can waive an advisory.
       # The release lane refuses a vulnerable, unsound or yanked crate, not an
-      # unmaintained one (scripts/rustsec_lanes.sh).
+      # unmaintained one (src/audit/rustsec.rs).
       - name: Install the pinned cargo-audit
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
@@ -593,6 +594,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           executables=()
           for target in $TARGETS; do
             suffix=""
@@ -601,8 +605,7 @@ jobs:
               executables+=("$RUNNER_TEMP/extracted/$target/$name$suffix")
             done
           done
-          bash "$GITHUB_WORKSPACE/policy/scripts/audit_binaries.sh" release "$RUNNER_TEMP/advisory-db" \
-            "${executables[@]}"
+          "$rp" audit-binaries release "$RUNNER_TEMP/advisory-db" "${executables[@]}"
 
       # Each output is one 64-hex SHA-256, refused otherwise, here and again
       # by the publisher.

@@ -7,7 +7,7 @@
 # executable or moving it into the destination directory.
 set -euo pipefail
 
-# The release tested with audit_python_deps.sh, and the SHA-256 that release's
+# The release tested with release-policy audit-python-deps, and the SHA-256 that release's
 # osv-scanner_SHA256SUMS gives for osv-scanner_linux_amd64. Change both together.
 OSV_SCANNER_VERSION=2.7.1
 OSV_SCANNER_SHA256=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8

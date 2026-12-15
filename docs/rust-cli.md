@@ -1,13 +1,15 @@
 # The Rust CLI
 
 `release-policy` is a single Rust binary that reimplements the policy scripts
-under `scripts/`. The published `v0.10.0` binary handles `python-release` in
-`release-python.yml`, `build-release-archives` in `publish-archives.yml` and
-`release-binary.yml`, and `publish-archives`, `publish-binaries` and
-`publish-python` across the release workflows; main's `release-binary.yml`
-calls `binary-release` directly as well. The release workflows run each
-release gate as `gates` from the same pinned binary, which `scripts/gates.sh`
-downloads and checks.
+under `scripts/`. The published `v0.14.0` binary handles `python-release` and
+`audit-python-deps` in `release-python.yml`, `build-release-archives` in
+`publish-archives.yml` and `release-binary.yml`, `binary-release`,
+`admitted-linkage` and `audit-binaries` in `release-binary.yml`,
+`publish-archives`, `publish-binaries` and `publish-python` across the release
+workflows, and `audit-lockfiles`, `audit-binary-canaries` and
+`audit-python-deps` in `ci.yml`. The release workflows run each release gate as
+`gates` from the same pinned binary, which `scripts/gates.sh` downloads and
+checks.
 
 A `v*` tag releases it through this repository's own binary family:
 `.github/workflows/release.yml` calls `release-binary.yml` at a merged commit,
@@ -45,12 +47,12 @@ bytes and file formats. Underscored names are accepted as aliases.
 
 | Script | Command |
 | --- | --- |
-| `scripts/admitted_linkage.sh` | `release-policy admitted-linkage` |
+| `scripts/admitted_linkage.sh` (retired) | `release-policy admitted-linkage` |
 | `scripts/attribution_status.py` | `release-policy attribution-status` |
-| `scripts/audit_binaries.sh` | `release-policy audit-binaries` |
-| `scripts/audit_binary_canaries.sh` | `release-policy audit-binary-canaries` |
-| `scripts/audit_lockfiles.sh` (with `scripts/rustsec_lanes.sh`) | `release-policy audit-lockfiles` |
-| `scripts/audit_python_deps.sh` | `release-policy audit-python-deps` |
+| `scripts/audit_binaries.sh` (retired) | `release-policy audit-binaries` |
+| `scripts/audit_binary_canaries.sh` (retired) | `release-policy audit-binary-canaries` |
+| `scripts/audit_lockfiles.sh` and `scripts/rustsec_lanes.sh` (retired) | `release-policy audit-lockfiles` |
+| `scripts/audit_python_deps.sh` (retired) | `release-policy audit-python-deps` |
 | `scripts/binary_release.py` (retired) | `release-policy binary-release` |
 | `scripts/build_release_archives.py` (retired) | `release-policy build-release-archives` |
 | `scripts/build_skill_bundle.py` (retired) | `release-policy build-skill-bundle` |
@@ -98,9 +100,13 @@ with CPython 3.15 and fails if it differs from the committed file.
 The PR-review scripts (`scripts/pr_review*.py`) keep the PR-Agent engine
 adapter and virtual environment in Python; see [PORTING.md](../PORTING.md) for
 the Wave 2 portability notes. `scripts/publish_archives.sh`,
-`scripts/publish_binaries.sh`, `scripts/publish_python.sh` and
-`scripts/publish_common.sh` are retired (cut over to the `publish-*` Rust
-subcommands); the remaining shell scripts stay shell.
+`scripts/publish_binaries.sh`, `scripts/publish_python.sh`,
+`scripts/publish_common.sh`, `scripts/rustsec_lanes.sh`,
+`scripts/audit_lockfiles.sh`, `scripts/audit_binaries.sh`,
+`scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh` and
+`scripts/audit_python_deps.sh` are retired (cut over to the `publish-*`,
+`audit-*` and `admitted-linkage` Rust subcommands); the bootstrap, build and
+installer shell scripts stay shell.
 
 ## The gate check
 
@@ -425,6 +431,15 @@ unchanged except where a difference below says otherwise.
   `gates_github::main_contains` in-process instead of re-sourcing
   `scripts/gates.sh`, and a hidden `--delay-ms` override lets tests avoid 5 s
   retry waits.
+- `audit-lockfiles`, `audit-binaries`, `audit-binary-canaries`,
+  `admitted-linkage` and `audit-python-deps` replace the retired audit shell
+  scripts, preserving their arguments, `64` usage/semantic-refusal exit codes,
+  `127` missing-scanner exit code and `1` failure exit codes.
+  `audit-binary-canaries` extracts USTAR/PAX/GNU `.tar.gz` and `.zip` archives
+  and verifies `SHA256SUMS` and executable magic bytes in-process without `jq`,
+  `tar`, `unzip`, `sha256sum` or `od`; `admitted-linkage` validates Mach-O and
+  `llvm-readobj` output in-process; and `audit-python-deps --resolve-uv-lock`
+  resolves workspace `pyproject.toml` files natively without embedded Python.
 - A pattern passed to the library's `egress::scan_text` in place of the
   default set, which `check-egress` always uses, ignores case by Unicode
   simple case folding rather than `re.IGNORECASE`'s rules: an `i` there does

@@ -632,7 +632,10 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             test.index("Run the locked test suite"),
         )
         self.assertIn("install_osv_scanner.sh", test)
-        self.assertIn("audit_python_deps.sh", test)
+        self.assertIn("unset RELEASE_POLICY_BIN", test)
+        self.assertIn('. "$GITHUB_WORKSPACE/policy/scripts/gates.sh"', test)
+        self.assertIn('"$rp" audit-python-deps', test)
+        self.assertNotIn("audit_python_deps.sh", self.workflow)
         self.assertIn("--resolve-uv-lock", test)
         self.assertIn("policy/requirements-python-check.txt", test)
 
@@ -660,7 +663,10 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("permissions:\n      contents: read", python_audit)
         self.assertNotIn("write", python_audit.split("steps:", 1)[0])
         self.assertIn("install_osv_scanner.sh", python_audit)
-        self.assertIn("audit_python_deps.sh", python_audit)
+        self.assertIn("unset RELEASE_POLICY_BIN", python_audit)
+        self.assertIn(". scripts/gates.sh", python_audit)
+        self.assertIn('"$rp" audit-python-deps', python_audit)
+        self.assertNotIn("audit_python_deps.sh", ci)
         self.assertIn("fixtures/demo-pkg/uv.lock", python_audit)
         self.assertIn("fixtures/demo-workspace/uv.lock", python_audit)
         ci_gates = job_block(ci, "ci-gates")

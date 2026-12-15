@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Unit, extractor and CLI tests for `audit-binary-canaries`
-//! (`scripts/audit_binary_canaries.sh`).
+//! (retired `scripts/audit_binary_canaries.sh`).
 mod support;
 
 use flate2::Compression;

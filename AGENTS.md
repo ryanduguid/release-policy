@@ -12,11 +12,15 @@ between source review, recorded canary evidence and a verified release. Read
 
 The Rust CLI (`src/`, [docs/rust-cli.md](docs/rust-cli.md)) must keep the
 ported scripts' exact behaviour; change both together. Workflows call the
-published `v0.10.0` binary (main's workflows also invoke `binary-release`,
-`build-skill-bundle`, `publish-*` and source-built CI checks, retiring
-`.github/ci/check_gates.py`, `scripts/build_skill_bundle.py`,
-`scripts/binary_release.py` and `scripts/commit-msg`); retain the remaining
-Python scripts for parity checks and consumers on older pins.
+published `v0.14.0` binary (including `binary-release`, `build-skill-bundle`,
+`publish-*`, `admitted-linkage`, `audit-lockfiles`, `audit-binaries`,
+`audit-binary-canaries` and `audit-python-deps`, plus source-built CI checks,
+retiring `.github/ci/check_gates.py`, `scripts/build_skill_bundle.py`,
+`scripts/binary_release.py`, `scripts/commit-msg`, `scripts/rustsec_lanes.sh`,
+`scripts/audit_lockfiles.sh`, `scripts/audit_binaries.sh`,
+`scripts/audit_binary_canaries.sh`, `scripts/admitted_linkage.sh` and
+`scripts/audit_python_deps.sh`); retain the remaining Python scripts for parity
+checks and consumers on older pins.
 
 Before handoff, run the applicable checks from CONTRIBUTING.md and
 [ci.yml](.github/workflows/ci.yml). Use fabricated evidence in tests. A passing

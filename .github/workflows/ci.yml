@@ -92,15 +92,19 @@ jobs:
       - name: Audit each binary canary's executables against RustSec
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          bash scripts/audit_binary_canaries.sh canaries.json
-          "$RUNNER_TEMP/binary-canaries" "$RUNNER_TEMP/advisory-db"
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" audit-binary-canaries canaries.json \
+            "$RUNNER_TEMP/binary-canaries" "$RUNNER_TEMP/advisory-db"
 
   rustsec:
     name: audit the Cargo lockfiles against RustSec
     # A vulnerable, unsound or yanked crate fails pull requests and pushes;
     # the weekly run also fails on an unmaintained one, which therefore never
-    # blocks a change (scripts/rustsec_lanes.sh).
+    # blocks a change (src/audit/rustsec.rs).
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
@@ -131,10 +135,14 @@ jobs:
       - name: Audit each Cargo lockfile
         env:
           LANE: ${{ github.event_name == 'schedule' && 'scheduled' || 'change' }}
-        run: >-
-          bash scripts/audit_lockfiles.sh "$LANE" "$RUNNER_TEMP/advisory-db"
-          Cargo.lock fuzz/Cargo.lock canaries/disposable-binary-canary/Cargo.lock
-          .github/mutation-score/Cargo.lock
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" audit-lockfiles "$LANE" "$RUNNER_TEMP/advisory-db" \
+            Cargo.lock fuzz/Cargo.lock canaries/disposable-binary-canary/Cargo.lock \
+            .github/mutation-score/Cargo.lock
 
   python-audit:
     name: audit the Python lockfiles against OSV
@@ -176,14 +184,18 @@ jobs:
       - name: Audit each Python requirements and fixture lockfile
         env:
           OSV_SCANNER_BIN: ${{ runner.temp }}/osv-scanner/osv-scanner
-        run: >-
-          bash scripts/audit_python_deps.sh
-          requirements-build.txt
-          requirements-ci.txt
-          requirements-pypi-verify.txt
-          requirements-python-check.txt
-          fixtures/demo-pkg/uv.lock
-          fixtures/demo-workspace/uv.lock
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . scripts/gates.sh
+          rp="$(release_policy_bin)"
+          "$rp" audit-python-deps \
+            requirements-build.txt \
+            requirements-ci.txt \
+            requirements-pypi-verify.txt \
+            requirements-python-check.txt \
+            fixtures/demo-pkg/uv.lock \
+            fixtures/demo-workspace/uv.lock
 
   pin-lag:
     name: list the families owing a re-pin
@@ -742,8 +754,8 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a targets <<< "$TARGETS"
-          RELEASE_POLICY_BIN="${RUNNER_TEMP}/release-policy-bin/release-policy" \
-            bash scripts/admitted_linkage.sh "$RUNNER_TEMP/extracted" release-policy "${targets[@]}"
+          rp="${RUNNER_TEMP}/release-policy-bin/release-policy"
+          "$rp" admitted-linkage "$RUNNER_TEMP/extracted" release-policy "${targets[@]}"
 
       # Only the executables: a data file such as a lock file in the admitted
       # directory would add packages the target does not ship.

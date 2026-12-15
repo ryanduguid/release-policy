@@ -58,19 +58,19 @@ pub(super) struct AuditPythonDepsArgs {
 
 #[derive(Subcommand)]
 pub(super) enum AuditCommand {
-    /// Audit Cargo lockfiles against a freshly fetched RustSec advisory database (scripts/audit_lockfiles.sh)
+    /// Audit Cargo lockfiles against a freshly fetched RustSec advisory database (retired scripts/audit_lockfiles.sh)
     #[command(name = "audit-lockfiles", alias = "audit_lockfiles")]
     Lockfiles(AuditLockfilesArgs),
-    /// Audit shipped executables against a freshly fetched RustSec advisory database (scripts/audit_binaries.sh)
+    /// Audit shipped executables against a freshly fetched RustSec advisory database (retired scripts/audit_binaries.sh)
     #[command(name = "audit-binaries", alias = "audit_binaries")]
     Binaries(AuditBinariesArgs),
-    /// Audit each binary canary's recorded release executables against RustSec (scripts/audit_binary_canaries.sh)
+    /// Audit each binary canary's recorded release executables against RustSec (retired scripts/audit_binary_canaries.sh)
     #[command(name = "audit-binary-canaries", alias = "audit_binary_canaries")]
     BinaryCanaries(AuditBinaryCanariesArgs),
-    /// Check admitted executable linkage across Linux, macOS and Windows targets (scripts/admitted_linkage.sh)
+    /// Check admitted executable linkage across Linux, macOS and Windows targets (retired scripts/admitted_linkage.sh)
     #[command(name = "admitted-linkage", alias = "admitted_linkage")]
     AdmittedLinkage(AdmittedLinkageArgs),
-    /// Audit Python lockfiles with OSV-Scanner or resolve the governing uv.lock (scripts/audit_python_deps.sh)
+    /// Audit Python lockfiles with OSV-Scanner or resolve the governing uv.lock (retired scripts/audit_python_deps.sh)
     #[command(name = "audit-python-deps", alias = "audit_python_deps")]
     PythonDeps(AuditPythonDepsArgs),
 }

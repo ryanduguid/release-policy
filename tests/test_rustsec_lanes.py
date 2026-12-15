@@ -15,8 +15,9 @@ tool and runs the yanked case, which needs the network.
 from __future__ import annotations
 
 import os
+import re
 import shutil
-import subprocess  # nosec B404: runs bash, git and cargo-audit on fixtures
+import subprocess  # nosec B404: runs bash, git, cargo-audit and release-policy on fixtures
 import sys
 import tempfile
 import unittest
@@ -27,8 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 from tests.test_skill_workflows import YamlContractAssertions  # noqa: E402
 
-LANES = ROOT / "scripts" / "rustsec_lanes.sh"
-LOCKFILE_AUDIT = ROOT / "scripts" / "audit_lockfiles.sh"
+RUSTSEC_SRC = ROOT / "src" / "audit" / "rustsec.rs"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 LANE_NAMES = ("change", "release", "scheduled")
 # Each fixture advisory against the locked crate, by its informational kind
@@ -62,11 +62,28 @@ def advisory(package: str, informational: str | None) -> str:
 
 
 def deny_arguments(lane: str) -> list[str]:
-    result = subprocess.run(  # nosec B603 B607  # nosemgrep
-        ["bash", "-c", '. "$1" && deny_arguments "$2"', "_", str(LANES), lane],
-        check=True, capture_output=True, text=True,
-    )
-    return result.stdout.split()
+    source = RUSTSEC_SRC.read_text(encoding="utf-8")
+    body = source.split("pub fn deny_arguments(lane: Lane)", 1)[1].split("\n}\n", 1)[0]
+    if lane in ("change", "release"):
+        pattern = r"Lane::Change \| Lane::Release => &\[([^\]]+)\]"
+    elif lane == "scheduled":
+        pattern = r"Lane::Scheduled => &\[([^\]]+)\]"
+    else:
+        raise ValueError(f"unknown lane: {lane}")
+    match = re.search(pattern, body)
+    if match is None:
+        raise AssertionError(f"deny_arguments arm missing for {lane}")
+    return re.findall(r'"([^"]+)"', match.group(1))
+
+
+def release_policy_bin() -> str:
+    env_bin = os.environ.get("RELEASE_POLICY_BIN")
+    if env_bin:
+        return env_bin
+    return subprocess.check_output(  # nosec B603 B607  # nosemgrep
+        ["bash", "-c", ". scripts/gates.sh && release_policy_bin"],
+        cwd=ROOT, text=True,
+    ).strip()
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "bash and git required")
@@ -140,7 +157,7 @@ class LaneVerdictTests(unittest.TestCase):
                     command = [self.cargo_audit, "audit", "--db", db, *deny_arguments(lane),
                                "--file", str(self.lockfile)]
                 else:
-                    command = ["bash", str(LOCKFILE_AUDIT), lane, db, self.lockfile.as_posix()]
+                    command = [release_policy_bin(), "audit-lockfiles", lane, db, str(self.lockfile)]
                 result = subprocess.run(  # nosec B603 B607  # nosemgrep
                     command, cwd=Path(tempfile.mkdtemp(dir=self.root)), env=self.env,
                     check=False, capture_output=True, text=True,
@@ -149,129 +166,6 @@ class LaneVerdictTests(unittest.TestCase):
                 self.assertEqual(1, result.returncode, output)
                 self.assertIn("yanked", output)
                 self.assertNotIn("couldn't", output)
-
-
-class LaneArgumentTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("bash"), "bash required")
-    def test_an_unknown_lane_is_refused(self) -> None:
-        for lane in ("", "push", "Scheduled"):
-            with self.subTest(lane=lane):
-                result = subprocess.run(  # nosec B603 B607  # nosemgrep
-                    ["bash", "-c", '. "$1" && deny_arguments "$2"', "_", str(LANES), lane],
-                    check=False, capture_output=True, text=True,
-                )
-                self.assertEqual(64, result.returncode)
-                self.assertEqual("", result.stdout)
-
-
-# Stands in for cargo-audit: logs its working directory and arguments, then
-# behaves as the real tool does for the case under test.
-FAKE_CARGO_AUDIT = """#!/usr/bin/env bash
-printf '%s %s\\n' "$PWD" "$*" >> "$FAKE_LOG"
-mkdir -p "$3"
-if [ "$FAKE_CASE" = yanked-unchecked ]; then
-  echo "error: couldn't check if the package is yanked: timed out" >&2
-fi
-if [ -n "$FAKE_VULNERABLE" ] && [[ "${!#}" == */"$FAKE_VULNERABLE" ]]; then
-  echo "error: 1 vulnerability found!" >&2
-  exit 1
-fi
-"""
-
-
-@unittest.skipUnless(shutil.which("bash"), "bash required")
-class LockfileAuditScriptTests(unittest.TestCase):
-    def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        fake_bin = self.root / "bin"
-        fake_bin.mkdir()
-        fake = fake_bin / "cargo-audit"
-        fake.write_text(FAKE_CARGO_AUDIT, encoding="utf-8", newline="\n")
-        fake.chmod(0o755)
-        # The caller's directory holds a project audit config the script must not read.
-        self.caller = self.root / "caller"
-        (self.caller / ".cargo").mkdir(parents=True)
-        (self.caller / ".cargo" / "audit.toml").write_text(
-            "[advisories]\nignore = []\n", encoding="utf-8")
-        # Relative to the caller's directory, as CI names them.
-        self.lockfiles = ["Cargo.lock", "fuzz/Cargo.lock"]
-        for lockfile in self.lockfiles:
-            (self.caller / lockfile).parent.mkdir(exist_ok=True)
-            (self.caller / lockfile).write_text(LOCKFILE, encoding="utf-8")
-        self.cargo_home = self.root / "cargo-home"
-        self.cargo_home.mkdir()
-        self.log = self.root / "calls"
-        self.db = (self.root / "advisory-db").as_posix()
-        self.env = {
-            **os.environ,
-            "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
-            "CARGO_HOME": str(self.cargo_home),
-            "FAKE_LOG": str(self.log),
-        }
-
-    def audit(self, *arguments: str, case: str = "clean",
-              vulnerable: str = "") -> subprocess.CompletedProcess[str]:
-        return subprocess.run(  # nosec B603 B607  # nosemgrep
-            ["bash", str(LOCKFILE_AUDIT), *arguments], cwd=self.caller,
-            env={**self.env, "FAKE_CASE": case, "FAKE_VULNERABLE": vulnerable},
-            check=False, capture_output=True, text=True,
-        )
-
-    def calls(self) -> list[tuple[str, str]]:
-        lines = self.log.read_text(encoding="utf-8").splitlines()
-        return [tuple(line.split(" ", 1)) for line in lines]  # type: ignore[misc]
-
-    def test_each_lockfile_gets_a_fresh_database_and_the_lane_arguments(self) -> None:
-        for lane, deny in (("change", "--deny unsound --deny yanked"),
-                           ("scheduled", "--deny warnings")):
-            with self.subTest(lane=lane):
-                shutil.rmtree(self.db, ignore_errors=True)
-                self.log.unlink(missing_ok=True)
-                result = self.audit(lane, self.db, *self.lockfiles)
-                self.assertEqual(0, result.returncode, result.stderr)
-                calls = self.calls()
-                self.assertEqual(len(self.lockfiles), len(calls))
-                for n, ((directory, arguments), lockfile) in enumerate(
-                        zip(calls, self.lockfiles, strict=True), start=1):
-                    # Read from a new empty directory, so by an absolute path.
-                    self.assertFalse(Path(directory, ".cargo").exists(), directory)
-                    prefix = f"audit --db {self.db}/{n} {deny} --file /"
-                    self.assertTrue(arguments.startswith(prefix), arguments)
-                    self.assertTrue(arguments.endswith(f"/caller/{lockfile}"), arguments)
-
-    def test_every_lockfile_is_audited_before_a_failure_is_reported(self) -> None:
-        result = self.audit("change", self.db, *self.lockfiles, vulnerable="caller/Cargo.lock")
-        self.assertEqual(1, result.returncode)
-        self.assertEqual(2, len(self.calls()))
-        failures = result.stderr.split("RustSec audit failed for ")[1:]
-        self.assertEqual(1, len(failures), result.stderr)
-        self.assertTrue(failures[0].endswith("/caller/Cargo.lock\n"), failures)
-
-    def test_a_skipped_yanked_check_fails(self) -> None:
-        result = self.audit("change", self.db, *self.lockfiles, case="yanked-unchecked")
-        self.assertEqual(1, result.returncode)
-        self.assertIn("could not check for yanked crates", result.stderr)
-        self.assertEqual(2, result.stderr.count("RustSec audit failed for "))
-
-    def test_refuses_before_auditing(self) -> None:
-        for arguments in (
-            ("change", self.db),
-            ("release", self.db, *self.lockfiles),
-            ("weekly", self.db, *self.lockfiles),
-            ("change", self.db, "missing/Cargo.lock"),
-        ):
-            with self.subTest(arguments=arguments):
-                self.assertEqual(64, self.audit(*arguments).returncode)
-        Path(self.db).mkdir()
-        self.assertIn("must be fetched fresh", self.audit("change", self.db, *self.lockfiles).stderr)
-        Path(self.db).rmdir()
-        (self.cargo_home / "audit.toml").write_text("", encoding="utf-8")
-        refused = self.audit("change", self.db, *self.lockfiles)
-        self.assertEqual(1, refused.returncode)
-        self.assertIn("refusing to audit with", refused.stderr)
-        self.assertFalse(self.log.exists())
 
 
 class CiLaneTests(YamlContractAssertions, unittest.TestCase):
@@ -292,7 +186,11 @@ class CiLaneTests(YamlContractAssertions, unittest.TestCase):
         audit = self.step_block(job, "Audit each Cargo lockfile")
         self.assertIn(
             "LANE: ${{ github.event_name == 'schedule' && 'scheduled' || 'change' }}\n", audit)
-        self.assertIn('bash scripts/audit_lockfiles.sh "$LANE" "$RUNNER_TEMP/advisory-db"', audit)
+        self.assertIn("unset RELEASE_POLICY_BIN\n", audit)
+        self.assertIn(". scripts/gates.sh\n", audit)
+        self.assertIn('rp="$(release_policy_bin)"\n', audit)
+        self.assertIn('"$rp" audit-lockfiles "$LANE" "$RUNNER_TEMP/advisory-db"', audit)
+        self.assertNotIn("audit_lockfiles.sh", audit)
         self.assertLess(job.index(install), job.index(verdicts))
         self.assertLess(job.index(verdicts), job.index(audit))
 

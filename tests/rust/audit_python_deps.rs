@@ -1,8 +1,8 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit, CLI and differential parity tests for `audit-python-deps`
-//! (`scripts/audit_python_deps.sh`).
+//! Unit and CLI tests for `audit-python-deps`
+//! (retired `scripts/audit_python_deps.sh`).
 mod support;
 
 use release_policy::audit::{
@@ -15,7 +15,6 @@ use release_policy::audit::{
 use serde_json::json;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 use support::{FakeGh, cli, cli_env, rule, symlink, tempdir};
 
@@ -668,49 +667,19 @@ fn cli_audit_python_deps_covers_both_modes_and_exit_127() {
     let _ = rule;
 }
 
-/// Differential parity against the retained Stage 1 shell scripts when bash is
-/// available: compares exit codes and key diagnostics across identical inputs.
+/// CLI contract checks for fixture `uv.lock` resolution and refusal exit codes
+/// across the audit subcommands (formerly checked differentially against the
+/// retired shell scripts).
 #[test]
-fn differential_parity_against_shell_scripts() {
-    let bash = if cfg!(windows) {
-        let git_bash = Path::new(r"C:\Program Files\Git\bin\bash.exe");
-        if git_bash.is_file() {
-            git_bash.to_path_buf()
-        } else {
-            return;
-        }
-    } else {
-        PathBuf::from("bash")
-    };
-    if Command::new(&bash).arg("--version").output().is_err() {
-        return;
-    }
+fn cli_audit_commands_preserve_refusal_exit_codes_and_resolve_fixtures() {
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let to_bash = |p: &Path| -> String {
-        let s = p.to_string_lossy();
-        if cfg!(windows) && s.len() >= 2 && s.as_bytes()[1] == b':' {
-            let drive = (s.as_bytes()[0] as char).to_ascii_lowercase();
-            format!("/{drive}{}", s[2..].replace('\\', "/"))
-        } else {
-            s.into_owned()
-        }
-    };
 
-    // 1. audit_python_deps.sh --resolve-uv-lock parity on demo-workspace & demo-pkg.
+    // 1. audit-python-deps --resolve-uv-lock on demo-workspace and demo-pkg.
     for (rel_root, src_dir) in [
         ("fixtures/demo-workspace", "packages/demo-member"),
         ("fixtures/demo-pkg", "."),
     ] {
         let root = repo_root.join(rel_root);
-        let sh = Command::new(&bash)
-            .args([
-                &to_bash(&repo_root.join("scripts/audit_python_deps.sh")),
-                "--resolve-uv-lock",
-                &to_bash(&root),
-                src_dir,
-            ])
-            .output()
-            .unwrap();
         let rs = cli(
             repo_root,
             &[
@@ -721,102 +690,58 @@ fn differential_parity_against_shell_scripts() {
             ],
             "",
         );
-        assert_eq!(rs.code, sh.status.code().unwrap_or(-1));
+        assert_eq!(rs.code, 0, "stderr: {}", rs.stderr);
         assert_eq!(
             release_policy::py::resolve(Path::new(rs.stdout.trim())),
-            release_policy::py::resolve(Path::new(String::from_utf8_lossy(&sh.stdout).trim()))
+            release_policy::py::resolve(&root.join("uv.lock"))
         );
     }
 
-    // 2. Exit-code parity for refusal cases across all 5 shell scripts.
+    // 2. Semantic refusal exit codes across the audit subcommands.
     let dir = tempdir();
     let req = dir.path().join("requirements-x.txt");
     std::fs::write(&req, "packaging==26.3\n").unwrap();
-    struct ParityCase<'a> {
-        script: &'a str,
-        sh_args: Vec<String>,
-        rs_args: Vec<String>,
-        extra_env: Vec<(&'a str, String)>,
+    let db = dir.path().join("db").to_string_lossy().into_owned();
+    let req_s = req.to_string_lossy().into_owned();
+    let canaries = repo_root
+        .join("canaries.json")
+        .to_string_lossy()
+        .into_owned();
+    let missing_scanner = dir.path().join("no-scanner").to_string_lossy().into_owned();
+
+    struct RefusalCase<'a> {
+        args: &'a [&'a str],
+        env: &'a [(&'a str, &'a str)],
+        code: i32,
     }
     let cases = [
-        ParityCase {
-            script: "scripts/audit_lockfiles.sh",
-            sh_args: vec![
-                "release".into(),
-                to_bash(&dir.path().join("db")),
-                to_bash(&req),
-            ],
-            rs_args: vec![
-                "audit-lockfiles".into(),
-                "release".into(),
-                dir.path().join("db").to_string_lossy().into(),
-                req.to_string_lossy().into(),
-            ],
-            extra_env: vec![],
+        RefusalCase {
+            args: &["audit-lockfiles", "release", &db, &req_s],
+            env: &[],
+            code: 64,
         },
-        ParityCase {
-            script: "scripts/audit_binaries.sh",
-            sh_args: vec![
-                "change".into(),
-                to_bash(&dir.path().join("db")),
-                to_bash(&req),
-            ],
-            rs_args: vec![
-                "audit-binaries".into(),
-                "change".into(),
-                dir.path().join("db").to_string_lossy().into(),
-                req.to_string_lossy().into(),
-            ],
-            extra_env: vec![],
+        RefusalCase {
+            args: &["audit-binaries", "change", &db, &req_s],
+            env: &[],
+            code: 64,
         },
-        ParityCase {
-            script: "scripts/audit_binary_canaries.sh",
-            sh_args: vec![
-                to_bash(&repo_root.join("canaries.json")),
-                "relative-work".into(),
-                to_bash(&dir.path().join("db")),
-            ],
-            rs_args: vec![
-                "audit-binary-canaries".into(),
-                repo_root.join("canaries.json").to_string_lossy().into(),
-                "relative-work".into(),
-                dir.path().join("db").to_string_lossy().into(),
-            ],
-            extra_env: vec![],
+        RefusalCase {
+            args: &["audit-binary-canaries", &canaries, "relative-work", &db],
+            env: &[],
+            code: 64,
         },
-        ParityCase {
-            script: "scripts/audit_python_deps.sh",
-            sh_args: vec![to_bash(&req)],
-            rs_args: vec!["audit-python-deps".into(), req.to_string_lossy().into()],
-            extra_env: vec![(
-                "OSV_SCANNER_BIN",
-                dir.path().join("no-scanner").to_string_lossy().into(),
-            )],
+        RefusalCase {
+            args: &["audit-python-deps", &req_s],
+            env: &[("OSV_SCANNER_BIN", &missing_scanner)],
+            code: 127,
         },
     ];
-    for case in &cases {
-        let mut sh_cmd = Command::new(&bash);
-        sh_cmd
-            .arg(to_bash(&repo_root.join(case.script)))
-            .args(&case.sh_args);
-        for (k, v) in &case.extra_env {
-            sh_cmd.env(k, v);
-        }
-        let sh = sh_cmd.output().unwrap();
-        let rs_refs: Vec<&str> = case.rs_args.iter().map(String::as_str).collect();
-        let env_refs: Vec<(&str, &str)> = case
-            .extra_env
-            .iter()
-            .map(|(k, v)| (*k, v.as_str()))
-            .collect();
-        let rs = cli_env(dir.path(), &rs_refs, "", &env_refs);
+    for case in cases {
+        let rs = cli_env(dir.path(), case.args, "", case.env);
         assert_eq!(
-            rs.code,
-            sh.status.code().unwrap_or(-1),
-            "parity mismatch on {}: sh stderr={}, rs stderr={}",
-            case.script,
-            String::from_utf8_lossy(&sh.stderr),
-            rs.stderr
+            rs.code, case.code,
+            "unexpected exit code for {:?}: stderr={}",
+            case.args, rs.stderr
         );
     }
 }

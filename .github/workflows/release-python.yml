@@ -212,12 +212,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
           consumer_lock="$(
-            bash "$GITHUB_WORKSPACE/policy/scripts/audit_python_deps.sh" \
+            "$rp" audit-python-deps \
               --resolve-uv-lock "$GITHUB_WORKSPACE/source" "$SOURCE_DIRECTORY"
           )"
           OSV_SCANNER_BIN="$RUNNER_TEMP/osv-scanner/osv-scanner" \
-            bash "$GITHUB_WORKSPACE/policy/scripts/audit_python_deps.sh" \
+            "$rp" audit-python-deps \
               "$consumer_lock" \
               "$GITHUB_WORKSPACE/policy/requirements-python-check.txt"
 

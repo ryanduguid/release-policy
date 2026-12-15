@@ -12,18 +12,14 @@ publishes a fixed asset set under one signer identity.
 
 from __future__ import annotations
 
-import hashlib
-import io
 import json
 import os
 import re
 import shutil
-import subprocess  # nosec B404: runs this file's own entry point and the audit scripts
+import subprocess  # nosec B404: runs this file's own entry point and workflow shell steps
 import sys
-import tarfile
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,10 +56,8 @@ HANDOFF = {
     "source-sbom": ".spdx.json",
     **{f"{role}-sbom": f"-{triple}.spdx.json" for triple, role, suffix in TARGET_SPECS},
 }
-AUDIT = ROOT / "scripts" / "audit_binaries.sh"
-CANARY_AUDIT = ROOT / "scripts" / "audit_binary_canaries.sh"
-LOCKFILE_AUDIT = ROOT / "scripts" / "audit_lockfiles.sh"
-LANES = ROOT / "scripts" / "rustsec_lanes.sh"
+RUSTSEC_AUDIT = ROOT / "src" / "audit" / "rustsec.rs"
+CANARY_AUDIT = ROOT / "src" / "audit" / "canaries.rs"
 CARGO_AUDIT = "0.23.0"
 INPUTS = ("artifact-stem", "crate-registry", "binary", "data-files", "source-directory", "tag-prefix",
           "required-checks", "dry-run")
@@ -221,9 +215,9 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             "cargo ", "rustup", "build_binary.sh", "actions/upload-artifact@",
             "pip install", "unittest discover", "pattern:", "merge-multiple", "./scripts/",
             "gh release upload", "secrets: inherit",
-            # The admit job's fetched tools and the policy scripts that run them.
-            "anchore/", "syft", "install-action", "cargo-audit", "audit_binaries.sh",
-            "admitted_linkage.sh", "llvm-readobj",
+            # The admit job's fetched tools and the policy commands that run them.
+            "anchore/", "syft", "install-action", "cargo-audit", "audit-binaries",
+            "admitted-linkage", "audit_binaries.sh", "admitted_linkage.sh", "llvm-readobj",
         )
         for job_name, body in (("publish", publish), ("dry-run", dry_run)):
             for forbidden in shared_forbidden:
@@ -279,8 +273,14 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
     def test_admit_checks_describes_and_audits_before_the_hand_off(self) -> None:
         admit = self.job("admit")
         linkage = self.step(admit, "Require each admitted executable's linkage")
-        self.assertIn('"$GITHUB_WORKSPACE/policy/scripts/admitted_linkage.sh"', linkage)
-        self.assertIn('"$RUNNER_TEMP/extracted" "$BINARY" "${targets[@]}"', linkage)
+        self.assertIn("unset RELEASE_POLICY_BIN\n", linkage)
+        self.assertIn('. "$GITHUB_WORKSPACE/policy/scripts/gates.sh"\n', linkage)
+        self.assertIn('rp="$(release_policy_bin)"\n', linkage)
+        self.assertIn(
+            '"$rp" admitted-linkage "$RUNNER_TEMP/extracted" "$BINARY" "${targets[@]}"',
+            linkage,
+        )
+        self.assertNotIn("admitted_linkage.sh", linkage)
         stage = self.step(admit, "Stage each target's executables for its SBOM")
         self.assertIn('cp "$RUNNER_TEMP/extracted/$target/$name$suffix" "$RUNNER_TEMP/sbom/$target/"\n',
                       stage)
@@ -349,6 +349,9 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assert_pinned_cargo_audit(install)
         audit = self.step(
             admit, "Refuse a vulnerable, unsound or yanked crate in an admitted executable")
+        self.assertIn("unset RELEASE_POLICY_BIN\n", audit)
+        self.assertIn('. "$GITHUB_WORKSPACE/policy/scripts/gates.sh"\n', audit)
+        self.assertIn('rp="$(release_policy_bin)"\n', audit)
         self.assertIn(
             '          for target in $TARGETS; do\n'
             '            suffix=""\n'
@@ -357,10 +360,10 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             '              executables+=("$RUNNER_TEMP/extracted/$target/$name$suffix")\n'
             '            done\n'
             '          done\n'
-            '          bash "$GITHUB_WORKSPACE/policy/scripts/audit_binaries.sh" release'
-            ' "$RUNNER_TEMP/advisory-db" \\\n'
-            '            "${executables[@]}"\n',
+            '          "$rp" audit-binaries release "$RUNNER_TEMP/advisory-db"'
+            ' "${executables[@]}"\n',
             audit)
+        self.assertNotIn("audit_binaries.sh", audit)
         self.assertNotIn("working-directory:", audit)
         self.assertEqual(1, admit.count("install-action"))
 
@@ -380,31 +383,46 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         audit = self.step(job, "Audit each binary canary's executables against RustSec")
         self.assert_pinned_cargo_audit(install)
         self.assertLess(job.index(install), job.index(audit))
+        self.assertIn("unset RELEASE_POLICY_BIN\n", audit)
+        self.assertIn(". scripts/gates.sh\n", audit)
+        self.assertIn('rp="$(release_policy_bin)"\n', audit)
         self.assertIn(
-            'bash scripts/audit_binary_canaries.sh canaries.json\n'
-            '          "$RUNNER_TEMP/binary-canaries" "$RUNNER_TEMP/advisory-db"\n',
+            '"$rp" audit-binary-canaries canaries.json \\\n'
+            '            "$RUNNER_TEMP/binary-canaries" "$RUNNER_TEMP/advisory-db"\n',
             audit)
-        self.assertEqual(1, ci.count("audit_binary_canaries.sh"))
+        self.assertEqual(1, ci.count("audit-binary-canaries"))
+        self.assertNotIn("audit_binary_canaries.sh", ci)
         self.assertNotIn("audit_binaries.sh", ci)
+        self.assertNotIn("audit-binaries", ci)
+        sbom_job = self.mapping_block(jobs, "binary-sbom-check", indent=2)
+        self.assertIn('"$rp" admitted-linkage "$RUNNER_TEMP/extracted" release-policy "${targets[@]}"', sbom_job)
+        self.assertNotIn("admitted_linkage.sh", ci)
         self.assertIn("--exempt release-audit", self.mapping_block(jobs, "ci-gates", indent=2))
 
-    def test_audit_script_fails_closed_without_an_ignore_list(self) -> None:
-        script = AUDIT.read_text(encoding="utf-8")
-        self.assertIn(
-            'work="$(mktemp -d)"\ncd "$work"\n'
-            'cargo-audit audit --db "$db" "${deny[@]}" bin "$@" 2>&1 | tee audit.log\n'
-            'require_yanked_check audit.log\n',
-            script)
-        self.assertIn("set -euo pipefail\n", script)
-        lockfiles = LOCKFILE_AUDIT.read_text(encoding="utf-8")
-        for text in (script, self.workflow, (WORKFLOWS / "ci.yml").read_text(encoding="utf-8"),
-                     CANARY_AUDIT.read_text(encoding="utf-8"), lockfiles,
-                     LANES.read_text(encoding="utf-8")):
-            # The lockfile audit names each lockfile; nothing else reads one.
-            for waiver in ("--ignore", "--no-fetch", "--stale", "--url", "--no-yanked",
-                           *(("--file",) if text is not lockfiles else ())):
-                with self.subTest(waiver=waiver):
+    def test_audit_commands_fail_closed_without_an_ignore_list(self) -> None:
+        rustsec = RUSTSEC_AUDIT.read_text(encoding="utf-8")
+        canaries = CANARY_AUDIT.read_text(encoding="utf-8")
+        binaries_fn = rustsec.split("pub fn audit_binaries_with(", 1)[1]
+        self.assertIn("tempfile::tempdir()", binaries_fn)
+        self.assertIn('OsStr::new("audit"), OsStr::new("--db")', binaries_fn)
+        self.assertIn('OsStr::new("bin")', binaries_fn)
+        self.assertIn("require_yanked_check(&output.combined)?;", binaries_fn)
+        self.assertIn("check_embedded_markers(&output.combined, binaries)", binaries_fn)
+        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        for label, text in (
+            ("rustsec.rs", rustsec),
+            ("canaries.rs", canaries),
+            ("release-binary.yml", self.workflow),
+            ("ci.yml", ci),
+        ):
+            # Only lockfile auditing passes --file; binary auditing and workflows never do.
+            for waiver in ("--ignore", "--no-fetch", "--stale", "--url", "--no-yanked"):
+                with self.subTest(source=label, waiver=waiver):
                     self.assertNotIn(waiver, text)
+            if label != "rustsec.rs":
+                with self.subTest(source=label, waiver="--file"):
+                    self.assertNotIn("--file", text)
+        self.assertNotIn("--file", binaries_fn)
 
     def test_publisher_gates_attests_and_publishes_the_fixed_assets(self) -> None:
         publish = self.job("publish")
@@ -605,324 +623,6 @@ class SbomTargetCheckTests(YamlContractAssertions, unittest.TestCase):
                             ("macos", "windows"), ("macos-arm64", "windows-arm64")):
             with self.subTest(sbom=sbom, other=other):
                 self.assertNotEqual(0, self.check({**self.LISTS, sbom: self.LISTS[other]}).returncode)
-
-
-# Stands in for cargo-audit: records where and how it ran, then behaves as the
-# real tool does for the case under test. As in the real tool, an advisory is
-# reported after every binary's data was found, and an unreachable crates.io
-# index is only a warning.
-FAKE_CARGO_AUDIT = """#!/usr/bin/env bash
-{ printf '%s\\n' "$@"; printf -- '--listing\\n'; ls -A; } > "$FAKE_LOG"
-mkdir -p "$3"
-if [ "$FAKE_CASE" = fetch-fails ]; then
-  echo "error: couldn't fetch advisory database" >&2
-  exit 1
-fi
-while [ "$1" != bin ]; do shift; done
-shift
-for binary in "$@"; do
-  if [ "$FAKE_CASE" != no-data ] || [ "$binary" != "${!#}" ]; then
-    echo "       Found 'cargo auditable' data in $binary (2 dependencies)" >&2
-  fi
-done
-if [ "$FAKE_CASE" = yanked-unchecked ]; then
-  echo "warning: couldn't update crates.io index: timed out" >&2
-fi
-if [ "$FAKE_CASE" = advisory ]; then
-  echo "error: 1 vulnerability found" >&2
-  exit 1
-fi
-"""
-
-
-@unittest.skipUnless(shutil.which("bash"), "bash required")
-class AuditScriptTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        fake_bin = self.root / "bin"
-        fake_bin.mkdir()
-        fake = fake_bin / "cargo-audit"
-        fake.write_text(FAKE_CARGO_AUDIT, encoding="utf-8", newline="\n")
-        fake.chmod(0o755)
-        # The caller's directory holds a project audit config the script must not read.
-        self.caller = self.root / "caller"
-        (self.caller / ".cargo").mkdir(parents=True)
-        (self.caller / ".cargo" / "audit.toml").write_text(
-            "[advisories]\nignore = []\n", encoding="utf-8")
-        self.cargo_home = self.root / "cargo-home"
-        self.cargo_home.mkdir()
-        self.log = self.root / "calls"
-        self.db = str(self.root / "advisory-db")
-        self.binaries = [str(self.root / "tool"), str(self.root / "tool.exe")]
-        self.env = {
-            **os.environ,
-            "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
-            "CARGO_HOME": str(self.cargo_home),
-            "FAKE_LOG": str(self.log),
-        }
-
-    def audit(self, case: str, *arguments: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(  # nosec B603 B607  # nosemgrep
-            ["bash", str(AUDIT), *arguments], cwd=self.caller, env={**self.env, "FAKE_CASE": case},
-            check=False, capture_output=True, text=True,
-        )
-
-    def test_clean_audit_of_every_binary_passes_from_an_empty_directory(self) -> None:
-        # The release lane leaves unmaintained crates to the scheduled lane.
-        for lane, deny in (("release", ["--deny", "unsound", "--deny", "yanked"]),
-                           ("scheduled", ["--deny", "warnings"])):
-            with self.subTest(lane=lane):
-                shutil.rmtree(self.db, ignore_errors=True)
-                result = self.audit("clean", lane, self.db, *self.binaries)
-                self.assertEqual(0, result.returncode, result.stderr)
-                arguments, listing = self.log.read_text(encoding="utf-8").split("--listing\n")
-                self.assertEqual(["audit", "--db", self.db, *deny, "bin", *self.binaries],
-                                 arguments.splitlines())
-                self.assertLessEqual(set(listing.split()), {"audit.log"})
-
-    def test_each_failure_fails_closed(self) -> None:
-        for case, message in (
-            ("advisory", "1 vulnerability found"),
-            ("fetch-fails", "couldn't fetch advisory database"),
-            ("no-data", f"read no embedded dependency list from {self.binaries[-1]}"),
-            ("yanked-unchecked", "could not check for yanked crates"),
-        ):
-            with self.subTest(case=case):
-                shutil.rmtree(self.db, ignore_errors=True)
-                result = self.audit(case, "release", self.db, *self.binaries)
-                self.assertEqual(1, result.returncode)
-                self.assertIn(message, result.stdout + result.stderr)
-
-    def test_refuses_before_auditing(self) -> None:
-        self.assertEqual(64, self.audit("clean", "release", self.db).returncode)
-        for lane in ("change", "nightly", ""):
-            with self.subTest(lane=lane):
-                self.assertEqual(64, self.audit("clean", lane, self.db, *self.binaries).returncode)
-        Path(self.db).mkdir()
-        self.assertIn("must be fetched fresh",
-                      self.audit("clean", "release", self.db, *self.binaries).stderr)
-        Path(self.db).rmdir()
-        (self.cargo_home / "audit.toml").write_text("", encoding="utf-8")
-        refused = self.audit("clean", "release", self.db, *self.binaries)
-        self.assertEqual(1, refused.returncode)
-        self.assertIn("refusing to audit with", refused.stderr)
-        self.assertFalse(self.log.exists())
-
-
-# Stands in for gh: lists and downloads the fabricated release, and verifies
-# an attestation unless the case says it is unsigned. Each call is logged.
-FAKE_GH = """#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$FAKE_GH_LOG"
-case "$1 $2" in
-  "release view") ls "$FAKE_RELEASE" ;;
-  "release download")
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --dir) dir="$2"; shift ;;
-        --pattern) patterns+=("$2"); shift ;;
-      esac
-      shift
-    done
-    for pattern in "${patterns[@]}"; do cp "$FAKE_RELEASE/$pattern" "$dir/"; done ;;
-  "attestation verify")
-    [ "$FAKE_CASE" != unsigned ] && { [ "$FAKE_CASE" != unsigned-sums ] || [ "$3" != SHA256SUMS ]; } ;;
-  *) exit 99 ;;
-esac
-"""
-EVIDENCE: dict[str, object] = {
-    "head_sha": "3" * 40, "policy_sha": "2" * 40, "ref": "v1.2.3", "run_id": 123,
-    "started_at": "2026-10-28T21:33:02Z",
-}
-CANARY: dict[str, object] = {
-    "current_policy_sha": "1" * 40, "family": "binary", "evidence": EVIDENCE,
-    "policy_workflow": ".github/workflows/release-binary.yml",
-    "repository": "ryanduguid/example", "workflow_path": ".github/workflows/release.yml",
-}
-
-
-@unittest.skipUnless(os.name == "posix" and all(
-    shutil.which(tool) for tool in ("bash", "jq", "unzip", "od", "sha256sum")),
-    "the release audit runs on Linux, with bash, jq, unzip, od and sha256sum")
-class BinaryCanaryAuditTests(unittest.TestCase):
-    """The scheduled audit of each binary canary's recorded release, with gh and cargo-audit faked."""
-
-    def setUp(self) -> None:
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        fake_bin = self.root / "bin"
-        fake_bin.mkdir()
-        for name, text in (("gh", FAKE_GH), ("cargo-audit", FAKE_CARGO_AUDIT)):
-            (fake_bin / name).write_text(text, encoding="utf-8", newline="\n")
-            (fake_bin / name).chmod(0o755)
-        self.release = self.root / "release"
-        self.release.mkdir()
-        # Each archive holds executables beside documents and a data file;
-        # only the executables, known by their magic, are audited.
-        elf, macho, pe = b"\x7fELF fabricated", b"\xcf\xfa\xed\xfe fabricated", b"MZ fabricated"
-        documents = {"LICENSE": b"licence\n", "README.md": b"# example\n", "ca.pem": b"-----\n"}
-        self.archive("example-1.2.3-x86_64-unknown-linux-musl.tar.gz",
-                     {"example": elf, "example-helper": elf, **documents})
-        self.archive("example-1.2.3-x86_64-apple-darwin.tar.gz", {"example": macho, **documents})
-        self.archive("example-1.2.3-aarch64-apple-darwin.tar.gz", {"example": macho, **documents})
-        self.archive("example-1.2.3-x86_64-pc-windows-msvc.zip", {"example.exe": pe, **documents})
-        self.archive("example-1.2.3-aarch64-pc-windows-msvc.zip", {"example.exe": pe, **documents})
-        self.archive("example-1.2.3.tar.gz", {"src.rs": elf})
-        self.write_sums()
-        (self.release / "example-1.2.3.intoto.jsonl").write_text("{}\n", encoding="utf-8")
-        self.manifest = self.root / "canaries.json"
-        self.write_manifest([CANARY, {**CANARY, "family": "python",
-                                      "repository": "ryanduguid/other"}])
-        self.extracted = self.root / "work" / "ryanduguid-example" / "extracted"
-        self.env = {
-            **os.environ,
-            "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
-            "CARGO_HOME": str(self.root / "cargo-home"),
-            "FAKE_LOG": str(self.root / "audit-calls"),
-            "FAKE_GH_LOG": str(self.root / "gh-calls"),
-            "FAKE_RELEASE": str(self.release),
-        }
-
-    def archive(self, name: str, members: dict[str, bytes]) -> None:
-        path = self.release / name
-        if name.endswith(".zip"):
-            with zipfile.ZipFile(path, "w") as opened:
-                for member, data in members.items():
-                    opened.writestr(member, data)
-            return
-        with tarfile.open(path, "w:gz") as opened:
-            for member, data in members.items():
-                info = tarfile.TarInfo(member)
-                info.size, info.mode = len(data), 0o755
-                opened.addfile(info, io.BytesIO(data))
-
-    def write_sums(self) -> None:
-        sums = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
-                       for path in sorted(self.release.iterdir())
-                       if path.name.endswith((".tar.gz", ".zip")))
-        (self.release / "SHA256SUMS").write_text(sums, encoding="utf-8", newline="\n")
-
-    def write_manifest(self, families: list[dict[str, object]]) -> None:
-        self.manifest.write_text(json.dumps({"families": families, "schema": 1}),
-                                 encoding="utf-8")
-
-    def audit(self, case: str = "clean") -> subprocess.CompletedProcess[str]:
-        return subprocess.run(  # nosec B603 B607  # nosemgrep
-            ["bash", str(CANARY_AUDIT), str(self.manifest), str(self.root / "work"),
-             str(self.root / "advisory-db")],
-            cwd=self.root, env={**self.env, "FAKE_CASE": case},
-            check=False, capture_output=True, text=True,
-        )
-
-    def test_every_executable_of_the_recorded_release_is_verified_then_audited(self) -> None:
-        result = self.audit()
-        self.assertEqual(0, result.returncode, result.stderr)
-        arguments = (self.root / "audit-calls").read_text(encoding="utf-8").split("--listing\n")[0]
-        # The scheduled lane, so an unmaintained crate fails too.
-        self.assertEqual(["--deny", "warnings", "bin"], arguments.splitlines()[3:6])
-        self.assertEqual(
-            sorted(arguments.splitlines()[6:]),
-            sorted(str(self.extracted / archive / name) for archive, name in (
-                ("example-1.2.3-x86_64-unknown-linux-musl.tar.gz", "example"),
-                ("example-1.2.3-x86_64-unknown-linux-musl.tar.gz", "example-helper"),
-                ("example-1.2.3-x86_64-apple-darwin.tar.gz", "example"),
-                ("example-1.2.3-aarch64-apple-darwin.tar.gz", "example"),
-                ("example-1.2.3-x86_64-pc-windows-msvc.zip", "example.exe"),
-                ("example-1.2.3-aarch64-pc-windows-msvc.zip", "example.exe"),
-            )))
-        calls = (self.root / "gh-calls").read_text(encoding="utf-8").splitlines()
-        self.assertEqual("release view v1.2.3 --repo ryanduguid/example --json assets "
-                         "--jq .assets[].name", calls[0])
-        verifies = [call for call in calls if call.startswith("attestation verify ")]
-        # SHA256SUMS first, since its lines name the archives, then each archive.
-        self.assertEqual(6, len(verifies))
-        self.assertTrue(verifies[0].startswith("attestation verify SHA256SUMS "), verifies[0])
-        for call in verifies:
-            self.assertIn(
-                " --repo ryanduguid/example --bundle example-1.2.3.intoto.jsonl"
-                f" --source-ref refs/tags/v1.2.3 --source-digest {'3' * 40}"
-                " --signer-workflow ryanduguid/release-policy/.github/workflows/release-binary.yml"
-                f" --signer-digest {'2' * 40}", call)
-        self.assertFalse(any("ryanduguid/other" in call for call in calls))
-
-    def test_a_planted_advisory_fails_the_binary_family(self) -> None:
-        result = self.audit("advisory")
-        self.assertEqual(1, result.returncode)
-        self.assertIn("1 vulnerability found", result.stdout + result.stderr)
-
-    def test_an_archive_that_is_not_the_signed_one_is_never_audited(self) -> None:
-        archive = self.release / "example-1.2.3-aarch64-apple-darwin.tar.gz"
-        for case, damage in (
-            ("unsigned", lambda: None),
-            ("clean", lambda: archive.write_bytes(archive.read_bytes() + b"\0")),
-        ):
-            with self.subTest(case=case):
-                damage()
-                shutil.rmtree(self.root / "work", ignore_errors=True)
-                self.assertNotEqual(0, self.audit(case).returncode)
-                self.assertFalse((self.root / "audit-calls").exists())
-
-    def test_the_archives_are_those_the_signed_sha256sums_lists(self) -> None:
-        # The release's asset listing is not signed, so it cannot drop an archive.
-        for case, damage in (
-            ("unsigned-sums", lambda: None),
-            ("clean", lambda: (self.release / "example-1.2.3-aarch64-apple-darwin.tar.gz").unlink()),
-        ):
-            with self.subTest(case=case):
-                damage()
-                shutil.rmtree(self.root / "work", ignore_errors=True)
-                self.assertNotEqual(0, self.audit(case).returncode)
-                self.assertFalse((self.root / "audit-calls").exists())
-
-    def test_a_last_sha256sums_line_without_a_newline_is_read(self) -> None:
-        sums = self.release / "SHA256SUMS"
-        lines = sums.read_text(encoding="utf-8").splitlines()
-        linux = [line for line in lines if line.endswith("-x86_64-unknown-linux-musl.tar.gz")]
-        sums.write_text("\n".join([*(line for line in lines if line not in linux), *linux]),
-                        encoding="utf-8", newline="\n")
-        result = self.audit()
-        self.assertEqual(0, result.returncode, result.stderr)
-        archive = self.extracted / "example-1.2.3-x86_64-unknown-linux-musl.tar.gz"
-        self.assertIn(f"{archive / 'example-helper'}\n",
-                      (self.root / "audit-calls").read_text(encoding="utf-8"))
-
-    def test_an_archive_without_an_executable_fails(self) -> None:
-        self.archive("example-1.2.3-aarch64-apple-darwin.tar.gz",
-                     {"LICENSE": b"licence\n", "README.md": b"# example\n"})
-        self.write_sums()
-        result = self.audit()
-        self.assertEqual(1, result.returncode)
-        self.assertIn("no executable in example-1.2.3-aarch64-apple-darwin.tar.gz", result.stderr)
-        self.assertFalse((self.root / "audit-calls").exists())
-
-    def test_a_malformed_canary_entry_fails_before_github_is_asked(self) -> None:
-        evidence = EVIDENCE
-        for name, entry in (
-            ("no policy digest", {**CANARY, "evidence": {
-                key: value for key, value in evidence.items() if key != "policy_sha"}}),
-            ("empty source digest", {**CANARY, "evidence": {**evidence, "head_sha": ""}}),
-            ("short source digest", {**CANARY, "evidence": {**evidence, "head_sha": "3" * 39}}),
-            ("tag not a version", {**CANARY, "evidence": {**evidence, "ref": "main"}}),
-            ("repository not owner/name", {**CANARY, "repository": "example"}),
-        ):
-            with self.subTest(name):
-                self.write_manifest([entry])
-                shutil.rmtree(self.root / "work", ignore_errors=True)
-                result = self.audit()
-                self.assertEqual(1, result.returncode)
-                self.assertIn("malformed binary canary", result.stderr)
-                self.assertFalse((self.root / "gh-calls").exists())
-
-    def test_a_manifest_or_release_without_a_binary_canary_fails(self) -> None:
-        self.write_manifest([{**CANARY, "family": "python"}])
-        result = self.audit()
-        self.assertEqual(1, result.returncode)
-        self.assertIn("records no binary canary", result.stderr)
-        self.write_manifest([CANARY])
-        (self.release / "example-1.2.3.intoto.jsonl").unlink()
-        shutil.rmtree(self.root / "work")
-        result = self.audit()
-        self.assertEqual(1, result.returncode)
-        self.assertIn("one provenance bundle", result.stderr)
-        self.assertFalse((self.root / "audit-calls").exists())
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and CLI tests for `admitted-linkage` (`scripts/admitted_linkage.sh`).
+//! Unit and CLI tests for `admitted-linkage` (retired `scripts/admitted_linkage.sh`).
 mod support;
 
 use release_policy::audit::{

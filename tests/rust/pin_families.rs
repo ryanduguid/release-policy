@@ -298,11 +298,11 @@ fn the_real_release_python_family_is_the_audited_set() {
         ".github/workflows/release-python.yml",
         "scripts/gates.sh",
         "scripts/install_osv_scanner.sh",
-        "scripts/audit_python_deps.sh",
         "requirements-python-check.txt",
     ] {
         assert!(found.contains(path), "{path}: {found:?}");
     }
+    assert!(!found.contains("scripts/audit_python_deps.sh"));
     assert!(!found.contains("requirements-ci.txt"));
     assert!(!found.contains("tests/test_python_workflow.py"));
     assert!(!found.contains("docs/python-consumers.md"));
