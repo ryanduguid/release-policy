@@ -161,6 +161,10 @@ path = "tests/rust/admitted_linkage.rs"
 name = "audit_python_deps"
 path = "tests/rust/audit_python_deps.rs"
 
+[[test]]
+name = "pr_review_measurements"
+path = "tests/rust/pr_review_measurements.rs"
+
 # Unoptimised, these take about 7 seconds to compile commit-msg's Unicode
 # patterns on each run, and the hook test suite starts the binary ~100 times.
 [profile.dev.package.regex-syntax]
