@@ -496,10 +496,53 @@ fn decimal_arithmetic_comparison_formatting_and_guard_amount_boundaries() {
             .to_string(),
         "1.000E+4"
     );
-    // Sticky bit branch: hi_top - lo_top > prec + 1
+    // Sticky bit branch: extreme negative exponent + over-precision operands + overlapping digits
     let hi_tie = Decimal::parse("1e10").unwrap();
     let tiny = Decimal::parse("1e-5").unwrap();
     assert_eq!(hi_tie.add_nonneg(&tiny, 4).to_string(), "1.000E+10");
+    let min_tiny = Decimal::parse("1e-999999999999999999").unwrap();
+    assert_eq!(
+        Decimal::parse("123450")
+            .unwrap()
+            .add_nonneg(&min_tiny, 4)
+            .to_string(),
+        "1.235E+5"
+    );
+    assert_eq!(
+        min_tiny
+            .add_nonneg(&Decimal::parse("123450").unwrap(), 4)
+            .to_string(),
+        "1.235E+5"
+    );
+    assert_eq!(
+        Decimal::parse("123456")
+            .unwrap()
+            .add_nonneg(&min_tiny, 4)
+            .to_string(),
+        "1.235E+5"
+    );
+    assert_eq!(
+        Decimal::parse("123449")
+            .unwrap()
+            .add_nonneg(&min_tiny, 4)
+            .to_string(),
+        "1.234E+5"
+    );
+    assert_eq!(
+        Decimal::parse("99995")
+            .unwrap()
+            .add_nonneg(&min_tiny, 4)
+            .to_string(),
+        "1.000E+5"
+    );
+    // Overlapping digits where lo.exp > hi.exp must add exactly without truncating lo
+    assert_eq!(
+        Decimal::parse("123449.9999999999")
+            .unwrap()
+            .add_nonneg(&Decimal::parse("0.9").unwrap(), 4)
+            .to_string(),
+        "1.235E+5"
+    );
 
     // mul_u64 and div_million
     assert_eq!(Decimal::zero().mul_u64(5, MONEY_PREC).to_string(), "0");
@@ -526,11 +569,30 @@ fn decimal_arithmetic_comparison_formatting_and_guard_amount_boundaries() {
         "0.00044"
     );
 
-    // guard_amount across zero, subnormal, normal, huge and overflow
+    // guard_amount across positive, negative, zero, subnormal, normal, huge and overflow
     assert_eq!(guard_amount(&Decimal::zero()), 0.0);
+    assert_eq!(guard_amount(&Decimal::parse("-0.0").unwrap()), -0.0);
     assert_eq!(guard_amount(&Decimal::parse("1e-400").unwrap()), 5e-324);
+    let neg_under = guard_amount(&Decimal::parse("-1e-400").unwrap());
+    assert_eq!(neg_under, 0.0);
+    assert!(neg_under.is_sign_negative());
     assert_eq!(guard_amount(&Decimal::parse("5e-324").unwrap()), 1e-323);
     assert_eq!(guard_amount(&Decimal::parse("4.9e-324").unwrap()), 5e-324);
+    assert_eq!(guard_amount(&Decimal::parse("-5e-324").unwrap()), -5e-324);
+    let neg_sub_bumped = guard_amount(&Decimal::parse("-4.9e-324").unwrap());
+    assert_eq!(neg_sub_bumped, 0.0);
+    assert!(neg_sub_bumped.is_sign_negative());
+    assert_eq!(guard_amount(&Decimal::parse("-0.5").unwrap()), -0.5);
+    assert_eq!(guard_amount(&Decimal::parse("-0.3").unwrap()), -0.3);
+    assert_eq!(
+        guard_amount(&Decimal::parse("-0.2").unwrap()),
+        -0.19999999999999998
+    );
+    assert_eq!(
+        guard_amount(&Decimal::parse("-0.1").unwrap()),
+        -0.09999999999999999
+    );
+    assert_eq!(guard_amount(&Decimal::parse("0.1").unwrap()), 0.1);
     assert_eq!(
         guard_amount(&Decimal::parse("0.3").unwrap()),
         0.30000000000000004
@@ -544,7 +606,48 @@ fn decimal_arithmetic_comparison_formatting_and_guard_amount_boundaries() {
         guard_amount(&Decimal::parse("1.7976931348623157e308").unwrap()),
         1.7976931348623157e308
     );
+    assert_eq!(
+        guard_amount(&Decimal::parse("-1.7976931348623157e308").unwrap()),
+        -1.7976931348623155e308
+    );
+    assert_eq!(
+        guard_amount(&Decimal::parse("-1e400").unwrap()),
+        -1.7976931348623157e308
+    );
     assert!(guard_amount(&Decimal::parse("1e400").unwrap()).is_infinite());
+}
+
+#[test]
+fn deeply_nested_strict_json_drops_iteratively_without_stack_overflow() {
+    let dir = tempdir();
+    let arr_path = dir.path().join("deep_array.json");
+    let obj_path = dir.path().join("deep_object.json");
+    let deep_arr = format!("{}{}", "[".repeat(65_536), "]".repeat(65_536));
+    let deep_obj = format!("{}1{}", "{\"a\":".repeat(21_845), "}".repeat(21_845));
+    assert_eq!(deep_arr.len(), MAX_JOURNAL_BYTES);
+    assert!(deep_obj.len() <= MAX_JOURNAL_BYTES);
+    fs::write(&arr_path, &deep_arr).unwrap();
+    fs::write(&obj_path, &deep_obj).unwrap();
+
+    // Run on a constrained 512 KiB stack to prove Drop and parsing are strictly iterative.
+    let handle = std::thread::Builder::new()
+        .stack_size(512 * 1024)
+        .spawn(move || {
+            let v_arr = parse_strict_bytes(deep_arr.as_bytes()).unwrap();
+            drop(v_arr);
+            let v_obj = parse_strict_bytes(deep_obj.as_bytes()).unwrap();
+            drop(v_obj);
+            assert_eq!(
+                read_receipt(&arr_path).unwrap_err().code(),
+                "invalid_measurement_input"
+            );
+            assert_eq!(
+                read_receipt(&obj_path).unwrap_err().code(),
+                "invalid_measurement_input"
+            );
+        })
+        .unwrap();
+    handle.join().unwrap();
 }
 
 #[test]
@@ -591,7 +694,7 @@ fn strict_json_encodings_escapes_errors_and_canonical_rendering() {
         br#"{"a":[null,true,false,{},[],0,-0,12,1e+2,1.5E-1,"\b\f\n\r\t\"\\\/\u0041\uD83D\uDE00"]}"#,
     )
     .unwrap();
-    let StrictValue::Object(root) = parsed else {
+    let StrictValue::Object(root) = &parsed else {
         panic!("expected object");
     };
     let StrictValue::Array(items) = &root["a"] else {

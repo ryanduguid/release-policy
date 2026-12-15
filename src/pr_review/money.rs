@@ -136,22 +136,31 @@ impl Decimal {
         if other.coeff.is_zero() {
             return align_zero(self, other.exp, prec);
         }
-        let (hi, lo) = if self.exp >= other.exp {
-            (self, other)
+        let s_top = self.exp + self.digits().len() as i64 - 1;
+        let o_top = other.exp + other.digits().len() as i64 - 1;
+        let (hi, hi_top, lo, lo_top) = if s_top >= o_top {
+            (self, s_top, other, o_top)
         } else {
-            (other, self)
+            (other, o_top, self, s_top)
         };
-        let hi_top = hi.exp + hi.digits().len() as i64 - 1;
-        let lo_top = lo.exp + lo.digits().len() as i64 - 1;
-        let sticky_exp = hi_top - prec as i64 - 1;
-        if hi_top - lo_top > prec as i64 + 1 && hi.exp > sticky_exp {
-            let shift = (hi.exp - sticky_exp) as usize;
+        let target_exp = (hi_top - prec as i64 - 1).min(hi.exp - 1);
+        if lo_top < target_exp {
+            let shift = (hi.exp - target_exp) as usize;
             let sum = &hi.coeff * pow10(shift) + BigUint::from(1u8);
-            return round_to_prec(sum, sticky_exp, prec);
+            return round_to_prec(sum, target_exp, prec);
         }
-        let diff = (hi.exp - lo.exp) as usize;
-        let sum = &hi.coeff * pow10(diff) + &lo.coeff;
-        round_to_prec(sum, lo.exp, prec)
+        let (sum, exp) = if hi.exp >= lo.exp {
+            (
+                &hi.coeff * pow10((hi.exp - lo.exp) as usize) + &lo.coeff,
+                lo.exp,
+            )
+        } else {
+            (
+                &hi.coeff + &lo.coeff * pow10((lo.exp - hi.exp) as usize),
+                hi.exp,
+            )
+        };
+        round_to_prec(sum, exp, prec)
     }
 
     /// Exact non-negative multiplication by a token count, rounded to `prec`.
@@ -256,12 +265,12 @@ pub fn is_valid_money_int(value: &BigInt) -> bool {
 }
 
 pub fn is_valid_money_decimal(value: &Decimal) -> bool {
-    let max = Decimal::parse("1.7976931348623157e308").expect("constant");
     let non_negative = !value.negative || value.coeff.is_zero();
-    non_negative
-        && value.cmp_numeric(&max) != Ordering::Greater
-        && value.exp >= MIN_MONEY_EXP
-        && value.digits().len() <= MAX_MONEY_LEN
+    if !non_negative || value.exp < MIN_MONEY_EXP {
+        return false;
+    }
+    let max = Decimal::parse("1.7976931348623157e308").expect("constant");
+    value.digits().len() <= MAX_MONEY_LEN && value.cmp_numeric(&max) != Ordering::Greater
 }
 
 /// Price input and output tokens at the policy's per-million list rates.
@@ -278,7 +287,7 @@ pub fn call_cost(
 
 /// Report a one-sided bound: the float never rounds below the decimal amount.
 pub fn guard_amount(value: &Decimal) -> f64 {
-    let amount = value.to_string().parse::<f64>().unwrap_or(f64::INFINITY);
+    let amount = value.to_string().parse::<f64>().expect("decimal literal");
     if f64_less_than_decimal(amount, value) {
         amount.next_up()
     } else {
@@ -362,7 +371,7 @@ fn round_to_prec(coeff: BigUint, mut exp: i64, prec: usize) -> Decimal {
 
 fn f64_less_than_decimal(amount: f64, value: &Decimal) -> bool {
     if !amount.is_finite() {
-        return false;
+        return amount.is_sign_negative();
     }
     if amount == 0.0 {
         return !value.coeff.is_zero() && !value.negative;
@@ -388,13 +397,13 @@ fn f64_less_than_decimal(amount: f64, value: &Decimal) -> bool {
     } else {
         lhs *= pow5((-value.exp) as usize);
     }
-    lhs < rhs
+    if value.negative { lhs > rhs } else { lhs < rhs }
 }
 
 fn pow10(n: usize) -> BigUint {
-    BigUint::from(10u8).pow(n as u32)
+    BigUint::from(10u8).pow(u32::try_from(n).expect("exponent fits u32"))
 }
 
 fn pow5(n: usize) -> BigUint {
-    BigUint::from(5u8).pow(n as u32)
+    BigUint::from(5u8).pow(u32::try_from(n).expect("exponent fits u32"))
 }

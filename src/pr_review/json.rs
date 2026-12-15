@@ -15,7 +15,7 @@ use super::money::Decimal;
 use crate::{common, py, pyjson};
 
 /// A strictly parsed JSON value keeping integers distinct from decimal floats.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum StrictValue {
     Null,
     Bool(bool),
@@ -24,6 +24,24 @@ pub enum StrictValue {
     Str(String),
     Array(Vec<StrictValue>),
     Object(HashMap<String, StrictValue>),
+}
+
+impl Drop for StrictValue {
+    fn drop(&mut self) {
+        let mut stack = Vec::new();
+        drain_children(self, &mut stack);
+        while let Some(mut node) = stack.pop() {
+            drain_children(&mut node, &mut stack);
+        }
+    }
+}
+
+fn drain_children(value: &mut StrictValue, stack: &mut Vec<StrictValue>) {
+    match value {
+        StrictValue::Array(items) => stack.extend(std::mem::take(items)),
+        StrictValue::Object(map) => stack.extend(std::mem::take(map).into_values()),
+        _ => {}
+    }
 }
 
 enum Frame {
