@@ -2062,12 +2062,19 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
         "https://api.anthropic.com.attacker.example/v1/",
     ] {
         assert_eq!(
-            validate_api_url(url, GITHUB_API, ANTHROPIC_API)
+            validate_api_url(url, GITHUB_API, Some(ANTHROPIC_API))
                 .unwrap_err()
                 .code(),
             "untrusted_api_origin"
         );
     }
+    assert!(!validate_api_url(&format!("{GITHUB_API}repos/o/r"), GITHUB_API, None).unwrap());
+    assert_eq!(
+        validate_api_url(&format!("{ANTHROPIC_API}messages"), GITHUB_API, None)
+            .unwrap_err()
+            .code(),
+        "untrusted_api_origin"
+    );
     for path in [
         "repos/../user",
         "repos/owner/./name",
@@ -2076,9 +2083,13 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
         "repos/owner/..?ref=x",
     ] {
         assert_eq!(
-            validate_api_url(&format!("{GITHUB_API}{path}"), GITHUB_API, ANTHROPIC_API)
-                .unwrap_err()
-                .code(),
+            validate_api_url(
+                &format!("{GITHUB_API}{path}"),
+                GITHUB_API,
+                Some(ANTHROPIC_API),
+            )
+            .unwrap_err()
+            .code(),
             "dot_segment_api_path",
             "{path}"
         );
@@ -2090,6 +2101,35 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
             Duration::from_secs(5)
         )
         .is_err()
+    );
+    assert_eq!(
+        HttpClient::loopback(
+            "http://127.0.0.1:80/",
+            "http://127.0.0.1:80/",
+            Duration::from_secs(5)
+        )
+        .err()
+        .unwrap()
+        .code(),
+        "untrusted_api_origin"
+    );
+    assert_eq!(
+        HttpClient::loopback(
+            "http://127.0.0.1:80/v1/",
+            "http://127.0.0.1:80/",
+            Duration::from_secs(5)
+        )
+        .err()
+        .unwrap()
+        .code(),
+        "untrusted_api_origin"
+    );
+    assert_eq!(
+        HttpClient::loopback_github("https://api.github.com/", Duration::from_secs(5))
+            .err()
+            .unwrap()
+            .code(),
+        "untrusted_api_origin"
     );
     assert_eq!(
         HttpClient::production()
@@ -2121,8 +2161,12 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
         "api_transport_or_json_error"
     );
 
-    // Live loopback HTTP tests: GET auth/no-auth, POST Anthropic headers, observer, redirect, errors, oversized
+    // Live loopback HTTP tests: GET auth/no-auth, POST Anthropic headers, observer, redirect, errors, depth, oversized
     let rich_body = br#"{"a":null,"b":[true,false,1,1e0,1.5,"s",[],{}],"c":{"k":"v"}}"#;
+    let depth_128_body = format!("{}1{}", "[".repeat(128), "]".repeat(128)).into_bytes();
+    let depth_129_arr = format!("{}{}", "[".repeat(129), "]".repeat(129)).into_bytes();
+    let depth_129_obj = format!("{}1{}", "{\"a\":".repeat(129), "}".repeat(129)).into_bytes();
+    let depth_4096_arr = format!("{}{}", "[".repeat(4096), "]".repeat(4096)).into_bytes();
     let oversized_exact = vec![b' '; MAX_RESPONSE_BYTES + 1];
     let oversized_over = vec![b' '; MAX_RESPONSE_BYTES + 2];
     let server = MockServer::start(vec![
@@ -2138,6 +2182,10 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
         http_response("429 Too Many Requests", "", b""),
         http_response("200 OK", "", b"{\"cost\":0,\"cost\":1}"),
         http_response("200 OK", "", b"{\"cost\":NaN}"),
+        http_response("200 OK", "", &depth_128_body),
+        http_response("200 OK", "", &depth_129_arr),
+        http_response("200 OK", "", &depth_129_obj),
+        http_response("200 OK", "", &depth_4096_arr),
         http_response("200 OK", "", &oversized_exact),
         http_response("200 OK", "", &oversized_over),
         b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\nConnection: close\r\n\r\nshort".to_vec(),
@@ -2177,14 +2225,20 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
         json!({"ok": "anth"})
     );
 
-    // 4. 302 redirect refused
+    // 4. 302 redirect refused BEFORE observer fires
     assert_eq!(
         client
-            .request_json(&client.github_url("redir"), "k", None, None)
+            .request_json(
+                &client.github_url("redir"),
+                "k",
+                None,
+                Some(&mut || observed += 1),
+            )
             .unwrap_err()
             .code(),
         "http_redirect_refused"
     );
+    assert_eq!(observed, 1);
 
     // 5. 400 error body redacted & logged to stderr, observer still called
     let mut logged = String::new();
@@ -2230,7 +2284,24 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
         "non_finite_api_json_number"
     );
 
-    // 9-10. Oversized 12,000,001 bytes AND Content-Length: 12,000,002
+    // 9. JSON nesting depth limit: 128 allowed, >128 array/object/deep rejected without stack overflow
+    assert!(
+        client
+            .request_json(&client.github_url("depth128"), "", None, None)
+            .is_ok()
+    );
+    for path in ["depth129arr", "depth129obj", "depth4096"] {
+        assert_eq!(
+            client
+                .request_json(&client.github_url(path), "", None, None)
+                .unwrap_err()
+                .code(),
+            "api_transport_or_json_error",
+            "{path}"
+        );
+    }
+
+    // 10-11. Oversized 12,000,001 bytes AND Content-Length: 12,000,002
     assert_eq!(
         client
             .request_json(&client.github_url("big1"), "", None, None)
@@ -2256,6 +2327,14 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
     );
 
     let reqs = server.finish();
+    for req in &reqs {
+        assert!(
+            !req.headers.iter().any(|(k, _)| k == "accept-encoding"),
+            "unexpected accept-encoding on {} {}",
+            req.method,
+            req.target
+        );
+    }
     assert!(
         reqs[0]
             .headers
@@ -2280,8 +2359,7 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
     let closed_listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let dead_origin = format!("http://{}/", closed_listener.local_addr().unwrap());
     drop(closed_listener);
-    let dead_client =
-        HttpClient::loopback(&dead_origin, &dead_origin, Duration::from_secs(2)).unwrap();
+    let dead_client = HttpClient::loopback_github(&dead_origin, Duration::from_secs(2)).unwrap();
     assert_eq!(
         dead_client
             .request_json(&dead_client.github_url("down"), "", None, None)
@@ -2398,6 +2476,17 @@ fn error_redaction_escapes_content_length_boundaries_and_workflow_hardening() {
     assert_eq!(
         sanitise_api_error_bytes(b"aaa", false, &[], "aa"),
         "[redacted]"
+    );
+    assert_eq!(
+        sanitise_api_error_bytes(b"aaaa", false, &[], "aaa"),
+        "[redacted]"
+    );
+    // Large key (>100 KiB) redacts cleanly without regex size-limit panic
+    let huge_key = "k".repeat(200 * 1024);
+    let huge_body = format!("prefix {huge_key} suffix");
+    assert_eq!(
+        sanitise_api_error_bytes(huge_body.as_bytes(), false, &[], &huge_key),
+        "prefix [redacted] suffix"
     );
     // Span crossing safe_len when truncated
     let mut trunc_cross = b"ab".repeat(9000);
@@ -2862,6 +2951,17 @@ sys.exit(r.main(sys.argv[1:]))
         assert_eq!(p.method, r.method);
         assert_eq!(p.target, r.target);
         assert_eq!(p.body, r.body);
+        assert!(
+            r.headers
+                .iter()
+                .any(|(k, v)| k == "authorization" && v == "Bearer synthetic-gh-token"),
+            "missing Bearer auth on {} {}",
+            r.method,
+            r.target
+        );
+        assert!(!r.headers.iter().any(|(k, _)| k == "x-api-key"));
+        assert!(!r.headers.iter().any(|(k, _)| k == "anthropic-version"));
+        assert!(!r.headers.iter().any(|(k, _)| k == "accept-encoding"));
     }
     // Verify both Python and Rust fed identical stdin hashes to fake betterleaks
     let scan_entries: Vec<Value> = fs::read_to_string(&scanner_log)
@@ -2938,7 +3038,12 @@ sys.exit(r.main(sys.argv[1:]))
     assert_eq!(fs::read(&py_out_c).unwrap(), fs::read(&rs_out_c).unwrap());
     assert_eq!(fs::read(&py_sum_c).unwrap(), fs::read(&rs_sum_c).unwrap());
     let _ = py_srv_c.finish();
-    let _ = rs_srv_c.finish();
+    let rs_closed_reqs = rs_srv_c.finish();
+    assert_eq!(rs_closed_reqs.len(), 1);
+    assert!(!rs_closed_reqs[0].headers.iter().any(|(k, _)| matches!(
+        k.as_str(),
+        "authorization" | "x-api-key" | "anthropic-version" | "accept-encoding"
+    )));
 
     // 3. Unoverridden capture hits scan_context with real GITLEAKS_RULES_SHA256 mismatch
     let bad_rules_srv = MockServer::start(vec![
@@ -3125,7 +3230,18 @@ sys.exit(r.main(sys.argv[1:]))
     assert!(!rs_err.2.contains("sk-ant-api03-leak"));
     assert!(!rs_err.2.contains("::"));
     let _ = py_srv_e.finish();
-    let _ = rs_srv_e.finish();
+    let rs_err_reqs = rs_srv_e.finish();
+    assert_eq!(rs_err_reqs.len(), 1);
+    assert!(
+        rs_err_reqs[0]
+            .headers
+            .iter()
+            .any(|(k, v)| k == "authorization" && v == "Bearer synthetic-secret-tok")
+    );
+    assert!(!rs_err_reqs[0].headers.iter().any(|(k, _)| matches!(
+        k.as_str(),
+        "x-api-key" | "anthropic-version" | "accept-encoding"
+    )));
 
     // 6. Differential fail (success with Actions target_url + rerun refused before network)
     let py_srv_f = MockServer::start(vec![http_json("201 Created", &json!({"ok": true}))]);
@@ -3169,7 +3285,13 @@ sys.exit(r.main(sys.argv[1:]))
     );
     assert_eq!(rs_fail, (0, String::new(), String::new()));
     assert_eq!(py_fail, rs_fail);
-    assert_eq!(py_srv_f.finish()[0].body, rs_srv_f.finish()[0].body);
+    let py_fail_reqs = py_srv_f.finish();
+    let rs_fail_reqs = rs_srv_f.finish();
+    assert_eq!(py_fail_reqs[0].body, rs_fail_reqs[0].body);
+    assert!(!rs_fail_reqs[0].headers.iter().any(|(k, _)| matches!(
+        k.as_str(),
+        "authorization" | "x-api-key" | "anthropic-version" | "accept-encoding"
+    )));
 
     // 7. Rerun refusal without --api-base-url (covers HttpClient::production() path in CLI too)
     let rerun_out = cli_env(

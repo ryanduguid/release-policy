@@ -113,7 +113,7 @@ pub(super) struct FailArgs {
 
 fn build_client(api_base_url: Option<&str>) -> Result<HttpClient, ReviewError> {
     match api_base_url {
-        Some(url) => HttpClient::loopback(url, url, Duration::from_secs(240)),
+        Some(url) => HttpClient::loopback_github(url, Duration::from_secs(240)),
         None => Ok(HttpClient::production()),
     }
 }

@@ -21,7 +21,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(240);
 /// Fixed-origin REST client shared across PR-review subcommands.
 pub struct HttpClient {
     github_origin: String,
-    anthropic_origin: String,
+    anthropic_origin: Option<String>,
     https_only: bool,
     timeout: Duration,
 }
@@ -30,13 +30,24 @@ impl HttpClient {
     pub fn production() -> Self {
         Self {
             github_origin: GITHUB_API.to_owned(),
-            anthropic_origin: ANTHROPIC_API.to_owned(),
+            anthropic_origin: Some(ANTHROPIC_API.to_owned()),
             https_only: true,
             timeout: DEFAULT_TIMEOUT,
         }
     }
 
-    /// Loopback-only client for local integration and differential parity tests.
+    /// Loopback-only GitHub client for CLI integration and differential parity tests.
+    pub fn loopback_github(github_origin: &str, timeout: Duration) -> Result<Self, ReviewError> {
+        let gh = normalise_loopback_origin(github_origin)?;
+        Ok(Self {
+            github_origin: gh,
+            anthropic_origin: None,
+            https_only: false,
+            timeout,
+        })
+    }
+
+    /// Loopback-only dual-origin client for local integration tests.
     pub fn loopback(
         github_origin: &str,
         anthropic_origin: &str,
@@ -44,9 +55,10 @@ impl HttpClient {
     ) -> Result<Self, ReviewError> {
         let gh = normalise_loopback_origin(github_origin)?;
         let an = normalise_loopback_origin(anthropic_origin)?;
+        require(!gh.starts_with(&an), "untrusted_api_origin")?;
         Ok(Self {
             github_origin: gh,
-            anthropic_origin: an,
+            anthropic_origin: Some(an),
             https_only: false,
             timeout,
         })
@@ -81,13 +93,11 @@ impl HttpClient {
         observer: Option<&mut dyn FnMut()>,
         stderr: &mut dyn FnMut(&str),
     ) -> Result<Value, ReviewError> {
-        let is_anthropic = validate_api_url(url, &self.github_origin, &self.anthropic_origin)?;
+        let is_anthropic =
+            validate_api_url(url, &self.github_origin, self.anthropic_origin.as_deref())?;
         let agent = self.build_agent();
         let response = send_request(&agent, url, is_anthropic, key, payload)?;
-        if let Some(obs) = observer {
-            obs();
-        }
-        handle_response(response, key, stderr)
+        handle_response(response, key, observer, stderr)
     }
 
     fn build_agent(&self) -> Agent {
@@ -96,6 +106,7 @@ impl HttpClient {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .http_status_as_error(false)
+            .accept_encoding(ureq::config::AutoHeaderValue::None)
             .user_agent(ureq::config::AutoHeaderValue::None)
             .timeout_global(Some(self.timeout))
             .build()
@@ -151,9 +162,12 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 pub fn validate_api_url(
     url: &str,
     github_origin: &str,
-    anthropic_origin: &str,
+    anthropic_origin: Option<&str>,
 ) -> Result<bool, ReviewError> {
-    let is_anthropic = url.starts_with(anthropic_origin);
+    let is_anthropic = match anthropic_origin {
+        Some(origin) => url.starts_with(origin),
+        None => false,
+    };
     require(
         is_anthropic || url.starts_with(github_origin),
         "untrusted_api_origin",
@@ -211,11 +225,15 @@ fn apply_auth<B>(
 fn handle_response(
     response: Response<ureq::Body>,
     key: &str,
+    observer: Option<&mut dyn FnMut()>,
     stderr: &mut dyn FnMut(&str),
 ) -> Result<Value, ReviewError> {
     let status = response.status().as_u16();
     if matches!(status, 301 | 302 | 303 | 307 | 308) {
         return Err(ReviewError::new("http_redirect_refused"));
+    }
+    if let Some(obs) = observer {
+        obs();
     }
     if !(200..300).contains(&status) {
         let cl_owned: Vec<Option<String>> = response
@@ -245,7 +263,7 @@ fn handle_response(
         Err(_) => return Err(ReviewError::new("api_transport_or_json_error")),
     };
     let strict = parse_api_json_bytes(&body)?;
-    Ok(strict_to_value(strict))
+    strict_to_value(strict)
 }
 
 enum ConvFrame {
@@ -295,9 +313,16 @@ fn enter_strict(node: &mut StrictValue, stack: &mut Vec<ConvFrame>) -> Result<Va
     }
 }
 
-pub(crate) fn strict_to_value(mut pending: StrictValue) -> Value {
+const MAX_API_JSON_DEPTH: usize = 128;
+
+pub(crate) fn strict_to_value(mut pending: StrictValue) -> Result<Value, ReviewError> {
     let mut stack: Vec<ConvFrame> = Vec::new();
     'outer: loop {
+        if stack.len() >= MAX_API_JSON_DEPTH
+            && matches!(pending, StrictValue::Array(_) | StrictValue::Object(_))
+        {
+            return Err(ReviewError::new("api_transport_or_json_error"));
+        }
         let mut val = match enter_strict(&mut pending, &mut stack) {
             Ok(v) => v,
             Err(child) => {
@@ -327,6 +352,6 @@ pub(crate) fn strict_to_value(mut pending: StrictValue) -> Value {
                 }
             }
         }
-        return val;
+        return Ok(val);
     }
 }

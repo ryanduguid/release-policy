@@ -6,7 +6,6 @@
 use std::io::Read;
 use std::sync::LazyLock;
 
-use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 
 use crate::py;
@@ -122,11 +121,10 @@ fn find_spans(text: &str, key: &str) -> Vec<(usize, usize)> {
         .collect();
     if !key.is_empty() {
         let key_chars = key.chars().count();
-        let pattern = format!("(?={})", fancy_regex::escape(key));
-        let re = FancyRegex::new(&pattern).expect("escaped literal lookahead");
-        for matched in re.find_iter(text).flatten() {
-            let start = b2c[matched.start()];
-            spans.push((start, start + key_chars));
+        for (char_idx, (byte_idx, _)) in text.char_indices().enumerate() {
+            if text[byte_idx..].starts_with(key) {
+                spans.push((char_idx, char_idx + key_chars));
+            }
         }
     }
     spans
