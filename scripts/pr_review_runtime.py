@@ -46,7 +46,8 @@ _DECIMAL_DIGITS = re.compile(r"[0-9]+\Z")
 _JSON_ESCAPE = re.compile(
     r"\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\"\\/bfnrt])"
 )
-_WORKFLOW_DELIM = re.compile(r":{2,}+|#{2,}+\[")
+# Try the bracket once per hash run, even when the run ends without one.
+_WORKFLOW_DELIM = re.compile(r":{2,}+|(?<!#)#{2,}+\[")
 _MONEY = Context(prec=700)
 Fetch = Callable[[str], Any]
 

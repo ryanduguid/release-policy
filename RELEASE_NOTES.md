@@ -1,3 +1,21 @@
+# v0.15.1
+
+16 December 2026
+
+Use `release-policy pr-review benchmark` from v0.15.1 or later to benchmark the
+current review engine. The command now hashes the 3 Python files the engine
+still uses. The v0.15.0 command expects a retired script.
+
+- The review workflow uses the pinned v0.15.0 binary for capture, publication
+  and central summaries. The review engine runs `scripts/pr_review_agent.py`.
+  Workflow inputs, outputs and job names are unchanged.
+- If you called the retired Python commands directly, use the
+  [Rust CLI equivalents](docs/rust-cli.md) for capture, publication,
+  measurements, public reviews and benchmarks.
+- The Python error formatter checks each run of hashes once whilst retaining
+  the existing spacing of workflow commands in logs.
+- The binary canary now records [the v0.15.0 release run](https://github.com/ryanduguid/release-policy/actions/runs/49575693136).
+
 # v0.15.0
 
 Released 16 December 2026.

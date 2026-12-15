@@ -375,6 +375,15 @@ class ReviewBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(review.ReviewError, "redirect"):
             review.NoRedirect().redirect_request(None, None, 302, "", {}, "https://attacker.example")
 
+    def test_error_text_only_spaces_complete_workflow_delimiters(self):
+        hashes = "#" * 2048
+        text = f"{hashes} plain #[:##[a]###[b]:::"
+        with closing(HTTPError("url", 400, "Bad Request", {}, io.BytesIO(text.encode()))) as err:
+            self.assertEqual(
+                review._sanitised_api_error(err, ""),
+                f"{hashes} plain #[:# # [a]# # # [b]: : :",
+            )
+
     def test_api_error_redaction_boundary_and_workflow_command_hardening(self):
         def make_token(parts: tuple[str, ...], tag: str) -> str:
             return "".join((*parts, tag, "0" * 12, "9" * 12))
@@ -513,6 +522,12 @@ class ReviewBoundaryTests(unittest.TestCase):
 
             partial_body = f'{{"err":"{long_non_pattern[:16]}'.encode()
             complete_body = f'{{"err":"ok {long_non_pattern}"}}'.encode()
+            # Some HTTP parsers reject a 4,500-digit length before our handler runs.
+            headers = mock.Mock()
+            headers.get_all.return_value = ["9" * 4500]
+            with closing(HTTPError("url", 502, "Bad Gateway", headers, io.BytesIO(partial_body))) as err:
+                self.assertEqual(review._sanitised_api_error(err, long_non_pattern), "")
+
             for label, wire, expect_empty in (
                 ("premature-eof",
                  f"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {len(partial_body) + 50}\r\n\r\n".encode() + partial_body,
@@ -536,7 +551,7 @@ class ReviewBoundaryTests(unittest.TestCase):
                  b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 5, 5\r\n\r\n" + partial_body + (b"x" * 100),
                  True),
                 ("oversize-length",
-                 f"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {'9' * 4500}\r\n\r\n".encode() + partial_body,
+                 f"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {len(partial_body):019d}\r\n\r\n".encode() + partial_body,
                  True),
                 ("no-content-length",
                  b"HTTP/1.1 502 Bad Gateway\r\n\r\n" + complete_body,

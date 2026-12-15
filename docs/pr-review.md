@@ -417,10 +417,8 @@ release-policy pr-review benchmark \
   --betterleaks-config .github/pr-review-betterleaks.toml
 ```
 
-Running `pr-review benchmark` against the post-cut-over engine scripts requires
-a `release-policy` binary built from `main` until the next release after
-`v0.15.0` is published, because `v0.15.0` predates retiring
-`scripts/pr_review.py`.
+Use `release-policy` `v0.15.1` or later to benchmark the current engine.
+The `v0.15.0` benchmark still expects the retired `scripts/pr_review.py`.
 
 Public GitHub API access needs enough read quota. Once the pinned PR-Agent
 environment and authorised Anthropic key are provisioned, use its Python and add

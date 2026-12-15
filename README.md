@@ -59,18 +59,15 @@ To set up a release, run [`release-policy init`](docs/quickstart.md): it writes 
 
 ## Release status
 
-[`v0.15.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.15.0)
-is the latest release (16 December 2026), with the same 6 executables, SBOMs,
-provenance attestations and `SHA256SUMS`. It cuts the audit and documentation
-policy workflows over to the pinned `v0.14.0` binary and retires the 6 shell
-audit scripts plus `scripts/check_docs_policy.py` and
-`scripts/attribution_status.py`, refreshes canary evidence for the 4 tagged
-release families and adds the native Rust `pr-review` subcommands
-(`measurements`, `capture`, `publish`, `fail`, `public` and `benchmark`) ahead
-of workflow cut-over.
+The [latest release](https://github.com/ryanduguid/release-policy/releases/latest)
+includes 6 executables, software bills of materials, provenance attestations
+and `SHA256SUMS`.
 
-Earlier releases from `v0.6.0` to `v0.14.0` are recorded in
-[RELEASE_NOTES.md](RELEASE_NOTES.md).
+Use `release-policy pr-review benchmark` from `v0.15.1` or later with the
+current engine. It hashes the 3 remaining engine files. The review workflow
+still pins `v0.15.0` for capture, publication and central summaries.
+[The migration guide](docs/rust-cli.md) maps the 4 retired Python scripts to
+their Rust commands. [Release notes](RELEASE_NOTES.md) cover `v0.6.0` onwards.
 
 [`v0.5.0`](https://github.com/ryanduguid/release-policy/releases/tag/v0.5.0)
 was the first release with the `init` command, the installers and the secrets
