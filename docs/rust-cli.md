@@ -45,7 +45,12 @@ bytes and file formats. Underscored names are accepted as aliases.
 
 | Script | Command |
 | --- | --- |
+| `scripts/admitted_linkage.sh` | `release-policy admitted-linkage` |
 | `scripts/attribution_status.py` | `release-policy attribution-status` |
+| `scripts/audit_binaries.sh` | `release-policy audit-binaries` |
+| `scripts/audit_binary_canaries.sh` | `release-policy audit-binary-canaries` |
+| `scripts/audit_lockfiles.sh` (with `scripts/rustsec_lanes.sh`) | `release-policy audit-lockfiles` |
+| `scripts/audit_python_deps.sh` | `release-policy audit-python-deps` |
 | `scripts/binary_release.py` (retired) | `release-policy binary-release` |
 | `scripts/build_release_archives.py` (retired) | `release-policy build-release-archives` |
 | `scripts/build_skill_bundle.py` (retired) | `release-policy build-skill-bundle` |

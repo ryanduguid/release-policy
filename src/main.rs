@@ -8,6 +8,7 @@ use release_policy::{
 };
 use std::path::PathBuf;
 mod cli_archives;
+mod cli_audit;
 mod cli_binary;
 mod cli_checks;
 mod cli_gates;
@@ -30,6 +31,8 @@ enum Command {
     Archives(cli_archives::ArchiveCommand),
     #[command(flatten)]
     Publish(cli_publish::PublishCommand),
+    #[command(flatten)]
+    Audit(cli_audit::AuditCommand),
     /// Closed metadata parsing and exact candidate inventory for Python releases
     #[command(name = "python-release", alias = "python_release")]
     PythonRelease {
@@ -242,6 +245,7 @@ fn execute(cli: Cli) -> Result<i32> {
         Command::Checks(command) => return command.execute(),
         Command::Archives(command) => command.execute(&cwd)?,
         Command::Publish(command) => command.execute()?,
+        Command::Audit(command) => return Ok(command.execute()),
         Command::PythonRelease { command } => run_python_release(command)?,
         Command::VerifySkills { command } => return Ok(run_verify_skills(&cwd, command)),
         Command::Init {
