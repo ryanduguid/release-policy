@@ -451,8 +451,6 @@ jobs:
     env:
       CARGO_TERM_COLOR: never
       CARGO_LLVM_COV_TARGET_DIR: target/llvm-cov-target
-      # rust-toolchain.toml pins the same release.
-      RUST_TOOLCHAIN: "1.99.1"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -460,7 +458,7 @@ jobs:
           persist-credentials: false
 
       - name: Install the pinned toolchain
-        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy,rustfmt,llvm-tools
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
