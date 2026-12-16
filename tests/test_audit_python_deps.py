@@ -180,9 +180,9 @@ class RealOsvScannerTests(unittest.TestCase):
             for pkg in result.get("packages", [])
         }
         expected = {
-            ("build", "1.2.2"),
+            ("build", "1.6.1"),
             ("colorama", "0.4.6"),
-            ("packaging", "26.3"),
+            ("packaging", "26.4"),
             ("pyproject-hooks", "1.3.3"),
         }
         self.assertEqual(extracted, expected)
