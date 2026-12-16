@@ -232,7 +232,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Install the pinned cargo-auditable
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-auditable@0.7.7
           fallback: none
@@ -583,7 +583,7 @@ jobs:
       # The release lane refuses a vulnerable, unsound or yanked crate, not an
       # unmaintained one (src/audit/rustsec.rs).
       - name: Install the pinned cargo-audit
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-audit@0.23.0
           fallback: none
