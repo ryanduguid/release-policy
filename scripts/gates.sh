@@ -96,24 +96,25 @@ release_policy_bin() {
   (umask 077 && mkdir -p "$dest_dir") || return 1
   (
     set -euo pipefail
-    tmp_dir=""
-    archive=""
-    trap 'rc=$?; if [ -n "${tmp_dir:-}" ]; then rm -rf "$tmp_dir"; fi; exit "$rc"' EXIT
-    tmp_dir="$(mktemp -d "$dest_dir/.dl.XXXXXX")" || exit 1
-    archive="release-policy-${RELEASE_POLICY_VERSION}-${target}.${ext}"
+    _rp_tmp_dir=""
+    _rp_archive=""
+    _rp_rc=0
+    trap '_rp_rc=$?; if [ -n "${_rp_tmp_dir:-}" ]; then rm -rf "$_rp_tmp_dir"; fi; exit "$_rp_rc"' EXIT
+    _rp_tmp_dir="$(mktemp -d "$dest_dir/.dl.XXXXXX")" || exit $?
+    _rp_archive="release-policy-${RELEASE_POLICY_VERSION}-${target}.${ext}"
     curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
-      -o "$tmp_dir/$archive" \
-      "$RELEASE_POLICY_ARCHIVE_BASE_URL/$archive" || exit 1
-    (cd "$tmp_dir" && printf '%s  %s\n' "$archive_sha256" "$archive" | _release_policy_sha256_check) || exit 1
+      -o "$_rp_tmp_dir/$_rp_archive" \
+      "$RELEASE_POLICY_ARCHIVE_BASE_URL/$_rp_archive" || exit $?
+    (cd "$_rp_tmp_dir" && printf '%s  %s\n' "$archive_sha256" "$_rp_archive" | _release_policy_sha256_check) || exit $?
     if [ "$ext" = "zip" ]; then
-      _release_policy_extract_zip "$tmp_dir" "$archive" "$bin_name" || exit 1
+      _release_policy_extract_zip "$_rp_tmp_dir" "$_rp_archive" "$bin_name" || exit $?
     else
-      tar -xzf "$tmp_dir/$archive" -C "$tmp_dir" "$bin_name" || exit 1
+      tar -xzf "$_rp_tmp_dir/$_rp_archive" -C "$_rp_tmp_dir" "$bin_name" || exit $?
     fi
-    (cd "$tmp_dir" && printf '%s  %s\n' "$bin_sha256" "$bin_name" | _release_policy_sha256_check) || exit 1
-    chmod 0755 "$tmp_dir/$bin_name" || exit 1
-    mv -f "$tmp_dir/$bin_name" "$dest_bin" || exit 1
-  ) || return 1
+    (cd "$_rp_tmp_dir" && printf '%s  %s\n' "$bin_sha256" "$bin_name" | _release_policy_sha256_check) || exit $?
+    chmod 0755 "$_rp_tmp_dir/$bin_name" || exit $?
+    mv -f "$_rp_tmp_dir/$bin_name" "$dest_bin" || exit $?
+  ) || return $?
   printf '%s\n' "$dest_bin"
 }
 

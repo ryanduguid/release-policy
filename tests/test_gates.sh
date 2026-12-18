@@ -1247,7 +1247,7 @@ EOF
 run_case "GITHUB_ENV/GITHUB_PATH cache poisoning cannot cross into a fresh runner" test_rp_bin_github_env_path_poisoning_blocked_by_fresh_runner
 
 test_rp_bin_failed_download_preserves_exit_and_cleans_tmp() {
-  local work shim rt err dl
+  local work shim rt err dl rc dest
   work="$(mktemp -d)"
   shim="$work/shim"
   rt="$work/rt"
@@ -1260,15 +1260,16 @@ echo "curl: (6) Could not resolve host: github.com" >&2
 exit 6
 EOF
   chmod +x "$shim/curl"
-  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$rt" \
-      release_policy_bin >/dev/null 2>"$work/err.txt"; then
-    rm -rf "$work"
-    return 1
-  fi
+  rc=0
+  RELEASE_POLICY_BIN="" RUNNER_TEMP="$rt" \
+    bash -c 'PATH="$1"; export PATH; . "$2" && release_policy_bin' _ "$shim" "$GATES" >/dev/null 2>"$work/err.txt" || rc=$?
+  [[ "$rc" -eq 6 ]] || { rm -rf "$work"; return 1; }
   err="$(cat "$work/err.txt")"
   [[ "$err" == *"Could not resolve host"* ]] || { rm -rf "$work"; return 1; }
   [[ "$err" != *"unbound variable"* ]] || { rm -rf "$work"; return 1; }
-  for dl in "$rt/release-policy-$RELEASE_POLICY_VERSION-aarch64-apple-darwin"/.dl.*; do
+  dest="$rt/release-policy-$RELEASE_POLICY_VERSION-aarch64-apple-darwin"
+  [[ -d "$dest" ]] || { rm -rf "$work"; return 1; }
+  for dl in "$dest"/.dl.*; do
     [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
   done
   rm -rf "$work"
