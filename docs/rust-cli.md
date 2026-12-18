@@ -88,7 +88,7 @@ is now `release-policy python-release tag --tag v1.2.3 --tag-prefix v`.
 release caller ([Quickstart](quickstart.md)). It pins that caller to the
 release `POLICY_RELEASE` and `POLICY_COMMIT` name in `src/init.rs`. After a
 release, move both, with the goldens in `tests/data/init`, in one pull request;
-`tests/test_init_goldens.py` checks that the pin is the commit of the tag it
+`tests/rust/init_goldens.rs` checks that the pin is the commit of the tag it
 names and that the release's workflows accept each golden's inputs.
 
 `release-policy commit-msg <message file>` is the commit-msg hook's check. It

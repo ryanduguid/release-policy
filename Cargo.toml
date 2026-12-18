@@ -177,6 +177,34 @@ path = "tests/rust/pr_review_public.rs"
 name = "pr_review_benchmark"
 path = "tests/rust/pr_review_benchmark.rs"
 
+[[test]]
+name = "attribution_guide"
+path = "tests/rust/attribution_guide.rs"
+
+[[test]]
+name = "diff_coverage_policy"
+path = "tests/rust/diff_coverage_policy.rs"
+
+[[test]]
+name = "workflow_security"
+path = "tests/rust/workflow_security.rs"
+
+[[test]]
+name = "gate_calls"
+path = "tests/rust/gate_calls.rs"
+
+[[test]]
+name = "docs_policy_workflow"
+path = "tests/rust/docs_policy_workflow.rs"
+
+[[test]]
+name = "init_goldens"
+path = "tests/rust/init_goldens.rs"
+
+[[test]]
+name = "virustotal_workflow"
+path = "tests/rust/virustotal_workflow.rs"
+
 # Unoptimised, these take about 7 seconds to compile commit-msg's Unicode
 # patterns on each run, and the hook test suite starts the binary ~100 times.
 [profile.dev.package.regex-syntax]

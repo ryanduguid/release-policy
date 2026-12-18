@@ -3,7 +3,7 @@
 
 //! `release-policy init`: each supported repository shape in tests/data/init
 //! gets exactly its golden caller workflow and report, and init refuses what
-//! it cannot write safely. tests/test_init_goldens.py runs the policy's own
+//! it cannot write safely. tests/rust/init_goldens.rs runs the policy's own
 //! validation on the same goldens, and CI lints them with actionlint.
 mod support;
 
