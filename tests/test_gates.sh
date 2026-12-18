@@ -1246,4 +1246,33 @@ EOF
 }
 run_case "GITHUB_ENV/GITHUB_PATH cache poisoning cannot cross into a fresh runner" test_rp_bin_github_env_path_poisoning_blocked_by_fresh_runner
 
+test_rp_bin_failed_download_preserves_exit_and_cleans_tmp() {
+  local work shim rt err dl
+  work="$(mktemp -d)"
+  shim="$work/shim"
+  rt="$work/rt"
+  mkdir -p "$shim" "$rt"
+  make_rp_shim "$shim" 1
+  write_stub_uname "$shim/uname" "Darwin" "arm64"
+  cat > "$shim/curl" <<'EOF'
+#!/bin/sh
+echo "curl: (6) Could not resolve host: github.com" >&2
+exit 6
+EOF
+  chmod +x "$shim/curl"
+  if PATH="$shim" RELEASE_POLICY_BIN="" RUNNER_TEMP="$rt" \
+      release_policy_bin >/dev/null 2>"$work/err.txt"; then
+    rm -rf "$work"
+    return 1
+  fi
+  err="$(cat "$work/err.txt")"
+  [[ "$err" == *"Could not resolve host"* ]] || { rm -rf "$work"; return 1; }
+  [[ "$err" != *"unbound variable"* ]] || { rm -rf "$work"; return 1; }
+  for dl in "$rt/release-policy-$RELEASE_POLICY_VERSION-aarch64-apple-darwin"/.dl.*; do
+    [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
+  done
+  rm -rf "$work"
+}
+run_case "failed download preserves failure without unbound tmp_dir and cleans staging dir" test_rp_bin_failed_download_preserves_exit_and_cleans_tmp
+
 finish

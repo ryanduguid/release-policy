@@ -96,8 +96,9 @@ release_policy_bin() {
   (umask 077 && mkdir -p "$dest_dir") || return 1
   (
     set -euo pipefail
-    local tmp_dir="" archive
-    trap 'if [ -n "$tmp_dir" ]; then rm -rf "$tmp_dir"; fi' EXIT
+    tmp_dir=""
+    archive=""
+    trap 'rc=$?; if [ -n "${tmp_dir:-}" ]; then rm -rf "$tmp_dir"; fi; exit "$rc"' EXIT
     tmp_dir="$(mktemp -d "$dest_dir/.dl.XXXXXX")" || exit 1
     archive="release-policy-${RELEASE_POLICY_VERSION}-${target}.${ext}"
     curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
