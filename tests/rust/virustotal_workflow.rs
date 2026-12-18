@@ -30,6 +30,19 @@ const STUBS: &str = r#"
 if [[ $OSTYPE == msys* || $OSTYPE == cygwin* ]]; then
   jq() { MSYS2_ARG_CONV_EXCL='*' command jq --binary "$@"; }
 fi
+if [[ $OSTYPE == darwin* ]]; then
+  stat() {
+    if [[ ${1:-} == -c && ${2:-} == %s ]]; then
+      shift 2
+      command stat -f %z "$@"
+    elif [[ ${1:-} == -c%s ]]; then
+      shift 1
+      command stat -f %z "$@"
+    else
+      command stat "$@"
+    fi
+  }
+fi
 sleep() { echo "sleep $1" >> calls; }
 gh() {
   case "$*" in
