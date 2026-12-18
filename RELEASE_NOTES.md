@@ -1,3 +1,16 @@
+# v0.15.2
+
+19 December 2026
+
+No caller-facing workflow inputs, outputs or job IDs or names changed since `v0.15.1`.
+
+Changes:
+
+- Preserved the shell exit status and avoided unbound `tmp_dir` expansion in `scripts/gates.sh` when `release_policy_bin` runs its `EXIT` cleanup trap under `set -u`. (#433)
+- Ported the remaining contract and workflow tests (`docs_policy_workflow`, `entry_points` and `gate_calls`) to Rust integration tests. (#432)
+- Verified measured SonarCloud coverage from existing CI reports and refreshed binary and Python release canary evidence for `v0.15.1`. (#430, #431)
+- Refreshed pinned CodeQL and release-verification dependencies, verified `v0.15.1` downloads and used the pinned Rust toolchain in CI. (#426, #427, #428)
+
 # v0.15.1
 
 16 December 2026
