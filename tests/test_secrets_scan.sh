@@ -52,6 +52,20 @@ commit_file() { # <file> <content> <message>
   git commit -q -m "$3"
 }
 
+# A betterleaks ignore entry: the SHA-256 of the secret value, here the ABN.
+canary_fingerprint="$(printf '%s' "$canary_abn" | sha256sum | cut -d' ' -f1)"
+
+# Writes <file> as the caller's configuration with a top-level expression
+# first, where TOML reads it as the file's own rather than [extend]'s.
+with_expression() { # <file> <expression line>
+  { printf '%s\n' "$2"; cat "$scratch/caller.toml"; } > "$1"
+}
+
+# A prefilter that skips <path regex>.
+skip_path() { # <path regex>
+  printf "prefilter = '''attributes[\"path\"] matches \"%s\"'''" "$1"
+}
+
 # (a) a commit holding a fabricated ABN reaches the branch through a merge.
 git checkout -q -b side
 commit_file supplier.txt "Supplier ABN: $canary_abn" 'side: supplier'
@@ -108,7 +122,6 @@ git commit -q -am 'other-h: edit'
 git checkout -q -b pr-h "$base"
 printf 'top\nSupplier ABN: %s\nbottom\n' "$canary_abn" > h1.txt
 git commit -q -am 'pr-h: supplier'
-commit_h=$(git rev-parse HEAD)
 git merge -q --no-ff other-h > /dev/null 2>&1 || true
 printf 'top\nSupplier ABN: %s\nbottom\n' "$canary_abn" > h1.txt
 git commit -q -am 'merge other-h (kept ours)'
@@ -119,12 +132,7 @@ head_h=$(git rev-parse HEAD)
 # (i) the pull request adds the ABN and allowlists its file in .gitleaks.toml.
 git checkout -q -b pr-i "$base"
 printf 'Supplier ABN: %s\n' "$canary_abn" > pr-i.txt
-cat >> .gitleaks.toml <<'EOF'
-
-[[allowlists]]
-description = "Added by the pull request"
-paths = ['''^pr-i\.txt$''']
-EOF
+with_expression .gitleaks.toml "$(skip_path '^pr-i[.]txt$')"
 git add -A
 git commit -q -m 'pr-i: supplier, allowlisted in .gitleaks.toml'
 head_i=$(git rev-parse HEAD)
@@ -132,8 +140,7 @@ head_i=$(git rev-parse HEAD)
 # (j) the pull request adds the ABN, then its fingerprint in .gitleaksignore.
 git checkout -q -b pr-j "$base"
 commit_file pr-j.txt "Supplier ABN: $canary_abn" 'pr-j: supplier'
-commit_j=$(git rev-parse HEAD)
-commit_file .gitleaksignore "$commit_j:pr-j.txt:au-business-number:1" 'pr-j: ignore it'
+commit_file .gitleaksignore "$canary_fingerprint" 'pr-j: ignore it'
 head_j=$(git rev-parse HEAD)
 
 # (k) the pull request adds the ABN with an inline gitleaks:allow comment.
@@ -150,9 +157,8 @@ head_l=$(git rev-parse HEAD)
 # its own commit, and the branch then merged the base.
 git checkout -q -b pr-m "$base"
 commit_file pr-m.txt "Supplier ABN: $canary_abn" 'pr-m: supplier'
-commit_m=$(git rev-parse HEAD)
 git checkout -q -b base-m "$base"
-commit_file .gitleaksignore "$commit_m:pr-m.txt:au-business-number:1" 'base-m: ignore pr-m'
+commit_file .gitleaksignore "$canary_fingerprint" 'base-m: ignore pr-m'
 base_m=$(git rev-parse HEAD)
 git checkout -q pr-m
 git merge -q --no-ff -m 'merge base-m' base-m
@@ -182,12 +188,7 @@ head_o=$(git rev-parse HEAD)
 # (p) an allowlist already in the base's .gitleaks.toml covers the ABN the pull
 # request adds.
 git checkout -q -b base-p "$base"
-cat >> .gitleaks.toml <<'EOF'
-
-[[allowlists]]
-description = "Reviewed on the base"
-paths = ['''^pr-p\.txt$''']
-EOF
+with_expression .gitleaks.toml "$(skip_path '^pr-p[.]txt$')"
 git add -A
 git commit -q -m 'base-p: allowlist pr-p.txt'
 base_p=$(git rev-parse HEAD)
@@ -210,20 +211,13 @@ head_s=$(git rev-parse HEAD)
 # (t) the branch adds the ABN, then its fingerprint in .betterleaksignore.
 git checkout -q -b pr-t "$base"
 commit_file pr-t.txt "Supplier ABN: $canary_abn" 'pr-t: supplier'
-commit_t=$(git rev-parse HEAD)
-commit_file .betterleaksignore "$commit_t:pr-t.txt:au-business-number:1" 'pr-t: ignore it'
+commit_file .betterleaksignore "$canary_fingerprint" 'pr-t: ignore it'
 head_t=$(git rev-parse HEAD)
 
 # (u) the branch adds the ABN and a .betterleaks.toml that allowlists its file.
 git checkout -q -b pr-u "$base"
 printf 'Supplier ABN: %s\n' "$canary_abn" > pr-u.txt
-cat .gitleaks.toml > .betterleaks.toml
-cat >> .betterleaks.toml <<'EOF'
-
-[[allowlists]]
-description = "Added by the branch"
-paths = ['''^pr-u\.txt$''']
-EOF
+with_expression .betterleaks.toml "$(skip_path '^pr-u[.]txt$')"
 git add -A
 git commit -q -m 'pr-u: supplier, allowlisted in .betterleaks.toml'
 head_u=$(git rev-parse HEAD)
@@ -259,12 +253,7 @@ head_y=$(git rev-parse HEAD)
 
 # (z) the pull request's .gitleaks.toml allowlists the canary ABN.
 git checkout -q -b pr-z "$base"
-cat >> .gitleaks.toml <<EOF
-
-[[allowlists]]
-description = "Added by the pull request"
-regexes = ['''^${canary_abn}$''']
-EOF
+with_expression .gitleaks.toml "filter = 'finding.secret == \"$canary_abn\"'"
 git commit -q -am 'pr-z: allowlist the canary'
 head_z=$(git rev-parse HEAD)
 
@@ -288,9 +277,9 @@ git checkout -q -b merge-l "$base_p"
 git merge -q --no-ff -m 'merge pr-l' pr-l
 merge_l=$(git rev-parse HEAD)
 
-# (r) and (r2) put a git first on PATH that fails one subcommand. scan.sh runs
-# no git log itself, so (r) is the scanner's own git log failing; (r2) fails
-# the ls-tree that looks for the commit's .gitleaksignore.
+# (r) and (r2) put a git first on PATH that fails one subcommand: (r) the git
+# log that writes the patches betterleaks reads, (r2) the ls-tree that looks
+# for the commit's .gitleaksignore.
 real_git=$(command -v git)
 fake_git() { # <folder> <subcommand>
   mkdir "$1"
@@ -383,7 +372,7 @@ run h-kept-line-no-ignore "$base" "$head_h" leak
 # The fingerprint sits only in the work tree, as if the pull request had
 # added it.
 git checkout -q -f --detach "$head_h"
-printf '%s:h1.txt:au-business-number:2\n' "$commit_h" > .gitleaksignore
+printf '%s\n' "$canary_fingerprint" > .gitleaksignore
 run h-kept-line-fingerprint-ignored "$base" "$head_h" leak
 rm -f .gitleaksignore
 run i-pr-toml-allowlists-its-abn "$base" "$head_i" leak

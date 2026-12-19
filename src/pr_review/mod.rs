@@ -14,6 +14,7 @@ use crate::common;
 
 pub mod benchmark;
 pub mod capture;
+pub mod gitleaks_v2;
 pub mod http;
 pub mod json;
 pub mod measurements;
@@ -31,10 +32,13 @@ pub const GITHUB_API: &str = "https://api.github.com/";
 pub const ANTHROPIC_API: &str = "https://api.anthropic.com/v1/";
 pub const ANTHROPIC_VERSION: &str = "2026-10-21";
 pub const CONTEXT: &str = "Independent PR review (advisory)";
-pub const SCANNER_VERSION: &str = "betterleaks/1.10.1";
+pub const SCANNER_VERSION: &str = "betterleaks/2.0.3";
 // config/gitleaks.toml of Gitleaks 8.30.1: the rules this scan ran before Betterleaks.
 pub const GITLEAKS_RULES_SHA256: &str =
     "e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf";
+// Those rules in Betterleaks v2 syntax, as gitleaks_v2::translate writes them.
+pub const GITLEAKS_RULES_V2_SHA256: &str =
+    "b3bddf883b8dbd38dcabaffd49a5eeb4d5bf3664605e593774d92fdb748a56f9";
 pub const DEFAULT_BETTERLEAKS_CONFIG: &str = ".github/pr-review-betterleaks.toml";
 pub const COPY_STRETCH_BYTES: usize = 16_000;
 pub const MAX_RESPONSE_BYTES: usize = 12_000_000;

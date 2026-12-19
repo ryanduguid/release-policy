@@ -10,8 +10,8 @@ set -euo pipefail
 
 # The release rules.toml was tested with, and the SHA-256 that release's
 # checksums.txt gives for its Linux x64 archive. Change both together.
-BETTERLEAKS_VERSION=1.10.1
-BETTERLEAKS_SHA256=c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e
+BETTERLEAKS_VERSION=2.0.3
+BETTERLEAKS_SHA256=08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac
 
 platform="$(uname -s)-$(uname -m)"
 if [ "$platform" != Linux-x86_64 ]; then

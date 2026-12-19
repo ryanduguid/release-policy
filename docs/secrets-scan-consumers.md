@@ -38,22 +38,31 @@ number beside its label.
 2. `.github/secrets-rules.toml`, a byte-for-byte copy of
    [`rules.toml`](../.github/actions/secrets-scan/rules.toml) at the pinned commit.
 
-3. `.gitleaks.toml`, which extends that copy and holds only the repository's own
-   allowlists:
+3. `.gitleaks.toml`, in betterleaks 2 syntax, which extends that copy and holds only
+   the repository's own exceptions, as `prefilter` and `filter` expressions placed
+   before `[extend]`:
 
    ```toml
    title = "my-repository"
+   prefilter = '''attributes["path"] matches "^docs/examples/"'''
 
    [extend]
    path = ".github/secrets-rules.toml"
    ```
 
-   An allowlist may name the shared rules in `targetRules`. `.gitleaksignore` is
-   optional.
+   A `prefilter` skips whole files by path; a `filter` discards a finding, for
+   example by `finding.secret` or `finding.rule_id`. betterleaks 2 rejects the 1.x
+   `[[allowlists]]` tables and rule `entropy` fields.
+
+4. Optionally, `.gitleaksignore`: one SHA-256 fingerprint of an exact secret value per
+   line, as `printf '%s' "$SECRET" | betterleaks fingerprint` prints it. The 1.x
+   `commit:file:rule:line` entries no longer match anything.
 
 The copy exists for local use: a pre-commit hook or a scan of a checkout runs
-`betterleaks git . --config .gitleaks.toml` from the repository root, and betterleaks
-reads `extend.path` relative to the working directory. The action never reads the copy.
+`betterleaks git . --config .gitleaks.toml`, adding `--ignore-file .gitleaksignore` when
+the file exists, from the repository root, and betterleaks reads `extend.path` relative to
+the working directory. betterleaks 2 loads neither file unless it is named. The action
+never reads the copy.
 It scans with its own `rules.toml` and fails when the copy in the scanned commit differs,
 so local scans and the gate cannot drift apart.
 
@@ -68,7 +77,8 @@ so local scans and the gate cannot drift apart.
 
 Every scan reads `.gitleaks.toml` and `.gitleaksignore` from the named commit's git
 objects and runs in an empty folder, so the work tree, `.gitattributes`,
-`.betterleaks.toml` and `.betterleaksignore` are never read.
+`.betterleaks.toml` and `.betterleaksignore` are never read. Git writes the commits'
+patches (`git log -p`) and betterleaks reads them from stdin (`stdin --git-diff`).
 
 On a pull request the second scan is the gate. It uses the base commit's `.gitleaks.toml`
 and `.gitleaksignore` and ignores `gitleaks:allow` and `betterleaks:allow` comments, so a
@@ -97,7 +107,7 @@ shared rules, or allowlists that value, therefore fails instead of passing quiet
   come from the base branch: the action then fetches the pull request's commits as git
   objects, checks out none of its files and runs none of its code. That fetch is
   unauthenticated, so it needs a public repository.
-- betterleaks skips its default paths (lockfiles, images, PDFs and the like) for every
+- betterleaks skips its default paths (lockfiles, images, fonts and the like) for every
   rule, the client-identifier rules included.
 - The scan covers what Git shows as added lines. It does not scan release assets, issue
   text or pull request descriptions.
@@ -110,8 +120,26 @@ assignments in [`install.sh`](../.github/actions/secrets-scan/install.sh). The
 files an issue when they differ. A bump is one pull request here that changes both values
 and passes `tests/test_secrets_scan.sh`.
 
+`rules.toml` copies 6 of betterleaks' default rules with their companion values made
+optional, and 3 rules betterleaks 2 dropped (`adobe-client-id`, `flutterwave-public-key`
+and `lob-pub-api-key`) from 1.10.1's defaults. Recopy or drop them in the pull request that
+changes the version.
+
 A change reaches a caller when its pin moves. Callers pin the commit of a release tag, with
 the version in a trailing comment, so Dependabot proposes the next release's commit and
 rewrites the comment, at its first weekly run after the caller's cooldown for that release
 has passed. When that release changed `rules.toml`, the proposed pull request
 fails until the new file is copied to `.github/secrets-rules.toml` in the same pull request.
+
+### Moving from betterleaks 1 to 2
+
+The gate of the pull request that moves the pin reads the base's `.gitleaks.toml` and
+`.gitleaksignore` with the new betterleaks, so prepare the base first. betterleaks 1.10.1
+and 2.0.3 both load a `.gitleaks.toml` that holds only `title`, `prefilter`, `filter` and
+`[extend]`, and 2.0.3 skips 1.x lines in `.gitleaksignore`. So a caller moves in 2 pull
+requests:
+
+1. With the old pin, rewrite `.gitleaks.toml` in that form and add each ignored secret's
+   fingerprint to `.gitleaksignore` beside its 1.x entry.
+2. Move the pin, copy the new `rules.toml` to `.github/secrets-rules.toml` and remove the
+   1.x entries from `.gitleaksignore`.

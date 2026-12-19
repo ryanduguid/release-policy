@@ -79,7 +79,7 @@
    "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
    "caller_repository": "example/repository",
    "caller_repository_id": 123,
-   "context_hash": "9955c498da313498ed8e82253d1b07456df6dfeac4d74e18aad7d2d6d78a5eea",
+   "context_hash": "2dcb21c79324a35176413965fd64b93dfbf26fe40650ec08c2225a0b721c3bfd",
    "date": "2026-12-15",
    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
    "files": [
@@ -100,7 +100,7 @@
    "publication_capability": "status",
    "repository": "example/repository",
    "repository_id": 123,
-   "scanner_version": "betterleaks/1.10.1",
+   "scanner_version": "betterleaks/2.0.3",
    "schema": 1,
    "snapshot_kind": "installed_pr_review_v1"
   },

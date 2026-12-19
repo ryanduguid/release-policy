@@ -7,11 +7,14 @@
 # run the full history.
 #
 # Every scan reads its configuration from git objects, never from the work
-# tree: betterleaks runs in an empty folder that holds one named commit's
-# .gitleaks.toml and .gitleaksignore and this action's own rules.toml, with
-# GIT_DIR pointing it at the checkout's history. So no scan reads a
-# .gitattributes, a .betterleaks.toml or a .betterleaksignore, and the shared
+# tree: git log and betterleaks run in an empty folder that holds one named
+# commit's .gitleaks.toml and .gitleaksignore and this action's own rules.toml,
+# with GIT_DIR pointing git at the checkout's history. git log writes the
+# patches and betterleaks reads them from stdin (--git-diff). So no scan reads
+# a .gitattributes, a .betterleaks.toml or a .betterleaksignore, and the shared
 # rules always come from the pinned action, not from the caller's mirror.
+# betterleaks loads only the .gitleaksignore it is named (--ignore-file), whose
+# entries are SHA-256 fingerprints of secret values (betterleaks fingerprint).
 #
 # A pull request is scanned twice, on pull_request or pull_request_target.
 # The event scan reads the pull request's own configuration (the merge
@@ -62,9 +65,10 @@ check_mirror() { # <commit>
 
 # Scans with <commit>'s configuration. Every step is checked by hand because
 # the callers below test this function's status, which turns errexit off in it.
-scan() { # <label> <commit> [betterleaks git arguments]
-  local label=$1 commit=$2 folder="$work/$1" canary=0 ignore
-  shift 2
+scan() { # <label> <commit> <git log options> [betterleaks stdin arguments]
+  local label=$1 commit=$2 folder="$work/$1" canary=0 ignore log_opts
+  read -r -a log_opts <<< "$3"
+  shift 3
   mkdir -p "$folder/.github" || return 1
   if ! git show "$commit:.gitleaks.toml" > "$folder/.gitleaks.toml"; then
     error "Commit $commit has no .gitleaks.toml, so the $label scan has no reviewed configuration to scan with."
@@ -87,10 +91,14 @@ scan() { # <label> <commit> [betterleaks git arguments]
     error "The .gitleaks.toml of commit $commit does not load with the shared rules, or does not report a labelled ABN. It must hold [extend] path = \"$mirror\" and no allowlist for the fabricated ABN 98 765 432 100."
     return 1
   fi
-  # betterleaks reads the .gitleaksignore in its source folder, which holds
-  # only <commit>'s.
-  (cd "$folder" && GIT_DIR="$git_dir" betterleaks git . \
-    --config .gitleaks.toml --redact --verbose --no-banner "$@")
+  if [ -n "$ignore" ]; then
+    set -- --ignore-file .gitleaksignore "$@"
+  fi
+  # betterleaks reads only <commit>'s .gitleaksignore. Under pipefail a failed
+  # git log fails the scan rather than passing an empty patch.
+  (cd "$folder" && GIT_DIR="$git_dir" git log -p --text --format=medium --no-abbrev-commit \
+    --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ "${log_opts[@]}" \
+    | betterleaks stdin --git-diff --config .gitleaks.toml --redact --no-banner "$@")
 }
 
 status=0
@@ -103,8 +111,8 @@ case "${EVENT_NAME:?}" in
     fi
     refuse_octopus "$range"
     check_mirror "${CONFIG_SHA:?}" || status=1
-    scan event "$CONFIG_SHA" --log-opts="--text --diff-merges=remerge $range" || status=1
-    if ! scan gate "$BASE_SHA" --ignore-gitleaks-allow --log-opts="--text --diff-merges=remerge $range"; then
+    scan event "$CONFIG_SHA" "--diff-merges=remerge $range" || status=1
+    if ! scan gate "$BASE_SHA" "--diff-merges=remerge $range" --no-allow-signatures; then
       status=1
       # Only names the files; their changes still cannot pass the gate.
       changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- .gitleaks.toml .gitleaksignore || true)"
@@ -117,12 +125,12 @@ case "${EVENT_NAME:?}" in
     range="${BASE_SHA:?}..${HEAD_SHA:?}"
     refuse_octopus "$range"
     check_mirror "${CONFIG_SHA:?}" || status=1
-    scan event "$CONFIG_SHA" --log-opts="--text --diff-merges=remerge $range" || status=1
+    scan event "$CONFIG_SHA" "--diff-merges=remerge $range" || status=1
     ;;
   schedule | workflow_dispatch)
     check_mirror "${CONFIG_SHA:?}" || status=1
-    # betterleaks' own arguments for a full history, with --text added.
-    scan event "$CONFIG_SHA" --log-opts="--text --full-history --all --diff-filter=tuxdb" || status=1
+    # betterleaks 1.x's own git log arguments for a full history.
+    scan event "$CONFIG_SHA" "--full-history --all --diff-filter=tuxdb" || status=1
     ;;
   *)
     error "The secrets scan does not support the $EVENT_NAME event."

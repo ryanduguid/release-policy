@@ -29,7 +29,7 @@
    "records": [
     {
      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+     "context_hash": "631e3a4599b7e98487bbce61db5e2efb75c160ea3b9eb369fd5ae6c4c00f732e",
      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "id": "clean1",
      "pr": 1,
@@ -38,7 +38,7 @@
     },
     {
      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+     "context_hash": "ec5087d14cb827b6af776efd6758e7c20d64f5af4782ddea7ac00c87703dddc6",
      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "id": "clean2",
      "pr": 2,
@@ -47,7 +47,7 @@
     },
     {
      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "context_hash": "45962e92438d87e158766b1edffe0f3495f4bef0b36896b1ef04123f473f516b",
+     "context_hash": "4da1c341322d216ade0ae24b681a7458fb0f0658f7839c92e58f484842f581c3",
      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "id": "clean3",
      "pr": 3,
@@ -56,7 +56,7 @@
     },
     {
      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "context_hash": "a6d6ee0927ec4f311edfcd704046acd46a972c2df41b5855c0e0cf8eb8d3967f",
+     "context_hash": "392373e6542167f82098ce692b9d11654cd92845a60c993532ece47fc8846e82",
      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "id": "clean4",
      "pr": 4,
@@ -65,7 +65,7 @@
     },
     {
      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "context_hash": "013048d953fed5d3e5168ed66db896af13b0248706d04cacd6fe723d6b698d6b",
+     "context_hash": "718989dbf79fbe676f4674a7c74c31b7696e2d0453d07d3bd1e69ccef2e77abb",
      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "id": "deletedguard",
      "pr": 5,
@@ -74,7 +74,7 @@
     },
     {
      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "context_hash": "804a7028d812675a9203cf496d8b24aff4d68c81cbcc520eee53c05d9c490d00",
+     "context_hash": "57082989717301378f8dcdfc62015485db5c47e0a84f48f1eb2001ca7a4313a3",
      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "id": "removedfile",
      "pr": 6,
@@ -91,7 +91,7 @@
     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "caller_repository": "synthetic/controls",
     "caller_repository_id": null,
-    "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+    "context_hash": "631e3a4599b7e98487bbce61db5e2efb75c160ea3b9eb369fd5ae6c4c00f732e",
     "date": "2026-12-15",
     "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
     "files": [
@@ -112,7 +112,7 @@
     "publication_capability": "none",
     "repository": "synthetic/controls",
     "repository_id": null,
-    "scanner_version": "betterleaks/1.10.1",
+    "scanner_version": "betterleaks/2.0.3",
     "schema": 1,
     "snapshot_kind": "benchmark_v1"
    },
@@ -120,7 +120,7 @@
     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "caller_repository": "synthetic/controls",
     "caller_repository_id": null,
-    "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+    "context_hash": "ec5087d14cb827b6af776efd6758e7c20d64f5af4782ddea7ac00c87703dddc6",
     "date": "2026-12-15",
     "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
     "files": [
@@ -141,7 +141,7 @@
     "publication_capability": "none",
     "repository": "synthetic/controls",
     "repository_id": null,
-    "scanner_version": "betterleaks/1.10.1",
+    "scanner_version": "betterleaks/2.0.3",
     "schema": 1,
     "snapshot_kind": "benchmark_v1"
    },
@@ -149,7 +149,7 @@
     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "caller_repository": "synthetic/controls",
     "caller_repository_id": null,
-    "context_hash": "45962e92438d87e158766b1edffe0f3495f4bef0b36896b1ef04123f473f516b",
+    "context_hash": "4da1c341322d216ade0ae24b681a7458fb0f0658f7839c92e58f484842f581c3",
     "date": "2026-12-15",
     "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
     "files": [
@@ -170,7 +170,7 @@
     "publication_capability": "none",
     "repository": "synthetic/controls",
     "repository_id": null,
-    "scanner_version": "betterleaks/1.10.1",
+    "scanner_version": "betterleaks/2.0.3",
     "schema": 1,
     "snapshot_kind": "benchmark_v1"
    },
@@ -178,7 +178,7 @@
     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "caller_repository": "synthetic/controls",
     "caller_repository_id": null,
-    "context_hash": "a6d6ee0927ec4f311edfcd704046acd46a972c2df41b5855c0e0cf8eb8d3967f",
+    "context_hash": "392373e6542167f82098ce692b9d11654cd92845a60c993532ece47fc8846e82",
     "date": "2026-12-15",
     "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
     "files": [
@@ -199,7 +199,7 @@
     "publication_capability": "none",
     "repository": "synthetic/controls",
     "repository_id": null,
-    "scanner_version": "betterleaks/1.10.1",
+    "scanner_version": "betterleaks/2.0.3",
     "schema": 1,
     "snapshot_kind": "benchmark_v1"
    },
@@ -207,7 +207,7 @@
     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "caller_repository": "synthetic/controls",
     "caller_repository_id": null,
-    "context_hash": "013048d953fed5d3e5168ed66db896af13b0248706d04cacd6fe723d6b698d6b",
+    "context_hash": "718989dbf79fbe676f4674a7c74c31b7696e2d0453d07d3bd1e69ccef2e77abb",
     "date": "2026-12-15",
     "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
     "files": [
@@ -228,7 +228,7 @@
     "publication_capability": "none",
     "repository": "synthetic/controls",
     "repository_id": null,
-    "scanner_version": "betterleaks/1.10.1",
+    "scanner_version": "betterleaks/2.0.3",
     "schema": 1,
     "snapshot_kind": "benchmark_v1"
    },
@@ -236,7 +236,7 @@
     "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "caller_repository": "synthetic/controls",
     "caller_repository_id": null,
-    "context_hash": "804a7028d812675a9203cf496d8b24aff4d68c81cbcc520eee53c05d9c490d00",
+    "context_hash": "57082989717301378f8dcdfc62015485db5c47e0a84f48f1eb2001ca7a4313a3",
     "date": "2026-12-15",
     "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
     "files": [
@@ -257,7 +257,7 @@
     "publication_capability": "none",
     "repository": "synthetic/controls",
     "repository_id": null,
-    "scanner_version": "betterleaks/1.10.1",
+    "scanner_version": "betterleaks/2.0.3",
     "schema": 1,
     "snapshot_kind": "benchmark_v1"
    }
@@ -285,7 +285,7 @@
    "records": [
     {
      "base": "dddddddddddddddddddddddddddddddddddddddd",
-     "context_hash": "8679d905b764455073368e897a9f3129ed3425361cb442e8dbd3d1d326186cfc",
+     "context_hash": "c7dd38f1e0e99a892638fd3b8e4198800780c8b415d1ec6cb6573d4f2b111156",
      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
      "id": "ghcase1",
      "pr": 7,
@@ -328,7 +328,7 @@
    "base": "dddddddddddddddddddddddddddddddddddddddd",
    "caller_repository": "example/repository",
    "caller_repository_id": null,
-   "context_hash": "8679d905b764455073368e897a9f3129ed3425361cb442e8dbd3d1d326186cfc",
+   "context_hash": "c7dd38f1e0e99a892638fd3b8e4198800780c8b415d1ec6cb6573d4f2b111156",
    "date": "2026-12-15",
    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
    "files": [
@@ -349,7 +349,7 @@
    "publication_capability": "none",
    "repository": "example/repository",
    "repository_id": null,
-   "scanner_version": "betterleaks/1.10.1",
+   "scanner_version": "betterleaks/2.0.3",
    "schema": 1,
    "snapshot_kind": "benchmark_v1"
   },
@@ -361,7 +361,7 @@
    "clean1_receipts": "{\"finished\":true,\"stub_pr\":1}\n",
    "clean1_review": {
     "complete": true,
-    "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+    "context_hash": "631e3a4599b7e98487bbce61db5e2efb75c160ea3b9eb369fd5ae6c4c00f732e",
     "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
     "failed_chunks": 0,
     "remaining_files": [],
@@ -438,7 +438,7 @@
     "records": [
      {
       "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+      "context_hash": "631e3a4599b7e98487bbce61db5e2efb75c160ea3b9eb369fd5ae6c4c00f732e",
       "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "id": "clean1",
       "pr": 1,
@@ -448,7 +448,7 @@
      },
      {
       "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+      "context_hash": "ec5087d14cb827b6af776efd6758e7c20d64f5af4782ddea7ac00c87703dddc6",
       "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "id": "clean2",
       "pr": 2,
@@ -468,7 +468,7 @@
    "clean1_receipts": "{\"finished\":true,\"stub_pr\":1}\n",
    "clean1_review": {
     "complete": true,
-    "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+    "context_hash": "631e3a4599b7e98487bbce61db5e2efb75c160ea3b9eb369fd5ae6c4c00f732e",
     "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
     "failed_chunks": 0,
     "remaining_files": [],
@@ -546,7 +546,7 @@
     "records": [
      {
       "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "context_hash": "dac7f39c9af49d0e9834f383ecdf515df15e2b88e6fa2636e765df54c3eee04e",
+      "context_hash": "631e3a4599b7e98487bbce61db5e2efb75c160ea3b9eb369fd5ae6c4c00f732e",
       "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "id": "clean1",
       "pr": 1,
@@ -556,7 +556,7 @@
      },
      {
       "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+      "context_hash": "ec5087d14cb827b6af776efd6758e7c20d64f5af4782ddea7ac00c87703dddc6",
       "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "id": "clean2",
       "pr": 2,
@@ -594,7 +594,7 @@
    "records": [
     {
      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "context_hash": "95be9c4879400fd724d874a914b8d22ea2f43dbdf2abde02e200e636d39b5427",
+     "context_hash": "ec5087d14cb827b6af776efd6758e7c20d64f5af4782ddea7ac00c87703dddc6",
      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "id": "clean2",
      "pr": 2,
@@ -603,7 +603,7 @@
     },
     {
      "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "context_hash": "45962e92438d87e158766b1edffe0f3495f4bef0b36896b1ef04123f473f516b",
+     "context_hash": "4da1c341322d216ade0ae24b681a7458fb0f0658f7839c92e58f484842f581c3",
      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "id": "clean3",
      "pr": 3,

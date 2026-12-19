@@ -27,7 +27,7 @@ MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 PR_AGENT_SHA = "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf"
 ANTHROPIC_API = "https://api.anthropic.com/v1/"
 ANTHROPIC_VERSION = "2026-10-21"
-SCANNER_VERSION = "betterleaks/1.10.1"
+SCANNER_VERSION = "betterleaks/2.0.3"
 MAX_RESPONSE_BYTES = 12_000_000
 
 POLICY_REPOSITORY = "ryanduguid/release-policy"

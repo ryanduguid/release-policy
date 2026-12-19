@@ -63,7 +63,7 @@
    },
    "caller_repository": "ryanduguid/release-policy",
    "caller_repository_id": 1336599635,
-   "context_hash": "01554f6be7fd75d93cd45700258410a652d39aa4b1bc22bb492bfd1b6f30d2fa",
+   "context_hash": "08663fd9e5f0e42104f6126eef4e9ba3ddc08612d105f359d5b271fb0b31ae7e",
    "date": "2026-12-15",
    "engine_sha": "06a2991c0ce6b055c77fbcbd7f09faf4c5acfcaf",
    "files": [
@@ -84,7 +84,7 @@
    "publication_capability": "report_only",
    "repository": "example/repository",
    "repository_id": 123,
-   "scanner_version": "betterleaks/1.10.1",
+   "scanner_version": "betterleaks/2.0.3",
    "schema": 1,
    "snapshot_kind": "central_public_report_v1",
    "target_identity": {

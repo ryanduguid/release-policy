@@ -21,6 +21,7 @@ use release_policy::pr_review::capture::{
     CaptureOptions, capture_disposition, collect, file_content, identity, percent_encode_path,
     pr_metadata, resolve_event, run_capture,
 };
+use release_policy::pr_review::gitleaks_v2::translate;
 use release_policy::pr_review::http::{HttpClient, percent_decode, validate_api_url};
 use release_policy::pr_review::json::{canonical, digest, parse_api_json_bytes};
 use release_policy::pr_review::policy::{
@@ -35,13 +36,14 @@ use release_policy::pr_review::redact::{
     content_length_ok, decode_json_escapes, sanitise_api_error_bytes, sanitise_api_error_reader,
 };
 use release_policy::pr_review::scan::{
-    binary_sniff_padding, resolve_scanner, scan_context, scan_context_with, scanned_source,
+    binary_sniff_padding, resolve_scanner, scan_context, scan_context_with, scan_translated,
+    scanned_source,
 };
 use release_policy::pr_review::{
     ANTHROPIC_API, CONTEXT, COPY_STRETCH_BYTES, DEFAULT_BETTERLEAKS_CONFIG, GITHUB_API,
-    GITLEAKS_RULES_SHA256, MAX_RESPONSE_BYTES, MODELS, PR_AGENT_SHA, ReviewError,
-    check_run_attempt, identity_path, is_full_sha, is_hex64, is_repository, is_run_id, read_json,
-    write_json,
+    GITLEAKS_RULES_SHA256, GITLEAKS_RULES_V2_SHA256, MAX_RESPONSE_BYTES, MODELS, PR_AGENT_SHA,
+    ReviewError, check_run_attempt, identity_path, is_full_sha, is_hex64, is_repository, is_run_id,
+    read_json, write_json,
 };
 use serde_json::{Value, json};
 use support::{cli_env, tempdir};
@@ -2688,7 +2690,7 @@ fn scanner_source_transform_path_resolution_isolation_and_timeout() {
             release_policy::py::resolve(&cfg)
         };
         assert_eq!(PathBuf::from(args[2]), expected_cfg);
-        assert!(args.contains(&"--ignore-gitleaks-allow"));
+        assert!(args.contains(&"--no-allow-signatures"));
         assert!(args.contains(&"--redact"));
         assert_eq!(entry["stdin_sha256"].as_str().unwrap(), expected_sha);
         assert_ne!(
@@ -2731,6 +2733,186 @@ fn scanner_source_transform_path_resolution_isolation_and_timeout() {
         "secret_scan_failed_or_unavailable"
     );
     assert_eq!(GITLEAKS_RULES_SHA256.len(), 64);
+}
+
+const FABRICATED_GITLEAKS: &str = r#"title = "fabricated"
+minVersion = "v8.25.0"
+
+[allowlist]
+description = "global"
+paths = ['''^vendor/''']
+regexes = ['''EXAMPLE''']
+
+[[allowlists]]
+condition = "and"
+regexTarget = "line"
+regexes = ['''example\.invalid''']
+stopwords = ["Sample"]
+
+[[rules]]
+id = "fab-one"
+description = "Fabricated rule's"
+regex = '''fab_([a-z0-9]{8})"x'''
+entropy = 3.5
+secretGroup = 1
+keywords = ["fab_", "it's"]
+
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''fab_test''']
+paths = ['''\.md$''']
+
+[[rules.allowlists]]
+stopwords = ["DUMMY"]
+
+[[rules]]
+id = "fab-two"
+description = "a \"q\" and \\ end'"
+path = '''\.pem$'''
+entropy = 4.0
+
+[[rules]]
+id = "fab-three"
+regex = '''three'''
+entropy = 3
+
+[[rules]]
+id = "fab-four"
+regex = '''four'''
+entropy = 0
+keywords = []
+
+[[rules]]
+id = "fab-five"
+regex = '''five'''
+entropy = 0.0
+"#;
+
+const FABRICATED_GITLEAKS_V2: &str = r#"# Gitleaks 8.30.1 config/gitleaks.toml (commit 83d9cd684c87d95d656c1458ef04895a7f1cbd8e,
+# SHA-256 e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf)
+# translated to Betterleaks v2 syntax by migrate-gitleaks.py.
+title = '''fabricated (Betterleaks v2 syntax)'''
+minVersion = "2.0.0"
+filter = '''
+((finding.secret != "" && matchesAny(finding.secret, [`EXAMPLE`])) || ((attributes["path"] ?? "") != "" && matchesAny(attributes["path"] ?? "", [`^vendor/`])))
+|| ((finding.line != "" && matchesAny(finding.line, [`example\.invalid`])) && containsAny(lower(finding.secret), [`sample`]))
+'''
+
+[[rules]]
+id = '''fab-one'''
+description = '''Fabricated rule's'''
+regex = '''fab_([a-z0-9]{8})"x'''
+valueGroup = 1
+keywords = ['''fab_''', '''it's''']
+filter = '''
+entropy(finding.secret) <= 3.5
+|| ((finding.match != "" && matchesAny(finding.match, [`fab_test`])) || ((attributes["path"] ?? "") != "" && matchesAny(attributes["path"] ?? "", [`\.md$`])))
+|| (containsAny(lower(finding.secret), [`dummy`]))
+'''
+
+[[rules]]
+id = '''fab-two'''
+description = "a \"q\" and \\ end'"
+path = '''\.pem$'''
+filter = '''
+entropy(finding.secret) <= 4.0
+'''
+
+[[rules]]
+id = '''fab-three'''
+regex = '''three'''
+filter = '''
+entropy(finding.secret) <= 3
+'''
+
+[[rules]]
+id = '''fab-four'''
+regex = '''four'''
+
+[[rules]]
+id = '''fab-five'''
+regex = '''five'''
+"#;
+
+#[test]
+fn gitleaks_rules_translate_to_betterleaks_v2() {
+    assert_eq!(
+        translate(FABRICATED_GITLEAKS.as_bytes()).unwrap(),
+        FABRICATED_GITLEAKS_V2
+    );
+    let rule = "title = \"t\"\n[[rules]]\nid = \"r\"\nregex = '''r'''\n";
+    let allow = format!("{rule}[[rules.allowlists]]\n");
+    for bad in [
+        "not = [valid".to_owned(),
+        "title = \"t\"\nextra = 1\n".to_owned(),
+        "rules = []\n".to_owned(),
+        "title = 1\nrules = []\n".to_owned(),
+        "title = \"t\"\n".to_owned(),
+        "title = \"t\"\nrules = 1\n".to_owned(),
+        "title = \"t\"\nrules = [1]\n".to_owned(),
+        "title = \"t\"\nallowlist = 1\nrules = []\n".to_owned(),
+        "title = \"t\"\nallowlists = 1\nrules = []\n".to_owned(),
+        "title = \"t\"\n[[rules]]\nregex = '''r'''\n".to_owned(),
+        format!("{rule}tags = []\n"),
+        format!("{rule}secretGroup = \"1\"\n"),
+        format!("{rule}keywords = \"k\"\n"),
+        format!("{rule}keywords = [1]\n"),
+        format!("{rule}entropy = \"3\"\n"),
+        format!("{allow}regexes = ['''x''']\nextra = 1\n"),
+        format!("{allow}commits = [\"abc\"]\n"),
+        format!("{allow}regexTarget = \"path\"\nregexes = ['''x''']\n"),
+        format!("{allow}regexTarget = 1\nregexes = ['''x''']\n"),
+        format!("{allow}regexes = ['''a`b''']\n"),
+        format!("{allow}description = \"no criteria\"\n"),
+        format!("{allow}condition = 1\nstopwords = [\"s\"]\n"),
+    ] {
+        assert_eq!(
+            translate(bad.as_bytes()).unwrap_err().code(),
+            "secret_scan_failed_or_unavailable",
+            "{bad}"
+        );
+    }
+    assert!(translate(b"\xff").is_err());
+}
+
+#[test]
+fn scan_translates_the_pinned_gitleaks_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let (scanner, log) = make_fake_scanner_with_code(dir.path(), "translated-bl", &[0, 0]);
+    let scanner = scanner.to_str().unwrap();
+    let rules = dir.path().join("gitleaks.toml");
+    fs::write(&rules, FABRICATED_GITLEAKS).unwrap();
+    let cfg = repo_root().join(DEFAULT_BETTERLEAKS_CONFIG);
+    let snap = sample_snapshot();
+    let original = sha256(FABRICATED_GITLEAKS.as_bytes());
+    let translated = sha256(FABRICATED_GITLEAKS_V2.as_bytes());
+    let timeout = Duration::from_secs(15);
+    let pinned = (original.as_str(), translated.as_str());
+    scan_translated(&snap, scanner, &rules, &cfg, pinned, timeout).unwrap();
+    let first = fs::read_to_string(&log).unwrap();
+    let first: Value = serde_json::from_str(first.lines().next().unwrap()).unwrap();
+    assert!(
+        first["args"][2]
+            .as_str()
+            .unwrap()
+            .ends_with("gitleaks-v2.toml")
+    );
+    for wrong in [(&translated, &translated), (&original, &original)] {
+        let wrong = (wrong.0.as_str(), wrong.1.as_str());
+        assert_eq!(
+            scan_translated(&snap, scanner, &rules, &cfg, wrong, timeout)
+                .unwrap_err()
+                .code(),
+            "secret_scan_failed_or_unavailable"
+        );
+    }
+    let missing = dir.path().join("missing.toml");
+    assert!(scan_translated(&snap, scanner, &missing, &cfg, pinned, timeout).is_err());
+    fs::write(&rules, b"not toml").unwrap();
+    let not_toml = sha256(b"not toml");
+    let pinned = (not_toml.as_str(), translated.as_str());
+    assert!(scan_translated(&snap, scanner, &rules, &cfg, pinned, timeout).is_err());
+    assert_eq!(GITLEAKS_RULES_V2_SHA256.len(), 64);
 }
 
 fn assert_snapshot_matches_frozen(actual: &Value, frozen: &Value) {
