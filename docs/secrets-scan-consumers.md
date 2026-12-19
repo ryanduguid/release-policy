@@ -121,9 +121,11 @@ files an issue when they differ. A bump is one pull request here that changes bo
 and passes `tests/test_secrets_scan.sh`.
 
 `rules.toml` copies 6 of betterleaks' default rules with their companion values made
-optional, and 3 rules betterleaks 2 dropped (`adobe-client-id`, `flutterwave-public-key`
-and `lob-pub-api-key`) from 1.10.1's defaults. Recopy or drop them in the pull request that
-changes the version.
+optional. From 1.10.1's defaults it copies 3 rules betterleaks 2 dropped (`adobe-client-id`,
+`flutterwave-public-key` and `lob-pub-api-key`), and the 1.10.1 versions of 5 rules
+betterleaks 2 narrowed, under a `-v1` id beside the new rule (`cohere-api-token`,
+`dropbox-api-token`, `mailchimp-api-key`, `mapbox-api-token` and `plaid-client-id`). Recopy
+or drop them in the pull request that changes the version.
 
 A change reaches a caller when its pin moves. Callers pin the commit of a release tag, with
 the version in a trailing comment, so Dependabot proposes the next release's commit and

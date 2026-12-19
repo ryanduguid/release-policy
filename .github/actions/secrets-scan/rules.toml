@@ -282,3 +282,53 @@ description = "Detected a Lob Publishable API Key, posing a risk of exposing mai
 regex = '''(?i)(?:lob)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}((test|live)_pub_[a-f0-9]{31})(?:\\?['"\x60]|[\s;]|\\[nr]|$)'''
 confidence = "medium"
 keywords = ["test_pub_", "live_pub_"]
+
+# betterleaks 2.0 narrowed these 5 rules; their 1.10.1 versions, under a -v1
+# id beside the 2.0 rule, keep reporting what the scan reported before. Each
+# is copied from 1.10.1's defaults without its validate expression, its filter
+# written in 2.0 syntax. Recopy or drop them with the rest when the pinned
+# betterleaks version changes.
+
+[[rules]]
+id = "cohere-api-token-v1"
+description = "Identified a Cohere Token, posing a risk of unauthorized access to AI services and data manipulation."
+regex = '''(?i:(?:cohere|CO_API_KEY)(?:[ \t\w.-]{0,20})[\s'"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([a-zA-Z0-9]{40})(?:\\?['"\x60]|[\s;]|\\[nr]|$)'''
+confidence = "medium"
+keywords = ["cohere", "co_api_key"]
+filter = '''
+entropy(finding.secret) < 4.0 || tokenRatio(finding.secret) >= 2.5
+'''
+
+[[rules]]
+id = "dropbox-api-token-v1"
+description = "Identified a Dropbox API secret, which could lead to unauthorized file access and data breaches in Dropbox storage."
+regex = '''(?i)(?:dropbox)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([a-z0-9]{15})(?:\\?['"\x60]|[\s;]|\\[nr]|$)'''
+confidence = "medium"
+keywords = ["dropbox"]
+filter = '''
+entropy(finding.secret) < 3.0 || tokenRatio(finding.secret) >= 2.5
+'''
+
+[[rules]]
+id = "mailchimp-api-key-v1"
+description = "Identified a Mailchimp API key, potentially compromising email marketing campaigns and subscriber data."
+regex = '''(?i)(?:MailchimpSDK.initialize|mailchimp)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([a-f0-9]{32}-us\d\d)(?:\\?['"\x60]|[\s;]|\\[nr]|$)'''
+confidence = "high"
+keywords = ["mailchimp"]
+
+[[rules]]
+id = "mapbox-api-token-v1"
+description = "Detected a MapBox API token, posing a risk to geospatial services and sensitive location data exposure."
+regex = '''(?i)(?:mapbox)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}(pk\.[a-z0-9]{60}\.[a-z0-9]{22})(?:\\?['"\x60]|[\s;]|\\[nr]|$)'''
+confidence = "high"
+keywords = ["mapbox"]
+
+[[rules]]
+id = "plaid-client-id-v1"
+description = "Uncovered a Plaid Client ID, which could lead to unauthorized financial service integrations and data breaches."
+regex = '''(?i)(?:plaid)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([a-z0-9]{24})(?:\\?['"\x60]|[\s;]|\\[nr]|$)'''
+confidence = "medium"
+keywords = ["plaid"]
+filter = '''
+entropy(finding.secret) < 3.5 || tokenRatio(finding.secret) >= 2.5
+'''
