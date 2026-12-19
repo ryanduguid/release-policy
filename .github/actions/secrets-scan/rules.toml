@@ -251,11 +251,11 @@ components = [
   { id = 'planetscale-id', optional = true },
 ]
 
-# betterleaks 2.0 dropped these 3 rules from its defaults, and the PR review
-# guard's Gitleaks pass still has them. Each is copied from betterleaks
-# 1.10.1's defaults, its filter written in 2.0 syntax, so the scan keeps
-# reporting what it reported before. Recopy or drop them with the rest when
-# the pinned betterleaks version changes.
+# betterleaks 2.0 dropped these 6 rules from its defaults. Each is copied from
+# betterleaks 1.10.1's defaults without its validate expression, its filter
+# written in 2.0 syntax, so the scan keeps reporting what it reported before.
+# Recopy or drop them with the rest when the pinned betterleaks version
+# changes.
 [[rules]]
 id = "adobe-client-id"
 description = "Detected a pattern that resembles an Adobe OAuth Web Client ID, posing a risk of compromised Adobe integrations and data breaches."
@@ -282,6 +282,36 @@ description = "Detected a Lob Publishable API Key, posing a risk of exposing mai
 regex = '''(?i)(?:lob)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}((test|live)_pub_[a-f0-9]{31})(?:\\?['"\x60]|[\s;]|\\[nr]|$)'''
 confidence = "medium"
 keywords = ["test_pub_", "live_pub_"]
+
+[[rules]]
+id = "devcycle-client-sdk-key"
+description = "DevCycle client SDK key."
+regex = '''\b(dvc_client_[A-Za-z0-9]{8,32})'''
+confidence = "high"
+keywords = ["dvc_client_"]
+filter = '''
+entropy(finding.secret) < 3.0
+'''
+
+[[rules]]
+id = "devcycle-mobile-sdk-key"
+description = "DevCycle mobile SDK key."
+regex = '''\b(dvc_mobile_[A-Za-z0-9]{8,32})'''
+confidence = "high"
+keywords = ["dvc_mobile_"]
+filter = '''
+entropy(finding.secret) < 3.0
+'''
+
+[[rules]]
+id = "posthog-project-api-key"
+description = "Detected a PostHog Project API Key, a public write-only token used to send events to a PostHog project."
+regex = '''(?i)\b(phc_[a-zA-Z0-9_\-]{41,44})(?:\\?['"\x60]|[\s;]|\\[nr]|$)'''
+confidence = "high"
+keywords = ["phc_"]
+filter = '''
+entropy(finding.secret) <= 3.0
+'''
 
 # betterleaks 2.0 narrowed these 5 rules; their 1.10.1 versions, under a -v1
 # id beside the 2.0 rule, keep reporting what the scan reported before. Each

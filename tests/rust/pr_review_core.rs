@@ -2840,6 +2840,12 @@ fn gitleaks_rules_translate_to_betterleaks_v2() {
         translate(FABRICATED_GITLEAKS.as_bytes()).unwrap(),
         FABRICATED_GITLEAKS_V2
     );
+    let ampersands = FABRICATED_GITLEAKS.replace("condition = \"and\"", "condition = \"&&\"");
+    assert_ne!(ampersands, FABRICATED_GITLEAKS);
+    assert_eq!(
+        translate(ampersands.as_bytes()).unwrap(),
+        FABRICATED_GITLEAKS_V2
+    );
     let rule = "title = \"t\"\n[[rules]]\nid = \"r\"\nregex = '''r'''\n";
     let allow = format!("{rule}[[rules.allowlists]]\n");
     for bad in [
@@ -2865,6 +2871,7 @@ fn gitleaks_rules_translate_to_betterleaks_v2() {
         format!("{allow}regexes = ['''a`b''']\n"),
         format!("{allow}description = \"no criteria\"\n"),
         format!("{allow}condition = 1\nstopwords = [\"s\"]\n"),
+        format!("{allow}condition = \"xor\"\nstopwords = [\"s\"]\n"),
     ] {
         assert_eq!(
             translate(bad.as_bytes()).unwrap_err().code(),
@@ -2873,6 +2880,50 @@ fn gitleaks_rules_translate_to_betterleaks_v2() {
         );
     }
     assert!(translate(b"\xff").is_err());
+}
+
+/// CI's Linux job sets `PR_REVIEW_GITLEAKS_RULES` to the file
+/// `scripts/install_pr_review_scanner.sh` fetched; elsewhere this checks nothing.
+#[test]
+fn pinned_gitleaks_rules_translate_to_the_pinned_hash() {
+    let Some(path) = std::env::var_os("PR_REVIEW_GITLEAKS_RULES").filter(|p| !p.is_empty()) else {
+        return;
+    };
+    let original = fs::read(path).unwrap();
+    assert_eq!(sha256(&original), GITLEAKS_RULES_SHA256);
+    let translated = translate(&original).unwrap();
+    assert_eq!(sha256(translated.as_bytes()), GITLEAKS_RULES_V2_SHA256);
+}
+
+#[test]
+fn scanner_does_not_inherit_betterleaks_env() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = "import os, sys\nsys.stdin.buffer.read()\n\
+        sys.exit(any(k.startswith('BETTERLEAKS_') for k in os.environ))\n";
+    let scanner = make_fake_scanner(dir.path(), "env-bl", body);
+    let rules = dir.path().join("gitleaks.toml");
+    fs::write(&rules, b"fabricated rules").unwrap();
+    let cfg = repo_root().join(DEFAULT_BETTERLEAKS_CONFIG);
+    let names = [
+        "BETTERLEAKS_IGNORE_FILE",
+        "BETTERLEAKS_VALIDATE",
+        "BETTERLEAKS_ANALYZE",
+        "BETTERLEAKS_CONFIG",
+        "BETTERLEAKS_CONFIG_TOML",
+        "BETTERLEAKS_FINGERPRINT_HMAC_KEY",
+    ];
+    let vars: Vec<(&str, Option<&str>)> = names.iter().map(|k| (*k, Some("1"))).collect();
+    with_env(&vars, || {
+        scan_context_with(
+            &sample_snapshot(),
+            scanner.to_str().unwrap(),
+            &rules,
+            &cfg,
+            &sha256(b"fabricated rules"),
+            Duration::from_secs(15),
+        )
+        .unwrap();
+    });
 }
 
 #[test]

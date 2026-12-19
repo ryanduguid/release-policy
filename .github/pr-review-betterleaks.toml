@@ -219,3 +219,27 @@ entropy(finding["secret"]) <= 3.0
 components = [
   { id = 'planetscale-id', optional = true },
 ]
+
+# betterleaks 2.0 dropped these 2 rules from its defaults, and the Gitleaks
+# pass has no rule for them. Each is copied from betterleaks 1.10.1's defaults
+# without its validate expression, its filter written in 2.0 syntax. Recopy or
+# drop them with the rest when the pinned betterleaks version changes.
+[[rules]]
+id = "devcycle-client-sdk-key"
+description = "DevCycle client SDK key."
+regex = '''\b(dvc_client_[A-Za-z0-9]{8,32})'''
+confidence = "high"
+keywords = ["dvc_client_"]
+filter = '''
+entropy(finding.secret) < 3.0
+'''
+
+[[rules]]
+id = "devcycle-mobile-sdk-key"
+description = "DevCycle mobile SDK key."
+regex = '''\b(dvc_mobile_[A-Za-z0-9]{8,32})'''
+confidence = "high"
+keywords = ["dvc_mobile_"]
+filter = '''
+entropy(finding.secret) < 3.0
+'''

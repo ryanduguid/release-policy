@@ -9,7 +9,8 @@
 //! - each rule or global allowlist becomes one disjunct of a filter: regexes
 //!   match the secret, match or line by `regexTarget` and are false on an empty
 //!   target, stopwords match the lowercased secret, and paths are false when
-//!   there is no path; `condition = "AND"` joins the criteria with `&&`;
+//!   there is no path; `condition = "AND"` or `"&&"` joins the criteria with
+//!   `&&`, an absent, `"OR"` or `"||"` one with `||`, and any other fails;
 //! - `secretGroup` becomes `valueGroup`, and `minVersion` becomes `"2.0.0"`.
 //!
 //! The output is byte-for-byte the reference translation whose SHA-256
@@ -144,11 +145,13 @@ fn allowlist_expr(allow: &Table) -> Result<String, ReviewError> {
         ));
     }
     require(!parts.is_empty(), ERROR)?;
+    // Gitleaks 8.30.1 `config.go` upper-cases the condition and rejects any
+    // value but these.
     let condition = allow.get("condition").map(|v| text(Some(v))).transpose()?;
-    let joiner = if condition.unwrap_or("OR").eq_ignore_ascii_case("AND") {
-        " && "
-    } else {
-        " || "
+    let joiner = match condition.unwrap_or_default().to_uppercase().as_str() {
+        "AND" | "&&" => " && ",
+        "" | "OR" | "||" => " || ",
+        _ => return Err(err()),
     };
     Ok(format!("({})", parts.join(joiner)))
 }

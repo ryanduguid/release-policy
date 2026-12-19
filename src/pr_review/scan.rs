@@ -21,6 +21,18 @@ use crate::{common, py};
 
 pub const SCANNER_TIMEOUT: Duration = Duration::from_secs(60);
 
+// Betterleaks 2.0.3 reads these variables. Inherited, they could name an
+// ignore file, key fingerprints or send a found secret to its provider; the
+// scan sets what it needs by flag.
+const BETTERLEAKS_ENV: [&str; 6] = [
+    "BETTERLEAKS_IGNORE_FILE",
+    "BETTERLEAKS_VALIDATE",
+    "BETTERLEAKS_ANALYZE",
+    "BETTERLEAKS_CONFIG",
+    "BETTERLEAKS_CONFIG_TOML",
+    "BETTERLEAKS_FINGERPRINT_HMAC_KEY",
+];
+
 // Gitleaks 8.30.1 decodes 32 or more hex digits even when other base64
 // characters follow them; Betterleaks then reads the whole word as base64.
 static HEX_BEFORE_BASE64: LazyLock<FancyRegex> = LazyLock::new(|| {
@@ -169,7 +181,11 @@ fn run_scanner_io(
     payload: Arc<[u8]>,
     timeout: Duration,
 ) -> std::io::Result<bool> {
-    let mut child = Command::new(resolved_exe)
+    let mut command = Command::new(resolved_exe);
+    for name in BETTERLEAKS_ENV {
+        command.env_remove(name);
+    }
+    let mut child = command
         .args(["stdin", "--config"])
         .arg(config)
         .args([

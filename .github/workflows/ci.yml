@@ -502,9 +502,20 @@ jobs:
           rustfmt --edition 2024 src/pyunicodedata.rs
           git diff --exit-code -- src/pyunicodedata.rs
 
+      # The PR review installer fetches the pinned Gitleaks 8.30.1 rules, which
+      # the CLI tests translate and check against GITLEAKS_RULES_V2_SHA256.
+      - name: Fetch the PR review scanner's pinned Gitleaks rules
+        if: runner.os == 'Linux'
+        run: |
+          mkdir "$RUNNER_TEMP/pr-review-scanner"
+          cd "$RUNNER_TEMP/pr-review-scanner"
+          bash "$GITHUB_WORKSPACE/scripts/install_pr_review_scanner.sh"
+
       # The floor is the measured line coverage, rounded down (92.15% on
       # 19 October 2026). Raise it with the tests, never lower it to pass.
       - name: Run the CLI tests with line coverage
+        env:
+          PR_REVIEW_GITLEAKS_RULES: ${{ runner.os == 'Linux' && format('{0}/pr-review-scanner/gitleaks-8.30.1.toml', runner.temp) || '' }}
         run: cargo llvm-cov --locked --no-report
 
       - name: Write the combined Rust line coverage

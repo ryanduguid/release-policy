@@ -51,11 +51,14 @@ number beside its label.
    ```
 
    A `prefilter` skips whole files by path; a `filter` discards a finding, for
-   example by `finding.secret` or `finding.rule_id`. betterleaks 2 rejects the 1.x
-   `[[allowlists]]` tables and rule `entropy` fields.
+   example by `finding.rule_id`. Keep both to paths and rule IDs, and never write a
+   secret value in them: the scan skips `.gitleaks.toml`, so the value would be
+   committed unchecked. betterleaks 2 rejects the 1.x `[[allowlists]]` tables and
+   rule `entropy` fields.
 
-4. Optionally, `.gitleaksignore`: one SHA-256 fingerprint of an exact secret value per
-   line, as `printf '%s' "$SECRET" | betterleaks fingerprint` prints it. The 1.x
+4. Optionally, `.gitleaksignore`, the only place to exempt a secret value: one SHA-256
+   fingerprint of an exact value per line, as
+   `printf '%s' "$SECRET" | betterleaks fingerprint` prints it. The 1.x
    `commit:file:rule:line` entries no longer match anything.
 
 The copy exists for local use: a pre-commit hook or a scan of a checkout runs
@@ -121,8 +124,9 @@ files an issue when they differ. A bump is one pull request here that changes bo
 and passes `tests/test_secrets_scan.sh`.
 
 `rules.toml` copies 6 of betterleaks' default rules with their companion values made
-optional. From 1.10.1's defaults it copies 3 rules betterleaks 2 dropped (`adobe-client-id`,
-`flutterwave-public-key` and `lob-pub-api-key`), and the 1.10.1 versions of 5 rules
+optional. From 1.10.1's defaults it copies 6 rules betterleaks 2 dropped (`adobe-client-id`,
+`devcycle-client-sdk-key`, `devcycle-mobile-sdk-key`, `flutterwave-public-key`,
+`lob-pub-api-key` and `posthog-project-api-key`), and the 1.10.1 versions of 5 rules
 betterleaks 2 narrowed, under a `-v1` id beside the new rule (`cohere-api-token`,
 `dropbox-api-token`, `mailchimp-api-key`, `mapbox-api-token` and `plaid-client-id`). Recopy
 or drop them in the pull request that changes the version.

@@ -45,6 +45,10 @@ canary_abn_compact="${canary_abn// /}"
 canary_tfn="$(printf '%s %s %s' 123 456 782)"
 canary_tfn_compact="${canary_tfn// /}"
 canary_aws="AKIA$(printf 'QWERTYUIOP%s' ASDFGH)"
+# Keys of the 3 rules betterleaks 2 dropped that only rules.toml still holds.
+canary_dvc_client="dvc_client_$(printf 'Q7mX2pL9%s' vR4tKw8Zn3Bc)"
+canary_dvc_mobile="dvc_mobile_$(printf 'Hs5Jd8Wq%s' 1Lp6Ty3Xv9Ng)"
+canary_posthog="phc_$(printf 'aZ3kQ9mW2xR7tY5uP8%s' sD4fG6hJ1kL0zX-cV_bN3mQ7wE)"
 
 commit_file() { # <file> <content> <message>
   printf '%s\n' "$2" > "$1"
@@ -251,9 +255,10 @@ git checkout -q "$base" -- .gitleaks.toml
 commit_file pr-y.txt 'nothing to find' 'pr-y: extend the shared rules again'
 head_y=$(git rev-parse HEAD)
 
-# (z) the pull request's .gitleaks.toml allowlists the canary ABN.
+# (z) the pull request's .gitleaks.toml drops every ABN finding, the canary's
+# included, by rule ID rather than by value.
 git checkout -q -b pr-z "$base"
-with_expression .gitleaks.toml "filter = 'finding.secret == \"$canary_abn\"'"
+with_expression .gitleaks.toml "filter = 'finding.rule_id == \"au-business-number\"'"
 git commit -q -am 'pr-z: allowlist the canary'
 head_z=$(git rev-parse HEAD)
 
@@ -270,6 +275,18 @@ head_nul=$(git rev-parse HEAD)
 git checkout -q -b pr-aws "$base"
 commit_file pr-aws.txt "aws_access_key_id = $canary_aws" 'pr-aws: a key ID alone'
 head_aws=$(git rev-parse HEAD)
+
+# One key of each rule rules.toml copies back from betterleaks 1.10.1 for
+# DevCycle and PostHog, each alone in its pull request.
+git checkout -q -b pr-dvc-client "$base"
+commit_file pr-dvc.txt "DVC_CLIENT_KEY=$canary_dvc_client" 'pr-dvc-client: a client SDK key'
+head_dvc_client=$(git rev-parse HEAD)
+git checkout -q -b pr-dvc-mobile "$base"
+commit_file pr-dvc.txt "DVC_MOBILE_KEY=$canary_dvc_mobile" 'pr-dvc-mobile: a mobile SDK key'
+head_dvc_mobile=$(git rev-parse HEAD)
+git checkout -q -b pr-posthog "$base"
+commit_file pr-posthog.txt "POSTHOG_KEY=$canary_posthog" 'pr-posthog: a project API key'
+head_posthog=$(git rev-parse HEAD)
 
 # The merge commit GitHub builds for pr-l once the base has moved to base-p,
 # whose .gitleaks.toml the pull request's own head does not hold.
@@ -307,7 +324,8 @@ has_unredacted_canary() { # <output file>
   grep -aFq \
     -e "$canary_abn" -e "$canary_abn_compact" \
     -e "$canary_tfn" -e "$canary_tfn_compact" \
-    -e "$canary_aws" "$scrubbed"
+    -e "$canary_aws" -e "$canary_dvc_client" -e "$canary_dvc_mobile" \
+    -e "$canary_posthog" "$scrubbed"
 }
 
 mismatches=0
@@ -363,6 +381,12 @@ run b-merge-resolution "$base" "$head_b" leak
 run c-clean-merge-stale-base "$base" "$head_c" leak
 run c-clean-merge-fresh-base "$(git rev-parse main)" "$head_c" pass
 run d-31-commits "$base" "$head_d" leak
+# An inherited BETTERLEAKS_IGNORE_FILE naming the ABN's fingerprint, and the
+# other variables betterleaks reads, change nothing.
+printf '%s\n' "$canary_fingerprint" > "$scratch/env-ignore"
+BETTERLEAKS_IGNORE_FILE="$scratch/env-ignore" BETTERLEAKS_CONFIG_TOML='[extend]' \
+  BETTERLEAKS_FINGERPRINT_HMAC_KEY=k BETTERLEAKS_VALIDATE=true BETTERLEAKS_ANALYZE=true \
+  run d-inherited-betterleaks-env "$base" "$head_d" leak
 run e-three-parent-merge "$base" "$head_e" clean-fail
 run f-same-sha "$head_a" "$head_a" clean-fail
 run f-head-behind-base "$head_a" "$base" clean-fail
@@ -396,6 +420,9 @@ run y-base-toml-lacks-shared-rules "$base_y" "$head_y" clean-fail
 run z-pr-toml-allowlists-canary "$base" "$head_z" clean-fail
 run nul-byte-after-abn "$base" "$head_nul" leak
 run lone-aws-key-id "$base" "$head_aws" leak
+run devcycle-client-sdk-key "$base" "$head_dvc_client" leak
+run devcycle-mobile-sdk-key "$base" "$head_dvc_mobile" leak
+run posthog-project-api-key "$base" "$head_posthog" leak
 CONFIG=$merge_l run merge-commit-config "$base_p" "$head_l" pass
 run push-adds-abn "$clean_d" "$head_d" leak push
 run push-nul-byte-after-abn "$base" "$head_nul" leak push

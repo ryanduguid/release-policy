@@ -33,6 +33,11 @@
 # --text makes Git show every file as text: without it one NUL byte in a file
 # turns its diff into 'Binary files differ' and hides the rest from the scan.
 set -euo pipefail
+# betterleaks 2.0.3 reads these variables. Inherited, they could name another
+# ignore file, supply rules, key fingerprints so .gitleaksignore stops matching
+# or send a found secret to its provider. The scan sets what it needs by flag.
+unset BETTERLEAKS_IGNORE_FILE BETTERLEAKS_VALIDATE BETTERLEAKS_ANALYZE BETTERLEAKS_CONFIG \
+  BETTERLEAKS_CONFIG_TOML BETTERLEAKS_FINGERPRINT_HMAC_KEY
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 rules="$here/rules.toml"
