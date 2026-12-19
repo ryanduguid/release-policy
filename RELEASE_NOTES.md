@@ -1,3 +1,25 @@
+# v0.16.0
+
+19 December 2026
+
+Breaking for secrets scan callers. The `secrets-scan` action now runs betterleaks
+`2.0.3` instead of `1.10.1`, and its `rules.toml` changed. A caller's `.gitleaks.toml`
+must use betterleaks 2 syntax (`prefilter`, `filter` and `[extend]`; no `[[allowlists]]`
+or rule `entropy`), and `.gitleaksignore` must hold SHA-256 value fingerprints instead of
+`commit:file:rule:line` entries. Move in the order
+[Moving from betterleaks 1 to 2](docs/secrets-scan-consumers.md#moving-from-betterleaks-1-to-2)
+gives. No reusable workflow inputs, outputs or job IDs or names changed since `v0.15.2`.
+
+Changes:
+
+- Moved the secrets scan action and the PR review guard to betterleaks `2.0.3`. The scan
+  pipes `git log -p` into `betterleaks stdin --git-diff`, the gate passes
+  `--no-allow-signatures` and each scan names the commit's `.gitleaksignore` with
+  `--ignore-file`. `rules.toml` keeps the 4 Australian rules, copies 6 rules betterleaks 2
+  dropped and keeps the 1.10.1 versions of 5 rules it narrowed under a `-v1` id. The guard
+  keeps its dual scan, translating Gitleaks 8.30.1's pinned rules to betterleaks 2 syntax
+  at capture. (#435)
+
 # v0.15.2
 
 19 December 2026

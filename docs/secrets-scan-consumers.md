@@ -134,16 +134,31 @@ or drop them in the pull request that changes the version.
 A change reaches a caller when its pin moves. Callers pin the commit of a release tag, with
 the version in a trailing comment, so Dependabot proposes the next release's commit and
 rewrites the comment, at its first weekly run after the caller's cooldown for that release
-has passed. When that release changed `rules.toml`, the proposed pull request
-fails until the new file is copied to `.github/secrets-rules.toml` in the same pull request.
+has passed. When that release changed `rules.toml`, a `pull_request` caller copies the new
+file to `.github/secrets-rules.toml` in the same pull request. On `pull_request_target` the
+base's pin checks that pull request and fails a new copy, so merge the pin first and copy the
+file in a second pull request; the push that merges the first fails the mirror check until
+the second lands.
 
 ### Moving from betterleaks 1 to 2
 
-The gate of the pull request that moves the pin reads the base's `.gitleaks.toml` and
-`.gitleaksignore` with the new betterleaks, so prepare the base first. betterleaks 1.10.1
-and 2.0.3 both load a `.gitleaks.toml` that holds only `title`, `prefilter`, `filter` and
-`[extend]`, and 2.0.3 skips 1.x lines in `.gitleaksignore`. So a caller moves in 2 pull
-requests:
+betterleaks 1.10.1 and 2.0.3 both load a `.gitleaks.toml` that holds only `title`,
+`prefilter`, `filter` and `[extend]`, and 2.0.3 skips 1.x lines in `.gitleaksignore`. So a
+caller moves in 2 pull requests. Which one first runs betterleaks 2 depends on the event.
+
+On `pull_request_target` a pull request runs the base's pin, so the old action checks the
+one that moves the pin:
+
+1. Rewrite `.gitleaks.toml` in that form, add each ignored secret's fingerprint to
+   `.gitleaksignore` beside its 1.x entry and move the pin. The push that merges it runs
+   the new action and fails the mirror check until step 2 lands.
+2. Copy the new `rules.toml` to `.github/secrets-rules.toml` and remove the 1.x entries
+   from `.gitleaksignore`. Its gate is the first to read the base's configuration with
+   betterleaks 2.
+
+On `pull_request` the pull request that moves the pin runs the new action, whose gate reads
+the base's `.gitleaks.toml` and `.gitleaksignore` with betterleaks 2, so prepare the base
+first:
 
 1. With the old pin, rewrite `.gitleaks.toml` in that form and add each ignored secret's
    fingerprint to `.gitleaksignore` beside its 1.x entry.
