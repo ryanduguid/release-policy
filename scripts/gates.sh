@@ -8,7 +8,7 @@
 # with a stderr message on fail. Fail closed (ADR-0001).
 set -euo pipefail
 
-RELEASE_POLICY_VERSION="0.15.1"
+RELEASE_POLICY_VERSION="0.16.0"
 RELEASE_POLICY_ARCHIVE_BASE_URL="https://github.com/ryanduguid/release-policy/releases/download/v${RELEASE_POLICY_VERSION}"
 
 _release_policy_target() {
@@ -18,22 +18,22 @@ _release_policy_target() {
   case "$os" in
     Linux)
       case "$arch" in
-        x86_64|amd64) echo "x86_64-unknown-linux-musl tar.gz release-policy 308fdcd0542186cb4c9ded2920e8d3255242e44f35e829be302adfbaac912d98 a42e6d4c3dee314b088e242d06024fc7ed48877936b559a3c1161599910d9e48" ;;
-        aarch64|arm64) echo "aarch64-unknown-linux-musl tar.gz release-policy 9aefac3c6c284989e3413bab716ded13dd4ace2c58e4701c311b5cb5fea495bc a537f7b578779147cb14f8f6d463283489f52dcb055f57daaa9e4f0e3f4e8275" ;;
+        x86_64|amd64) echo "x86_64-unknown-linux-musl tar.gz release-policy d60fcd3970ca71fedd6c119b06f9ec80e8432c0456da398e87faed80fefa317f 672f20f1901a2bc4dcaee625bfd4792d4c02130bd3f22ba1d0650e8c864667af" ;;
+        aarch64|arm64) echo "aarch64-unknown-linux-musl tar.gz release-policy ab32bc2531ff750fc3dc821d2e4302dfc11518996701866f6243a74e23cdd30a 88a13ffa560d3ce05b7020ea56b90554b646860fea745f24a6fb48c8e3e7829a" ;;
         *) echo "release-policy: unsupported Linux architecture: $arch" >&2; return 1 ;;
       esac
       ;;
     Darwin)
       case "$arch" in
-        x86_64|amd64) echo "x86_64-apple-darwin tar.gz release-policy 42fbc170bf550001ff31367faf1e9d5d633c6f41c68aad9c11220242c603249f c1f71186dce72ffa9f979aa89712e1929672458c610145defc16c3e64b71dc7f" ;;
-        aarch64|arm64) echo "aarch64-apple-darwin tar.gz release-policy b6a3edc9d3f781cea656023c56ea464b139785d6572cc333a926dc1e66d40044 82538199df1ec87b19382b530cbf44449abe32cc6f8393da1d1e0c5beab00641" ;;
+        x86_64|amd64) echo "x86_64-apple-darwin tar.gz release-policy d0407fe5e6afc71c6855eb3e708e16d4c2a2b441fe79dde6b63938b4aa9b96b8 c0a5d9a000652e24a3fc2c58473c39a28ff1a5c7727a2afdf72af49c053f9fef" ;;
+        aarch64|arm64) echo "aarch64-apple-darwin tar.gz release-policy 32f8e641ea6977df63f531d6efb18471f9a728815dfaf5f071ca8d15778f5b28 038aacce68f7259446b5dc60fa4c968d7d46bc704f92b96b914fc9e999e5cc68" ;;
         *) echo "release-policy: unsupported macOS architecture: $arch" >&2; return 1 ;;
       esac
       ;;
     MINGW*|MSYS*|CYGWIN*)
       case "$arch" in
-        x86_64|amd64) echo "x86_64-pc-windows-msvc zip release-policy.exe 1efbb61274cd46dfea4ec589bdd9957bba7e838a7e0029ba0e70b5a03f29e1e5 d5528808be4e16749cf5dc50c0799e424575e20345bd5cd14236d76db02cecf7" ;;
-        aarch64|arm64) echo "aarch64-pc-windows-msvc zip release-policy.exe d3b629d123a8653ba9c2285ddc7d4fc19adf0e31b95f919b265ad378599b1fcc b83044549f6794207f8f4f15dcb45ff5e943e964ddd2bf52db770a3499361cf3" ;;
+        x86_64|amd64) echo "x86_64-pc-windows-msvc zip release-policy.exe a9854ec7d7d0e56b09b5dcfc799b9bedd12139b9f641032b437efcb91b7c257e d6f818ec48335ca58d2ec083fc92ebdbc30edfc71d3c705845cc4c2303b0013f" ;;
+        aarch64|arm64) echo "aarch64-pc-windows-msvc zip release-policy.exe 044fbf8c3b01e36a829d2d425d137e1d7c71458a101ab383f7aaa82f59e1e752 5f205152bd71315ca82fdf4ecf15020587af3601aef9089902e812f55b6ca561" ;;
         *) echo "release-policy: unsupported Windows architecture: $arch" >&2; return 1 ;;
       esac
       ;;

@@ -53,7 +53,10 @@ number beside its label.
    A `prefilter` skips whole files by path; a `filter` discards a finding, for
    example by `finding.rule_id`. Keep both to paths and rule IDs, and never write a
    secret value in them: the scan skips `.gitleaks.toml`, so the value would be
-   committed unchecked. betterleaks 2 rejects the 1.x `[[allowlists]]` tables and
+   committed unchecked. One exception: a `filter` scoped by `finding.rule_id` may also
+   match an exact, anchored literal that is a published non-secret placeholder, such as
+   the example ABN `51 824 753 556` or a documented `SYNTHETIC-…` token. Never write a
+   pattern there that could match a real secret. betterleaks 2 rejects the 1.x `[[allowlists]]` tables and
    rule `entropy` fields.
 
 4. Optionally, `.gitleaksignore`, the only place to exempt a secret value: one SHA-256
