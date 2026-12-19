@@ -53,11 +53,15 @@ number beside its label.
    A `prefilter` skips whole files by path; a `filter` discards a finding, for
    example by `finding.rule_id`. Keep both to paths and rule IDs, and never write a
    secret value in them: the scan skips `.gitleaks.toml`, so the value would be
-   committed unchecked. One exception: a `filter` scoped by `finding.rule_id` may also
-   match an exact, anchored literal that is a published non-secret placeholder, such as
-   the example ABN `51 824 753 556` or a documented `SYNTHETIC-…` token. Never write a
-   pattern there that could match a real secret. betterleaks 2 rejects the 1.x `[[allowlists]]` tables and
-   rule `entropy` fields.
+   committed unchecked. To exempt a value the repository made up for examples or
+   tests, prefer its fingerprint in `.gitleaksignore`. One exception: to drop such a
+   value, or a government agency's own identifier such as the Australian Taxation
+   Office's ABN `51 824 753 556`, a `filter` may compare one rule's finding with that
+   exact value: `finding.rule_id == "au-business-number" && finding.secret ==
+   "51 824 753 556"`. Use `==`, never `matches`, `startsWith` or `contains`, write each
+   spelling as its own clause and join clauses only with `||`. A client's or
+   supplier's ABN never qualifies, even though the ABN register publishes it.
+   betterleaks 2 rejects the 1.x `[[allowlists]]` tables and rule `entropy` fields.
 
 4. Optionally, `.gitleaksignore`, the only place to exempt a secret value: one SHA-256
    fingerprint of an exact value per line, as
@@ -141,23 +145,37 @@ has passed. When that release changed `rules.toml`, a `pull_request` caller copi
 file to `.github/secrets-rules.toml` in the same pull request. On `pull_request_target` the
 base's pin checks that pull request and fails a new copy, so merge the pin first and copy the
 file in a second pull request; the push that merges the first fails the mirror check until
-the second lands.
+the second lands. So do scheduled runs and every other pull request; land the second
+straight after the first, then update open branches from the base.
 
 ### Moving from betterleaks 1 to 2
 
 betterleaks 1.10.1 and 2.0.3 both load a `.gitleaks.toml` that holds only `title`,
-`prefilter`, `filter` and `[extend]`, and 2.0.3 skips 1.x lines in `.gitleaksignore`. So a
-caller moves in 2 pull requests. Which one first runs betterleaks 2 depends on the event.
+`prefilter`, `filter` and `[extend]`, although 1.10.1 only warns about a `filter` it cannot
+compile, where 2.0.3 stops. 2.0.3 skips 1.x lines in `.gitleaksignore`. So a caller moves
+in 2 pull requests. Which one first runs betterleaks 2 depends on the event.
 
 On `pull_request_target` a pull request runs the base's pin, so the old action checks the
 one that moves the pin:
 
 1. Rewrite `.gitleaks.toml` in that form, add each ignored secret's fingerprint to
-   `.gitleaksignore` beside its 1.x entry and move the pin. The push that merges it runs
-   the new action and fails the mirror check until step 2 lands.
+   `.gitleaksignore` beside its 1.x entry and move the pin. The old action's checks pass
+   a `filter` that betterleaks 2 cannot compile, and once merged it would fail every later
+   pull request, its fix included. So before merging, load the new `.gitleaks.toml` with
+   betterleaks 2.0.3. In a scratch copy with the new `rules.toml` at
+   `.github/secrets-rules.toml`, this must exit 42:
+
+   ```bash
+   printf 'Supplier ABN: 98 765 432 100\n' | betterleaks stdin --config .gitleaks.toml --exit-code 42
+   ```
+
+   The push that merges this step runs the new action and fails the mirror check until
+   step 2 lands, and so do scheduled runs and every other pull request; land step 2
+   straight after step 1, then update open branches from the base. That push is the
+   first scan to load the configuration with betterleaks 2: check its log for a load
+   error as well as the mirror error before opening step 2.
 2. Copy the new `rules.toml` to `.github/secrets-rules.toml` and remove the 1.x entries
-   from `.gitleaksignore`. Its gate is the first to read the base's configuration with
-   betterleaks 2.
+   from `.gitleaksignore`.
 
 On `pull_request` the pull request that moves the pin runs the new action, whose gate reads
 the base's `.gitleaks.toml` and `.gitleaksignore` with betterleaks 2, so prepare the base

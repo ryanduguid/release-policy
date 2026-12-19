@@ -63,7 +63,7 @@ The [latest release](https://github.com/ryanduguid/release-policy/releases/lates
 includes 6 executables, software bills of materials, provenance attestations
 and `SHA256SUMS`.
 
-Use `release-policy pr-review benchmark` from `v0.15.1` or later with the
+Use `release-policy pr-review benchmark` from `v0.16.0` or later with the
 current engine. It hashes the 3 remaining engine files. The review workflow
 uses the `v0.16.0` release for capture, publication and central summaries.
 [The migration guide](docs/rust-cli.md) maps the 4 retired Python scripts to

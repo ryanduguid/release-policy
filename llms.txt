@@ -7,7 +7,7 @@
 
 The [latest release](https://github.com/ryanduguid/release-policy/releases/latest)
 includes executables for Linux, macOS and Windows on x86_64 and arm64.
-Use `v0.15.1` or later to benchmark the current review engine.
+Use `v0.16.0` or later to benchmark the current review engine.
 The first release with an artefact was `v0.3.0` (28 October 2026).
 The `v0.1.0` and `v0.2.0` tags contain release notes only.
 

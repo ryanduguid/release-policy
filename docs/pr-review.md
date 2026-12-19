@@ -422,8 +422,10 @@ release-policy pr-review benchmark \
   --betterleaks-config .github/pr-review-betterleaks.toml
 ```
 
-Use `release-policy` `v0.15.1` or later to benchmark the current engine.
-The `v0.15.0` benchmark still expects the retired `scripts/pr_review.py`.
+Use `release-policy` `v0.16.0` or later to benchmark the current engine.
+`v0.15.x` scans with betterleaks 1 syntax and labels snapshots
+`betterleaks/1.10.1`, which the engine rejects. The `v0.15.0` benchmark also
+expects the retired `scripts/pr_review.py`.
 
 Public GitHub API access needs enough read quota. Once the pinned PR-Agent
 environment and authorised Anthropic key are provisioned, use its Python and add
