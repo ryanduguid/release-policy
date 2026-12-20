@@ -1,3 +1,39 @@
+# v0.17.0
+
+20 December 2026
+
+No breaking changes since `v0.16.0`. `release-binary.yml` gains 2 optional inputs, both
+empty by default, and no reusable workflow inputs, outputs or job IDs or names were
+removed or renamed.
+
+Changes:
+
+- `release-binary.yml` accepts `extra-assets-artifact` and `extra-assets`, so a caller can
+  attach files its own earlier job built in the same run, such as an MCP bundle, to a
+  binary release. Before anything is hashed or uploaded the workflow refuses unsafe,
+  repeated, reserved, missing, empty, non-regular or unlisted files. Each extra file is
+  listed in `SHA256SUMS`, is a subject of the provenance attestation and is attached with
+  the fixed assets. For an extra asset the attestation shows only that the workflow
+  received those bytes from an artefact of the same run, not that this policy built,
+  audited or checked them ([Using the Rust binary release workflow](docs/binary-consumers.md)).
+  With both inputs empty the release is unchanged. (#441)
+- The inputs need a policy commit whose `scripts/gates.sh` pins `v0.17.0` or later, the
+  first release with `publish-binaries --extra-asset`. The `v0.17.0` tag still pins
+  `v0.16.0`; the pin moves in the pull request that verifies the `v0.17.0` downloads. With
+  an earlier pin, a release or dry run that sets the inputs fails as soon as the extra
+  assets are validated, before anything is hashed, attested or uploaded. (#441)
+- `scripts/gates.sh` fetches and verifies the `v0.16.0` binary instead of `v0.15.1`, so the
+  release gates and the PR review guard run the betterleaks 2 code `v0.16.0` described.
+  (#437)
+- A secrets scan `filter`, scoped by `finding.rule_id`, may drop an exact published
+  non-secret placeholder or a government agency's own identifier, compared with `==`
+  ([Secrets scan](docs/secrets-scan-consumers.md)). The
+  [betterleaks 2 move](docs/secrets-scan-consumers.md#moving-from-betterleaks-1-to-2) now
+  has `pull_request_target` callers load the new `.gitleaks.toml` with betterleaks 2.0.3
+  before merging the pin. (#437)
+- Pinned the SonarCloud coverage import to a newer reader commit and added a listing badge
+  to the README. (#438, #440)
+
 # v0.16.0
 
 19 December 2026
