@@ -81,7 +81,11 @@ run, such as an MCP bundle. Upload them as one artefact and name it in
               if-no-files-found: error
       release:
         needs: bundle
-        # permissions as above
+        permissions:
+          actions: read
+          attestations: write
+          contents: write
+          id-token: write
         uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@<full-40-char-commit-sha>
         with:
           artifact-stem: example-tool

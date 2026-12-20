@@ -466,76 +466,71 @@ fn extra_asset_symlink_is_refused() {
     assert!(err.contains("not a non-empty regular file"), "{err}");
 }
 
-#[test]
-fn publish_binaries_checks_extra_assets_before_any_call_and_uploads_them() {
-    let (fix, _dist) = extra_fixture();
+/// Publishes `extra` through a fake `gh` that answers the tag check, the
+/// draft creation and each upload, refusing every later call. Returns the
+/// result and each upload's content type and URL.
+fn publish_with_extras(fix: &Fixture, extra: &[String]) -> (Result<()>, Vec<String>) {
     let consumer = fix.consumer();
-    let refused = ["unlisted.mcpb".to_owned()];
-    let mut calls = 0;
-    let err = run_with(
-        &Params {
-            extra_assets: &refused,
-            ..params_for(Family::Binaries, &consumer)
-        },
-        &fix.config(),
-        &mut |_, _| {
-            calls += 1;
-            ok("")
-        },
-        &mut nop_main,
-        &mut nop_sleep,
-    )
-    .unwrap_err();
-    assert!(err.contains("does not match its SHA256SUMS line"), "{err}");
-    assert_eq!(calls, 0);
-
-    let extra = ["example.mcpb".to_owned()];
     let created = json!({"id": 7, "tag_name": "v1.2.3", "name": "v1.2.3", "draft": true,
                "prerelease": false, "body": "Release notes.\n"})
     .to_string();
-    let mut uploads = Vec::new();
+    let mut calls = Vec::new();
+    let mut gh = |program: &str, args: &[&str]| {
+        calls.push(args.join(" "));
+        if program == "git" {
+            return ok(&format!("{SHA1}\trefs/tags/v1.2.3^{{}}\n"));
+        }
+        if args
+            .iter()
+            .any(|a| a.starts_with("https://uploads.github.com/"))
+        {
+            return ok("");
+        }
+        if args
+            .last()
+            .is_some_and(|a| a.ends_with("create-release.json"))
+        {
+            return ok(&created);
+        }
+        fail_code(1)
+    };
+    let params = Params {
+        extra_assets: extra,
+        ..params_for(Family::Binaries, &consumer)
+    };
     let result = run_with(
-        &Params {
-            extra_assets: &extra,
-            ..params_for(Family::Binaries, &consumer)
-        },
+        &params,
         &fix.config(),
-        &mut |program, args| {
-            if program == "git" {
-                return ok(&format!("{SHA1}\trefs/tags/v1.2.3^{{}}\n"));
-            }
-            if let Some(url) = args
-                .iter()
-                .find(|a| a.starts_with("https://uploads.github.com/"))
-            {
-                uploads.push(format!("{} {url}", args[4]));
-                return ok("");
-            }
-            if args
-                .last()
-                .is_some_and(|a| a.ends_with("create-release.json"))
-            {
-                return ok(&created);
-            }
-            fail_code(1)
-        },
+        &mut gh,
         &mut nop_main,
         &mut nop_sleep,
     );
+    (result, calls)
+}
+
+#[test]
+fn publish_binaries_refuses_an_unlisted_extra_asset_before_any_call() {
+    let (fix, _dist) = extra_fixture();
+    let (result, calls) = publish_with_extras(&fix, &["unlisted.mcpb".to_owned()]);
+    let err = result.unwrap_err();
+    assert!(err.contains("does not match its SHA256SUMS line"), "{err}");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn publish_binaries_uploads_extra_assets_after_the_fixed_ones() {
+    let (fix, _dist) = extra_fixture();
+    let (result, calls) = publish_with_extras(&fix, &["example.mcpb".to_owned()]);
     assert!(result.is_err());
+    let uploads: Vec<&String> = calls
+        .iter()
+        .filter(|c| c.contains("https://uploads.github.com/"))
+        .collect();
     assert_eq!(uploads.len(), 18, "{uploads:?}");
+    let last = uploads[17];
     assert!(
-        uploads
-            .last()
-            .unwrap()
-            .ends_with("/assets?name=example.mcpb"),
-        "{uploads:?}"
+        last.contains("Content-Type: application/octet-stream "),
+        "{last}"
     );
-    assert!(
-        uploads
-            .last()
-            .unwrap()
-            .starts_with("Content-Type: application/octet-stream "),
-        "{uploads:?}"
-    );
+    assert!(last.contains("/assets?name=example.mcpb "), "{last}");
 }
