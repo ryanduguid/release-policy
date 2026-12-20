@@ -175,6 +175,43 @@ fn collect_python_assets(out: &mut Vec<Asset>, base: &str) -> Result<()> {
     Ok(())
 }
 
+/// Appends the caller's extra assets after the fixed ones. Each must be a
+/// plain file name that repeats no asset, ignoring case, and a non-empty
+/// regular file whose digest `SHA256SUMS` lists, so nothing is uploaded that
+/// was not hashed and attested with the fixed assets.
+pub(super) fn push_extra_assets(out: &mut Vec<Asset>, dist: &Path, names: &[String]) -> Result<()> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let sums_path = dist.join("SHA256SUMS");
+    let sums = String::from_utf8(read_bytes(&sums_path)?)
+        .map_err(|_| format!("{} is not UTF-8", sums_path.display()))?;
+    for name in names {
+        if !valid_asset_token(name)
+            || !name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || name.contains("..")
+            || out.iter().any(|a| a.name.eq_ignore_ascii_case(name))
+        {
+            return Err(format!("invalid or repeated extra asset name '{name}'"));
+        }
+        let path = dist.join(name);
+        let meta = std::fs::symlink_metadata(&path).map_err(|e| io_error(e, &path))?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Err(format!(
+                "extra asset {name} is not a non-empty regular file"
+            ));
+        }
+        let line = format!("{}  {name}", sha256(&read_bytes(&path)?));
+        if !sums.lines().any(|l| l == line) {
+            return Err(format!(
+                "extra asset {name} does not match its SHA256SUMS line"
+            ));
+        }
+        out.push(asset_entry(path, "application/octet-stream", None)?);
+    }
+    Ok(())
+}
+
 pub fn collect_assets(
     family: Family,
     source_path: &Path,

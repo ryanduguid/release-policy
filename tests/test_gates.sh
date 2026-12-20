@@ -1276,4 +1276,71 @@ EOF
 }
 run_case "failed download preserves failure without unbound tmp_dir and cleans staging dir" test_rp_bin_failed_download_preserves_exit_and_cleans_tmp
 
+# --- extra release assets ---
+# The reserved names are the fixed assets, SHA256SUMS and the provenance
+# bundle. A refused list must leave dist empty: nothing is staged unless all
+# pass.
+EXTRA_RESERVED=$'tool-1.2.3.zip\ntool-1.2.3-x86_64-pc-windows-msvc.zip\nSHA256SUMS\ntool-1.2.3.intoto.jsonl'
+extra_case() {
+  local expected="$1" names="$2" setup="${3:-}" work printed rc=0
+  work="$(mktemp -d)"
+  mkdir -p "$work/in" "$work/dist"
+  printf 'bundle\n' > "$work/in/tool.mcpb"
+  [ -z "$setup" ] || (cd "$work/in" && "$setup") || { rm -rf "$work"; return 1; }
+  printed="$(stage_extra_assets "$work/in" "$work/dist" "$names" "$EXTRA_RESERVED")" || rc=$?
+  if [ "$expected" = refused ]; then
+    [ "$rc" -ne 0 ] && [ -z "$printed" ] && [ -z "$(find "$work/dist" -mindepth 1)" ]
+  else
+    [ "$rc" -eq 0 ] && [ "$printed" = "$expected" ] \
+      && [ "$(find "$work/dist" -mindepth 1 -printf '%f\n' | LC_ALL=C sort)" \
+        = "$(printf '%s\n' "$expected" | sed '/^$/d' | LC_ALL=C sort)" ] \
+      && { [ -z "$expected" ] || cmp -s "$work/in/tool.mcpb" "$work/dist/tool.mcpb"; }
+  fi
+  rc=$?
+  rm -rf "$work"
+  return "$rc"
+}
+extra_add_json() { printf '{}\n' > tool.json; }
+extra_remove_incoming() { cd .. && rm -rf in; }
+extra_add_empty() { : > empty.mcpb; }
+extra_add_directory() { mkdir dir.mcpb; }
+extra_add_unlisted() { printf 'x\n' > notes.txt; }
+extra_add_hidden() { printf 'x\n' > .hidden; }
+extra_add_symlink() { ln -s tool.mcpb link.mcpb && [ -L link.mcpb ]; }
+
+run_case "extra assets stage exactly the listed file" extra_case tool.mcpb tool.mcpb
+run_case "extra assets skip blank lines and keep the listed order" \
+  extra_case $'tool.mcpb\ntool.json' $'tool.mcpb\n\ntool.json\n' extra_add_json
+run_case "no extra assets and no artefact stage nothing" extra_case "" "" extra_remove_incoming
+run_case "no extra assets and no artefact ignore blank lines" extra_case "" $'\n\n' extra_remove_incoming
+run_case "an artefact with no extra-assets list is refused" extra_case refused ""
+for name in SHA256SUMS sha256sums tool-1.2.3.zip TOOL-1.2.3.INTOTO.JSONL \
+    tool-1.2.3-x86_64-pc-windows-msvc.zip; do
+  run_case "an extra asset named like a fixed asset is refused: $name" extra_case refused "$name"
+done
+run_case "a repeated extra asset is refused" extra_case refused $'tool.mcpb\ntool.mcpb'
+run_case "an extra asset repeated in another case is refused" \
+  extra_case refused $'tool.mcpb\nTOOL.mcpb'
+# shellcheck disable=SC2016 # The names are literal, never expanded.
+for name in in/tool.mcpb 'in\tool.mcpb' ../tool.mcpb .. a..mcpb /tmp/tool.mcpb -tool.mcpb \
+    .tool.mcpb 'tool*.mcpb' 'tool?.mcpb' 'tool[1].mcpb' 'tool.mcpb;id' 'tool$(id).mcpb' \
+    'tool`id`.mcpb' 'tool mcpb' 'tool,mcpb' "tool'.mcpb" 'tool".mcpb' 'tool|id' 'tool&' \
+    'tool>x' '~tool' 'tool!' 'tool#1' 'tool{a,b}' $'tool.mcpb\r' 'tool:mcpb'; do
+  run_case "an unsafe extra asset name is refused: $name" extra_case refused "$name"
+done
+run_case "a missing extra asset is refused" extra_case refused $'tool.mcpb\nabsent.mcpb'
+run_case "a list without its artefact is refused" extra_case refused tool.mcpb extra_remove_incoming
+run_case "an empty extra asset is refused" extra_case refused $'tool.mcpb\nempty.mcpb' extra_add_empty
+run_case "a directory as an extra asset is refused" extra_case refused dir.mcpb extra_add_directory
+run_case "an unlisted file in the artefact is refused" extra_case refused tool.mcpb extra_add_unlisted
+run_case "an unlisted hidden file in the artefact is refused" extra_case refused tool.mcpb extra_add_hidden
+extra_symlinks="$(mktemp -d)"
+if (cd "$extra_symlinks" && : > target && ln -s target link 2>/dev/null && [ -L link ]); then
+  run_case "a symbolic link as an extra asset is refused" \
+    extra_case refused $'tool.mcpb\nlink.mcpb' extra_add_symlink
+else
+  echo "skip a symbolic link as an extra asset is refused (no symbolic links here)"
+fi
+rm -rf "$extra_symlinks"
+
 finish

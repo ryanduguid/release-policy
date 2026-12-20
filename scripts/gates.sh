@@ -125,6 +125,52 @@ gate_required_checks() {
     | "$rp" required-checks --repository "$repository" --commit "$commit" --wait-seconds 600
 }
 
+# stage_extra_assets INCOMING DIST NAMES RESERVED
+# NAMES and RESERVED hold one file name per line; blank lines in NAMES are
+# skipped. Each name must be a plain file name that repeats no other and no
+# RESERVED name, ignoring case, and INCOMING must hold exactly those names,
+# each a non-empty regular file. Only then is each copied into DIST and its
+# name printed. With no names, INCOMING must not exist.
+stage_extra_assets() {
+  local incoming="$1" dist="$2" names="$3" reserved="$4" name repeated
+  local -a wanted=()
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$name" == *..* ]]; then
+      echo "extra asset name is not a plain file name: $name" >&2
+      return 1
+    fi
+    wanted+=("$name")
+  done <<< "$names"
+  if [ "${#wanted[@]}" -eq 0 ]; then
+    [ ! -e "$incoming" ] && [ ! -L "$incoming" ] && return 0
+    echo "extra-assets-artifact is set but extra-assets lists no file" >&2
+    return 1
+  fi
+  repeated="$({ printf '%s\n' "${wanted[@]}"; printf '%s\n' "$reserved"; } \
+    | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort | uniq -d)"
+  if [ -n "$repeated" ]; then
+    echo "extra asset names repeat each other or a fixed asset: $repeated" >&2
+    return 1
+  fi
+  for name in "${wanted[@]}"; do
+    if [ -L "$incoming/$name" ] || [ ! -f "$incoming/$name" ] || [ ! -s "$incoming/$name" ]; then
+      echo "extra asset is missing, empty, a symbolic link or not a regular file: $name" >&2
+      return 1
+    fi
+  done
+  # Each listed name is a distinct regular file there, so any other entry
+  # makes the count differ.
+  if [ "$(find "$incoming" -mindepth 1 -maxdepth 1 | wc -l)" -ne "${#wanted[@]}" ]; then
+    echo "the extra assets artefact holds a file extra-assets does not list" >&2
+    return 1
+  fi
+  for name in "${wanted[@]}"; do
+    cp -- "$incoming/$name" "$dist/$name" || return 1
+  done
+  printf '%s\n' "${wanted[@]}"
+}
+
 validate_release_inputs() {
   local source_directory="$1" tag_prefix="$2" rp
   rp="$(release_policy_bin)" || return 1
