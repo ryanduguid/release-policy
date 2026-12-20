@@ -16,7 +16,7 @@ pub use self::receive::*;
 pub use self::verify::*;
 pub use self::write::*;
 use self::zip_read::*;
-pub(crate) use self::zip_read::{check_zip_extra, check_zip_flags};
+pub(crate) use self::zip_read::{check_zip_cd_header, check_zip_extra, check_zip_flags};
 
 use crate::py::{self, OsStyle, PyPath};
 use crate::pyjson::{self, Json};

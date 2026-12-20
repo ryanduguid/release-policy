@@ -117,6 +117,30 @@ fn build_zip(entries: &[(&str, &[u8], u16, u32)]) -> Vec<u8> {
     out
 }
 
+/// Move a one-entry `zip`'s CRC and sizes into a data descriptor (flag bit 3).
+fn with_descriptor(zip: &[u8]) -> Vec<u8> {
+    let mut out = zip.to_vec();
+    let cd = out.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    out[6] |= 0x08;
+    out[14..26].fill(0);
+    out[cd + 8] |= 0x08;
+    let eocd = out.len() - 22;
+    out[eocd + 16..eocd + 20].copy_from_slice(&(cd as u32 + 16).to_le_bytes());
+    let mut descriptor = b"PK\x07\x08".to_vec();
+    descriptor.extend_from_slice(&out[cd + 16..cd + 28]);
+    out.splice(cd..cd, descriptor);
+    out
+}
+
+/// Extract `raw` as a ZIP into a fresh directory and return any refusal.
+fn zip_refusal(raw: &[u8]) -> Option<String> {
+    let dir = tempdir();
+    let (path, dest) = (dir.path().join("case.zip"), dir.path().join("out"));
+    std::fs::write(&path, raw).unwrap();
+    std::fs::create_dir(&dest).unwrap();
+    extract_archive(&path, &dest).err().map(|e| e.message)
+}
+
 fn canary_json(families: Value) -> String {
     json!({"schema": 1, "families": families}).to_string()
 }
@@ -1499,21 +1523,13 @@ fn hardened_tar_and_zip_bounds_and_headers_fail_closed() {
     );
 
     // 10. Data descriptor bit (flags & 0x0008), stored comp!=uncomp, deflate unconsumed bytes.
-    let mut dd_zip = build_zip(&[("dd.txt", b"hello", 8, 0)]);
-    let cd_dd = dd_zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
-    dd_zip[6] |= 0x08;
-    dd_zip[14..26].fill(0);
-    dd_zip[cd_dd + 8] |= 0x08;
-    let eocd = dd_zip.len() - 22;
-    dd_zip[eocd + 16..eocd + 20].copy_from_slice(&(cd_dd as u32 + 16).to_le_bytes());
-    let mut descriptor = b"PK\x07\x08".to_vec();
-    descriptor.extend_from_slice(&dd_zip[cd_dd + 16..cd_dd + 28]);
-    dd_zip.splice(cd_dd..cd_dd, descriptor);
+    let mut dd_zip = with_descriptor(&build_zip(&[("dd.txt", b"hello", 8, 0)]));
     let p_dd = dir.path().join("dd.zip");
     std::fs::write(&p_dd, &dd_zip).unwrap();
     extract_archive(&p_dd, &dest).unwrap();
     assert_eq!(std::fs::read(dest.join("dd.txt")).unwrap(), b"hello");
-    dd_zip[cd_dd + 4] ^= 1;
+    let at = dd_zip.windows(4).position(|w| w == b"PK\x07\x08").unwrap();
+    dd_zip[at + 4] ^= 1;
     let bad_descriptor = dir.path().join("bad-descriptor.zip");
     std::fs::write(&bad_descriptor, &dd_zip).unwrap();
     assert!(
@@ -1636,4 +1652,151 @@ fn extractor_rejects_duplicate_members_and_unowned_zip_gaps() {
             .message
             .contains("bytes before ZIP members belong to no entry")
     );
+}
+
+#[test]
+fn zip_flags_the_release_reader_refuses_are_refused() {
+    let stored = build_zip(&[("a", b"hi", 0, 0)]);
+    let cd = stored.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    let flagged = |flags: u16| {
+        let mut raw = stored.clone();
+        raw[6..8].copy_from_slice(&flags.to_le_bytes());
+        raw[cd + 8..cd + 10].copy_from_slice(&flags.to_le_bytes());
+        raw
+    };
+    // The deflate options (bits 1 and 2) and UTF-8 names (bit 11) are read.
+    assert_eq!(zip_refusal(&flagged(0x0806)), None);
+    for (flags, message) in [
+        (0x0020, "a: compressed patched data (flag bit 5)"),
+        (0x0040, "a: strong encryption (flag bit 6)"),
+        (0x0010, "a: ZIP flags 0x0010 are unsupported"),
+        (0x8000, "a: ZIP flags 0x8000 are unsupported"),
+    ] {
+        assert_eq!(
+            zip_refusal(&flagged(flags)).as_deref(),
+            Some(message),
+            "flags {flags:#06x}"
+        );
+    }
+    // A streaming extractor cannot find where described stored data ends.
+    assert_eq!(
+        zip_refusal(&with_descriptor(&stored)).as_deref(),
+        Some("a: ZIP flags 0x0008 are unsupported")
+    );
+}
+
+#[test]
+fn zip_extra_fields_the_release_reader_refuses_are_refused() {
+    let base = build_zip(&[("a", b"hi", 0, 0)]);
+    let cd = base.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    let eocd = base.len() - 22;
+    let local = |extra: &[u8]| {
+        let mut raw = [&base[..31], extra, &base[31..]].concat();
+        raw[28..30].copy_from_slice(&(extra.len() as u16).to_le_bytes());
+        let directory = (cd + extra.len()) as u32;
+        raw[eocd + extra.len() + 16..][..4].copy_from_slice(&directory.to_le_bytes());
+        raw
+    };
+    let central = |extra: &[u8]| {
+        let mut raw = [&base[..eocd], extra, &base[eocd..]].concat();
+        raw[cd + 30..cd + 32].copy_from_slice(&(extra.len() as u16).to_le_bytes());
+        let size = (eocd - cd + extra.len()) as u32;
+        raw[eocd + extra.len() + 12..][..4].copy_from_slice(&size.to_le_bytes());
+        raw
+    };
+    // Timestamp and Unix owner fields are read.
+    let read = [0x55, 0x54, 5, 0, 1, 0, 0, 0, 0, 0x75, 0x78, 0, 0];
+    assert_eq!(zip_refusal(&local(&read)), None);
+    assert_eq!(zip_refusal(&central(&read)), None);
+    for (extra, message) in [
+        (
+            &[0x75, 0x70, 0, 0][..],
+            "a: Unicode path extra fields are unsupported",
+        ),
+        (
+            &[0x6e, 0x75, 0, 0],
+            "a: ZIP extra field 756e is unsupported",
+        ),
+        (&[0x55, 0x54, 0, 0], "a: empty ZIP extended timestamp field"),
+        (
+            &[0x55, 0x54, 1, 0, 1, 2],
+            "a: trailing bytes in a ZIP extra field",
+        ),
+        (
+            &[1, 0, 0, 0],
+            "canary archive is a ZIP64 archive; release archives are not",
+        ),
+    ] {
+        for (header, raw) in [("local", local(extra)), ("central", central(extra))] {
+            assert_eq!(
+                zip_refusal(&raw).as_deref(),
+                Some(message),
+                "{header} extra {extra:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_zip_entry_ends_where_the_next_starts() {
+    let good = build_zip(&[("a", b"hi", 0, 0), ("b", b"hello", 8, 0)]);
+    let cd = good.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    let second = cd + 46 + 1;
+    let eocd = good.len() - 22;
+    // The directory need not list the entries in file order.
+    let mut reordered = good.clone();
+    reordered[cd..eocd].copy_from_slice(&[&good[second..eocd], &good[cd..second]].concat());
+    assert_eq!(zip_refusal(&reordered), None);
+    // A local header hidden between the 2 entries belongs to neither.
+    let evil = build_zip(&[("a", b"EVIL", 0, 0)]);
+    let hidden = &evil[..35];
+    let b_off = u32::from_le_bytes(good[second + 42..second + 46].try_into().unwrap()) as usize;
+    let mut gap = [&good[..b_off], hidden, &good[b_off..]].concat();
+    let moved = |at: usize| (at + hidden.len()) as u32;
+    gap[second + 42 + hidden.len()..][..4].copy_from_slice(&moved(b_off).to_le_bytes());
+    gap[eocd + 16 + hidden.len()..][..4].copy_from_slice(&moved(cd).to_le_bytes());
+    assert_eq!(
+        zip_refusal(&gap).as_deref(),
+        Some("bytes after ZIP member belong to no entry")
+    );
+}
+
+#[test]
+fn zip_comments_and_central_header_fields_the_release_reader_refuses_are_refused() {
+    let base = build_zip(&[("a", b"hi", 0, 0)]);
+    let cd = base.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    let eocd = base.len() - 22;
+    let patched = |at: usize, bytes: &[u8]| {
+        let mut raw = base.clone();
+        raw[at..at + bytes.len()].copy_from_slice(bytes);
+        raw
+    };
+    // MS-DOS (0) is the other made-by host every tool tried writes.
+    assert_eq!(zip_refusal(&patched(cd + 5, &[0])), None);
+    let trailing = "trailing bytes after ZIP end of central directory";
+    for (raw, message) in [
+        (
+            [&patched(eocd + 20, &[3, 0])[..], b"hey"].concat(),
+            trailing,
+        ),
+        (patched(eocd + 20, &[3, 0]), trailing),
+        (
+            patched(cd + 5, &[1]),
+            "a: ZIP made-by host 1 is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)",
+        ),
+        (
+            patched(cd + 6, &[45]),
+            "a: ZIP version needed 0x002d is unsupported; release archives need 2.0 or lower",
+        ),
+        (
+            patched(cd + 7, &[1]),
+            "a: ZIP version needed 0x0114 is unsupported; release archives need 2.0 or lower",
+        ),
+        (
+            patched(cd + 34, &[1]),
+            "a: multi-disk ZIP entries are unsupported",
+        ),
+    ] {
+        assert_eq!(zip_refusal(&raw).as_deref(), Some(message));
+    }
 }
