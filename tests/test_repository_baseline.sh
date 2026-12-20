@@ -55,7 +55,7 @@ CANONICAL_SHA256 = {
     ".github/workflows/virustotal-release.yml": "08893856bdfedaa6083f91bf4f5e47ddf1e5c78fb1701b45c034713846491551",
     ".github/workflows/docs-policy.yml": "de98832d93fa48dcdc6c4b6cd62370be69802fd3d80afa77a15668d2fd1f1294",
     "docs/docs-policy-consumers.md": "ce230b5c825d775ef9c92e81aa75aab59bf77c2b5f6803558a01cb3c32d6834d",
-    "README.md": "97832068b664784f14b8ba2957cbb710890aca269f8a97c32310455f896f3c7f",
+    "README.md": "1c759bab722422e534470f33387abbf6a961be9dd03d46fc66fab094afbb2e92",
     "docs/python-consumers.md": "f394075beb0d92788c54b37f212db574eaf42f6146d1ab938d7e691f30afd503",
     "docs/pypi-publishing.md": "666e5aea1e655141d07b2465d95707feb3fa920edaa5cc3f62fab4fd8978c101",
     "docs/archive-consumers.md": "1d28e68a6e4faa23b3cfe0be711cb3123dfa9f16583a9f568bdaf9f6f2a18df6",
