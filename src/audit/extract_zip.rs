@@ -5,7 +5,9 @@
 //! validation and local-header cross-checking for `audit-binary-canaries`.
 
 use super::{AuditError, AuditResult, extract::write_member, io_fail};
-use crate::binary_release::{MAX_DECOMPRESSED_BYTES, check_zip_extra, check_zip_flags};
+use crate::binary_release::{
+    MAX_DECOMPRESSED_BYTES, check_zip_cd_header, check_zip_extra, check_zip_flags,
+};
 use flate2::read::DeflateDecoder;
 use std::io::Read;
 use std::path::Path;
@@ -57,12 +59,9 @@ fn parse_eocd(raw: &[u8]) -> AuditResult<Eocd> {
     let total = u16_le(raw, eocd + 10);
     let cd_size = u32_le(raw, eocd + 12);
     let cd_start = u32_le(raw, eocd + 16);
-    let comment_len = u16_le(raw, eocd + 20) as usize;
-    if eocd
-        .checked_add(22)
-        .and_then(|v| v.checked_add(comment_len))
-        != Some(raw.len())
-    {
+    // As in the release reader, the record must be the file's last 22 bytes:
+    // a comment or appended bytes let readers pick different records.
+    if u16_le(raw, eocd + 20) != 0 || eocd + 22 != raw.len() {
         return Err(AuditError::fail(
             "trailing bytes after ZIP end of central directory",
         ));
@@ -235,6 +234,7 @@ fn parse_cd_entry<'a>(
     let raw_name = &raw[hdr_end..name_end];
     let name =
         std::str::from_utf8(raw_name).map_err(|_| AuditError::fail("non-UTF-8 ZIP member name"))?;
+    check_zip_cd_header(&raw[*cd_pos..hdr_end], name).map_err(io_fail)?;
     check_zip_extra(&raw[name_end..extra_end], name, "canary archive").map_err(io_fail)?;
     check_zip_flags(flags, method, name).map_err(io_fail)?;
     let meta = ZipMeta {

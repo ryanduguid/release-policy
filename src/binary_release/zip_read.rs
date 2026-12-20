@@ -136,10 +136,8 @@ pub(crate) fn check_zip_extra(mut extra: &[u8], name: &str, archive_name: &str) 
 }
 
 /// Refuse what zipfile refuses in a central directory entry, and what some
-/// extractor reads differently: a made-by host other than MS-DOS (0) or Unix
-/// (3), whose attributes 7-Zip reads by that host's rules; a version needed
-/// above 2.0 (deflate), which UnZip skips from 4.6 and which nothing accepted
-/// here needs; flag bits 5 (patched data), 6 (strong encryption) and 0
+/// extractor reads differently: the fixed header fields `check_zip_cd_header`
+/// refuses; flag bits 5 (patched data), 6 (strong encryption) and 0
 /// (encryption); and ZIP64 sizes.
 pub(super) fn check_zip_cd_entry(
     entry: &ZipCdEntry,
@@ -147,27 +145,7 @@ pub(super) fn check_zip_cd_entry(
     extra: &[u8],
     archive_name: &str,
 ) -> Result<()> {
-    let host = header[5];
-    if host != 0 && host != 3 {
-        return Err(format!(
-            "{}: ZIP made-by host {host} is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)",
-            entry.name
-        ));
-    }
-    if header[6] > 20 || header[7] != 0 {
-        return Err(format!(
-            "{}: ZIP version needed {:#06x} is unsupported; release archives need 2.0 or lower",
-            entry.name,
-            u16_le(header, 6)
-        ));
-    }
-    // 7-Zip reads an entry whose disk number is not 0 differently.
-    if u16_le(header, 34) != 0 {
-        return Err(format!(
-            "{}: multi-disk ZIP entries are unsupported",
-            entry.name
-        ));
-    }
+    check_zip_cd_header(header, &entry.name)?;
     check_zip_extra(extra, &entry.name, archive_name)?;
     if [entry.comp_size, entry.uncomp_size, entry.local_off].contains(&u32::MAX) {
         return Err(format!(
@@ -175,6 +153,30 @@ pub(super) fn check_zip_cd_entry(
         ));
     }
     check_zip_flags(entry.flags, entry.method, &entry.name)
+}
+
+/// Refuse, in a central directory entry's 46-byte fixed header, a made-by
+/// host other than MS-DOS (0) or Unix (3), whose attributes 7-Zip reads by
+/// that host's rules; a version needed above 2.0 (deflate), which UnZip skips
+/// from 4.6 and which nothing accepted here needs; and a disk number other
+/// than 0, which 7-Zip reads differently.
+pub(crate) fn check_zip_cd_header(header: &[u8], name: &str) -> Result<()> {
+    let host = header[5];
+    if host != 0 && host != 3 {
+        return Err(format!(
+            "{name}: ZIP made-by host {host} is unsupported; release archives use 0 (MS-DOS) or 3 (Unix)"
+        ));
+    }
+    if header[6] > 20 || header[7] != 0 {
+        return Err(format!(
+            "{name}: ZIP version needed {:#06x} is unsupported; release archives need 2.0 or lower",
+            u16_le(header, 6)
+        ));
+    }
+    if u16_le(header, 34) != 0 {
+        return Err(format!("{name}: multi-disk ZIP entries are unsupported"));
+    }
+    Ok(())
 }
 
 pub(crate) fn check_zip_flags(flag: u16, method: u16, name: &str) -> Result<()> {
