@@ -117,6 +117,10 @@ fn expected_calls() -> BTreeMap<&'static str, Vec<String>> {
             binary_release_calls(),
         ),
         (
+            ".github/workflows/release-binary-preflight.yml",
+            binary_release_calls()[1..3].to_vec(),
+        ),
+        (
             ".github/workflows/release-python.yml",
             python_release_calls(),
         ),

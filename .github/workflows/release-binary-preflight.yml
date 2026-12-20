@@ -1,0 +1,108 @@
+name: Reusable Rust binary release preflight
+
+# The manifest check release-binary.yml runs in its build job, without a tag,
+# a build or a release. Call it from pull request and main CI with the release
+# caller's inputs, so a Cargo.toml publish setting, package version or binary
+# that the release would refuse fails before anyone tags. release-binary.yml
+# still runs the same check on the tag.
+
+on:
+  workflow_call:
+    inputs:
+      artifact-stem:
+        description: Lower-case hyphenated stem used for all release assets.
+        required: true
+        type: string
+      crate-registry:
+        description: Registry declared by the crate manifest. Use crates-io or none.
+        required: false
+        type: string
+        default: none
+      binary:
+        description: >-
+          Cargo binary targets to ship, separated by spaces: each the package's
+          own name or a declared [[bin]]. Defaults to the artifact stem.
+        required: false
+        type: string
+        default: ""
+      source-directory:
+        description: Tracked crate directory containing Cargo.toml and VERSION.
+        required: false
+        type: string
+        default: .
+      tag-prefix:
+        description: Optional lower-case hyphenated namespace for the release tag.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    timeout-minutes: 10
+    name: check the release manifest
+    # Pinned with release-binary.yml's build job, whose check this repeats.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the consumer source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: consumer
+          persist-credentials: false
+
+      - name: Check out release-policy at the calling pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/release-policy
+          ref: ${{ job.workflow_sha }}
+          path: policy
+          persist-credentials: false
+
+      - name: Require an immutable policy pin
+        env:
+          MODULE_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "job.workflow_sha is not a 40-hex policy commit" >&2; exit 1; }
+          test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"
+
+      - name: Validate the component release inputs
+        id: inputs
+        env:
+          SOURCE_DIRECTORY: ${{ inputs.source-directory }}
+          TAG_PREFIX: ${{ inputs.tag-prefix }}
+        working-directory: consumer
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+
+      - name: Check the Cargo manifest against the release inputs
+        env:
+          ARTIFACT_STEM: ${{ inputs.artifact-stem }}
+          BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
+          SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
+        working-directory: consumer
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          { read -r stem; read -r version; } < <(
+            "$rp" gates archive-metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY" | tr -d '\r'
+          )
+          binary="${BINARY:-$stem}"
+          "$rp" binary-release cargo-package \
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY"
