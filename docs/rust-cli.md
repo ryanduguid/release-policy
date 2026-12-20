@@ -445,7 +445,10 @@ unchanged except where a difference below says otherwise.
   rather than fixed `/tmp/*` paths, the main-branch check calls
   `gates_github::main_contains` in-process instead of re-sourcing
   `scripts/gates.sh`, and a hidden `--delay-ms` override lets tests avoid 5 s
-  retry waits.
+  retry waits. `publish-binaries` also takes `--extra-asset NAME`, once per
+  extra asset in `SOURCE_PATH/dist`, which the scripts never had: it uploads
+  each after the fixed assets only if it is a plain, new, non-empty regular
+  file whose digest `SHA256SUMS` lists, and refuses the release otherwise.
 - `audit-lockfiles`, `audit-binaries`, `audit-binary-canaries`,
   `admitted-linkage` and `audit-python-deps` replace the retired audit shell
   scripts, preserving their arguments, `64` usage/semantic-refusal exit codes,

@@ -11,6 +11,7 @@ mod flow_tests;
 #[cfg(test)]
 mod tests;
 
+use assets::push_extra_assets;
 use assets::valid_asset_token;
 pub use assets::{Asset, collect_assets};
 pub use flow::{run, run_with};
@@ -51,6 +52,8 @@ pub struct Params<'a> {
     pub version: &'a str,
     pub source_path: &'a Path,
     pub source_directory: &'a str,
+    /// Binary releases only: further assets in `dist`, each listed in `SHA256SUMS`.
+    pub extra_assets: &'a [String],
 }
 
 pub struct Config {

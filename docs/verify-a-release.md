@@ -6,6 +6,10 @@ provenance to every release; some show an 'SLSA 3' badge, and
 is and is not established. These steps check a downloaded asset with a current
 [GitHub CLI](https://cli.github.com/). They
 prove where and how the asset was built, not that its contents are correct.
+For an extra asset of a binary release they prove less: only that the release
+workflow received those bytes from an artefact of the same run. The caller's
+job produced that file under its own control, and it had no SBOM, audit,
+linkage or reproducibility check.
 
 To check and install a Rust binary release in one command instead, see
 [Installing a release](binary-consumers.md#installing-a-release).

@@ -12,6 +12,7 @@ publishes a fixed asset set under one signer identity.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -59,8 +60,17 @@ HANDOFF = {
 RUSTSEC_AUDIT = ROOT / "src" / "audit" / "rustsec.rs"
 CANARY_AUDIT = ROOT / "src" / "audit" / "canaries.rs"
 CARGO_AUDIT = "0.23.0"
-INPUTS = ("artifact-stem", "crate-registry", "binary", "data-files", "source-directory", "tag-prefix",
-          "required-checks", "dry-run")
+INPUTS = ("artifact-stem", "crate-registry", "binary", "data-files", "extra-assets-artifact",
+          "extra-assets", "source-directory", "tag-prefix", "required-checks", "dry-run")
+# The fixed assets `binary-release assets` lists for stem tool at 1.2.3.
+FIXED_ASSETS = tuple(f"tool-1.2.3{suffix}" for suffix in HANDOFF.values())
+EXTRA_STEPS = (
+    "Download the caller's extra release assets",
+    "Validate and stage the caller's extra release assets",
+    "Write and verify the exact release asset inventory",
+    "Attest release asset provenance",
+    "Verify provenance and SBOM attestations before publication",
+)
 
 
 class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
@@ -570,6 +580,203 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             fail_res = subprocess.run([bash, str(publish_gate_script)], cwd=consumer,
                                       env=env, capture_output=True, text=True)
             self.assertNotEqual(0, fail_res.returncode)
+
+    def test_extra_assets_reach_scripts_only_through_the_environment(self) -> None:
+        # No run block interpolates an expression: inputs and outputs arrive as
+        # environment variables.
+        for script in re.findall(r"(?m)^ +run: (.*(?:\n(?: {10}.*|))*)", self.workflow):
+            self.assertNotIn("${{", script)
+        self.assertEqual(2, self.workflow.count("EXTRA_ASSETS: ${{ inputs.extra-assets }}\n"))
+        self.assertEqual(2, self.workflow.count("inputs.extra-assets }}"))
+        self.assertEqual(4, self.workflow.count("inputs.extra-assets-artifact"))
+        for job_name in ("checks", "build", "admit"):
+            with self.subTest(job=job_name):
+                self.assertNotIn("extra-asset", self.job(job_name))
+                self.assertNotIn("steps.extra.", self.job(job_name))
+        publish, dry_run = self.job("publish"), self.job("dry-run")
+        for name in EXTRA_STEPS:
+            with self.subTest(step=name):
+                self.assertEqual(self.step_body(publish, name), self.step_body(dry_run, name))
+        download = self.step(publish, "Download the caller's extra release assets")
+        self.assertIn("if: ${{ inputs.extra-assets-artifact != '' }}\n", download)
+        self.assertIn(
+            "uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n",
+            download)
+        self.assertIn("name: ${{ inputs.extra-assets-artifact }}\n", download)
+        self.assertIn("path: ${{ runner.temp }}/extra\n", download)
+        # The inventory and verification in both jobs, and the publication.
+        self.assertEqual(5, self.workflow.count("EXTRA_NAMES: ${{ steps.extra.outputs.names }}\n"))
+        self.assertEqual(2, self.workflow.count("${{ steps.extra.outputs.subjects }}\n"))
+        for job in (publish, dry_run):
+            self.assert_in_order(job, "Require each binary SBOM to list the package", *EXTRA_STEPS)
+
+    def step_body(self, job: str, name: str) -> str:
+        """The step without the comment lines that introduce the next one."""
+        return re.sub(r"(?:\n+      #.*)+\n*$", "\n", self.step(job, name))
+
+    def extra_workspace(self) -> tuple[Path, dict[str, str]]:
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("bash required")
+        self.bash = bash
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "policy" / "scripts").mkdir(parents=True)
+        (root / "policy" / "scripts" / "gates.sh").write_text(
+            f'. "{(ROOT / "scripts" / "gates.sh").as_posix()}"\n'
+            'release_policy_bin() { printf "%s\\n" "$FAKE_RP"; }\n', encoding="utf-8")
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        listing = "".join(f"  echo {name}\n" for name in FIXED_ASSETS)
+        for name, body in (
+            ("rp", f'if [ "$1 $2" = "binary-release assets" ]; then\n{listing}'
+                   'elif [ "$1 $2" = "help publish-binaries" ]; then\n'
+                   '  echo "${RP_HELP-      --extra-asset <NAME>}"\n'
+                   'elif [ "$1" = publish-binaries ]; then printf "%s\\n" "$@" > "$RP_ARGS"\n'
+                   'else exit 9; fi\n'),
+            ("gh", 'printf "%s\\n" "$*" >> "$GH_CALLS"\n'),
+        ):
+            (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}", encoding="utf-8")
+            (bin_dir / name).chmod(0o755)
+        dist = root / "consumer" / "dist"
+        dist.mkdir(parents=True)
+        for name in FIXED_ASSETS:
+            (dist / name).write_bytes(name.encode() + b"\n")
+        (root / "temp").mkdir()
+        env = {
+            **os.environ,
+            "PATH": os.pathsep.join((str(bin_dir), str(Path(bash).parent), os.environ["PATH"])),
+            "GITHUB_WORKSPACE": root.as_posix(),
+            "RUNNER_TEMP": (root / "temp").as_posix(),
+            "GITHUB_OUTPUT": (root / "output").as_posix(),
+            "FAKE_RP": (bin_dir / "rp").as_posix(),
+            "RP_ARGS": (root / "rp-args").as_posix(),
+            "GH_CALLS": (root / "gh-calls").as_posix(),
+            "SOURCE_PATH": (root / "consumer").as_posix(),
+            "SOURCE_DIRECTORY": ".",
+            "STEM": "tool",
+            "VERSION": "1.2.3",
+            "ARTIFACT_STEM": "tool",
+            "RELEASE_VERSION": "1.2.3",
+            "RELEASE_TAG": "v1.2.3",
+            "EXPECTED_COMMIT": "a" * 40,
+            "MODULE_SHA": "b" * 40,
+            "COMMIT": "a" * 40,
+            "SOURCE_REF": "refs/tags/v1.2.3",
+            "GITHUB_REPOSITORY": "owner/tool",
+        }
+        return root, env
+
+    def run_publish_step(self, name: str, env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        script = self.step(self.job("publish"), name).split("        run: |\n", 1)[1]
+        return subprocess.run(  # nosec B603 B607  # nosemgrep
+            [self.bash, "-c", re.sub(r"(?m)^ {10}", "", script)],
+            cwd=cwd, env=env, check=False, capture_output=True, text=True)
+
+    def stage_and_publish(self, root: Path, env: dict[str, str], extra: str) -> dict[str, str]:
+        staged = self.run_publish_step(
+            "Validate and stage the caller's extra release assets", {**env, "EXTRA_ASSETS": extra}, root)
+        self.assertEqual(0, staged.returncode, staged.stderr)
+        outputs = dict(re.findall(r"(?m)^(\w+)<<extra-assets:end\n((?:.*\n)*?)extra-assets:end$",
+                                  (root / "output").read_text(encoding="utf-8")))
+        self.assertEqual({"names", "subjects"}, set(outputs))
+        env = {**env, "EXTRA_NAMES": outputs["names"].rstrip("\n")}
+        for name in ("Write and verify the exact release asset inventory",
+                     "Verify provenance and SBOM attestations before publication"):
+            result = self.run_publish_step(name, env, root / "consumer")
+            self.assertEqual(0, result.returncode, result.stderr)
+        result = self.run_publish_step("Create, inspect and publish the immutable release", env, root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        return outputs
+
+    @staticmethod
+    def sums(root: Path, names: tuple[str, ...]) -> tuple[str, str]:
+        """The expected and the written SHA256SUMS, in text mode."""
+        dist = root / "consumer" / "dist"
+        expected = "".join(f"{hashlib.sha256((dist / n).read_bytes()).hexdigest()}  {n}\n" for n in names)
+        # sha256sum on Windows marks binary mode with '*'.
+        return expected, (dist / "SHA256SUMS").read_text(encoding="utf-8").replace(" *", "  ")
+
+    def test_without_extra_assets_the_release_is_unchanged(self) -> None:
+        root, env = self.extra_workspace()
+        self.assertEqual({"names": "", "subjects": ""}, self.stage_and_publish(root, env, ""))
+        dist = root / "consumer" / "dist"
+        self.assertEqual(sorted([*FIXED_ASSETS, "SHA256SUMS"]), sorted(p.name for p in dist.iterdir()))
+        self.assertEqual(*self.sums(root, FIXED_ASSETS))
+        # The 6 positional arguments only, as before.
+        self.assertEqual(
+            ["publish-binaries", "v1.2.3", "a" * 40, "tool", "1.2.3", env["SOURCE_PATH"], "."],
+            (root / "rp-args").read_text(encoding="utf-8").splitlines())
+        checked = {line.split()[2] for line in (root / "gh-calls").read_text(encoding="utf-8").splitlines()}
+        self.assertEqual({f"dist/{n}" for n in (*FIXED_ASSETS, "SHA256SUMS")}, checked)
+        # The fixed subjects, then the empty subjects output, a blank line the
+        # attest action skips.
+        provenance = self.step_body(self.job("publish"), "Attest release asset provenance")
+        lines = provenance.split("subject-path: |\n", 1)[1].rstrip("\n").splitlines()
+        self.assertEqual("            ${{ steps.extra.outputs.subjects }}", lines[-1])
+        self.assertEqual(len(HANDOFF) + 1, len(lines) - 1)
+
+    def test_each_extra_asset_is_hashed_attested_verified_and_attached(self) -> None:
+        root, env = self.extra_workspace()
+        incoming = root / "temp" / "extra"
+        incoming.mkdir()
+        (incoming / "tool.mcpb").write_bytes(b"bundle\n")
+        (incoming / "tool.json").write_bytes(b"{}\n")
+        outputs = self.stage_and_publish(root, env, "tool.mcpb\ntool.json\n")
+        extras = ("tool.mcpb", "tool.json")
+        dist = root / "consumer" / "dist"
+        self.assertEqual("".join(f"{n}\n" for n in extras), outputs["names"])
+        self.assertEqual("".join(f"{env['SOURCE_PATH']}/dist/{n}\n" for n in extras), outputs["subjects"])
+        for name in extras:
+            with self.subTest(name=name):
+                self.assertEqual((incoming / name).read_bytes(), (dist / name).read_bytes())
+        self.assertEqual(*self.sums(root, (*FIXED_ASSETS, *extras)))
+        args = (root / "rp-args").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(["--extra-asset", "tool.mcpb", "--extra-asset", "tool.json"], args[7:])
+        calls = (root / "gh-calls").read_text(encoding="utf-8").splitlines()
+        for name in extras:
+            with self.subTest(name=name):
+                mine = [line for line in calls if line.split()[2] == f"dist/{name}"]
+                self.assertEqual(2, len(mine))
+                self.assertEqual(1, sum("--bundle dist/tool-1.2.3.intoto.jsonl" in line for line in mine))
+                self.assertFalse(any("--predicate-type" in line for line in mine))
+                self.assertTrue(all(f"--signer-digest {'b' * 40}" in line for line in mine))
+
+    def test_a_refused_or_unreported_file_is_never_hashed_or_attached(self) -> None:
+        root, env = self.extra_workspace()
+        incoming = root / "temp" / "extra"
+        incoming.mkdir()
+        (incoming / "tool.mcpb").write_bytes(b"bundle\n")
+        (incoming / "notes.txt").write_bytes(b"unlisted\n")
+        dist = root / "consumer" / "dist"
+        staged = self.run_publish_step("Validate and stage the caller's extra release assets",
+                                       {**env, "EXTRA_ASSETS": "tool.mcpb"}, root)
+        self.assertNotEqual(0, staged.returncode)
+        self.assertFalse((root / "output").exists())
+        self.assertEqual(sorted(FIXED_ASSETS), sorted(p.name for p in dist.iterdir()))
+        # A file in dist that the stage step did not report fails the inventory.
+        (dist / "tool.mcpb").write_bytes(b"bundle\n")
+        inventory = self.run_publish_step("Write and verify the exact release asset inventory",
+                                          {**env, "EXTRA_NAMES": ""}, root / "consumer")
+        self.assertNotEqual(0, inventory.returncode)
+        self.assertFalse((dist / "SHA256SUMS").exists())
+
+    def test_a_pinned_binary_without_extra_asset_refuses_before_attestation(self) -> None:
+        root, env = self.extra_workspace()
+        old = {**env, "RP_HELP": "Usage: release-policy publish-binaries [OPTIONS] <TAG>"}
+        # Without extra assets the pinned binary is not asked.
+        none = self.run_publish_step("Validate and stage the caller's extra release assets",
+                                     {**old, "EXTRA_ASSETS": ""}, root)
+        self.assertEqual(0, none.returncode, none.stderr)
+        (root / "output").unlink()
+        incoming = root / "temp" / "extra"
+        incoming.mkdir()
+        (incoming / "tool.mcpb").write_bytes(b"bundle\n")
+        staged = self.run_publish_step("Validate and stage the caller's extra release assets",
+                                       {**old, "EXTRA_ASSETS": "tool.mcpb"}, root)
+        self.assertNotEqual(0, staged.returncode)
+        self.assertIn("the pinned release-policy binary has no publish-binaries --extra-asset",
+                      staged.stderr)
+        self.assertFalse((root / "output").exists())
 
     def test_direct_test_entry_point_loads(self) -> None:
         result = subprocess.run(  # nosec B603  # nosemgrep

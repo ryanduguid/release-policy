@@ -48,6 +48,14 @@
   attestation covers those files and is created after them. To verify a
   downloaded asset against the bundle instead of GitHub's attestation API,
   follow [verify-a-release.md](verify-a-release.md).
+- A binary release may also carry extra assets, which the caller's own job
+  produced under its own control and handed over as an artefact of the same
+  run. Each is listed in `SHA256SUMS` and is a provenance subject, but the
+  signed identity means less for it than for a fixed asset. For a fixed asset
+  it means this policy's own jobs built, checked and audited the file; for an
+  extra asset it means only that `release-binary.yml` received those bytes
+  from an artefact of the same run. An extra asset had no SBOM, audit, linkage
+  or reproducibility check.
 
 - Draft creation and asset upload are bound to the returned numeric release ID.
   A pre-publication failure deletes only that exact current-run draft; a
@@ -107,9 +115,11 @@ unverified:
   audit has inspected them against it.
 
 The same account maintains this repository and its consumers, so the reusable
-workflow isolates a build from its caller, not from that maintainer. A build
-level says how an artefact was built, not that its source was reviewed or is
-correct.
+workflow isolates a build from its caller, not from that maintainer. It does
+not build a binary release's extra assets at all: the caller's job produced
+them under its own control, so none of the points above covers how they were
+built. A build level says how an artefact was built, not that its source was
+reviewed or is correct.
 
 Verification is a separate step and does not change a build level. To check that
 the expected workflow signed an asset, use `--signer-workflow`, as

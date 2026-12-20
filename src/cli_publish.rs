@@ -18,6 +18,15 @@ pub(super) struct PublishArgs {
     delay_ms: Option<u64>,
 }
 
+#[derive(Args)]
+pub(super) struct BinariesArgs {
+    #[command(flatten)]
+    publish: PublishArgs,
+    /// A further asset in SOURCE_PATH/dist, uploaded only if SHA256SUMS lists its digest
+    #[arg(long = "extra-asset", value_name = "NAME")]
+    extra_assets: Vec<String>,
+}
+
 #[derive(Subcommand)]
 pub(super) enum PublishCommand {
     /// Publish one already-gated source-archive release (scripts/publish_archives.sh)
@@ -25,7 +34,7 @@ pub(super) enum PublishCommand {
     Archives(PublishArgs),
     /// Publish one already-gated Rust binary release (scripts/publish_binaries.sh)
     #[command(name = "publish-binaries", alias = "publish_binaries")]
-    Binaries(PublishArgs),
+    Binaries(BinariesArgs),
     /// Publish one already-gated Python candidate release (scripts/publish_python.sh)
     #[command(name = "publish-python", alias = "publish_python")]
     Python(PublishArgs),
@@ -33,10 +42,10 @@ pub(super) enum PublishCommand {
 
 impl PublishCommand {
     pub(super) fn execute(self) -> release_policy::Result<()> {
-        let (family, args) = match self {
-            Self::Archives(args) => (Family::Archives, args),
-            Self::Binaries(args) => (Family::Binaries, args),
-            Self::Python(args) => (Family::Python, args),
+        let (family, args, extra_assets) = match self {
+            Self::Archives(args) => (Family::Archives, args, Vec::new()),
+            Self::Binaries(args) => (Family::Binaries, args.publish, args.extra_assets),
+            Self::Python(args) => (Family::Python, args, Vec::new()),
         };
         let delay = args.delay_ms.map_or(DEFAULT_DELAY, Duration::from_millis);
         publish::run(
@@ -48,6 +57,7 @@ impl PublishCommand {
                 version: &args.version,
                 source_path: &args.source_path,
                 source_directory: &args.source_directory,
+                extra_assets: &extra_assets,
             },
             delay,
         )

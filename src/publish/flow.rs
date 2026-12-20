@@ -6,8 +6,8 @@
 use super::{
     API_VERSION, Asset, Cmd, Config, MainCheck, Params, Sleep, append_summary, check_owner_name,
     cleanup_current_draft, collect_assets, get_release, is_release_identity, notes_match,
-    parse_json, release_digests, remote_tag_commit, retry, run_checked, system_run,
-    validate_params, verify_command,
+    parse_json, push_extra_assets, release_digests, remote_tag_commit, retry, run_checked,
+    system_run, validate_params, verify_command,
 };
 use crate::{Result, common::*, gates_github, py};
 use serde_json::Value;
@@ -330,11 +330,17 @@ fn publish_flow(
     check_main: &mut MainCheck,
     sleep: &mut Sleep,
 ) -> Result<()> {
-    let assets = collect_assets(
+    let mut assets = collect_assets(
         params.family,
         params.source_path,
         params.stem,
         params.version,
+    )?;
+    push_extra_assets(
+        &mut assets,
+        &params.source_path.join("dist"),
+        params.version,
+        params.extra_assets,
     )?;
     let (notes, _temp, create_path) = prepare_create_payload(params.source_path, params.tag)?;
     let id = create_and_settle_draft(params, config, state, &notes, &create_path, cmd, sleep)?;

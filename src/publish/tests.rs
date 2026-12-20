@@ -111,6 +111,7 @@ pub(super) fn params_for<'a>(family: Family, source_path: &'a Path) -> Params<'a
         version: "1.2.3",
         source_path,
         source_directory: ".",
+        extra_assets: &[],
     }
 }
 
@@ -368,4 +369,214 @@ fn non_utf8_unrelated_entry_does_not_block_valid_archives() {
     let listed =
         collect_assets(Family::Archives, &archives.consumer(), "example", "1.2.3").unwrap();
     assert_eq!(listed.len(), 7);
+}
+
+fn extra_fixture() -> (Fixture, PathBuf) {
+    let fix = Fixture::new(Family::Binaries);
+    let dist = fix.consumer().join("dist");
+    std::fs::write(dist.join("example.mcpb"), b"bundle\n").unwrap();
+    std::fs::write(dist.join("empty.mcpb"), b"").unwrap();
+    std::fs::write(dist.join("unlisted.mcpb"), b"unlisted\n").unwrap();
+    std::fs::create_dir(dist.join("dir.mcpb")).unwrap();
+    let sums = format!(
+        "{}  example.mcpb\n{}  empty.mcpb\n",
+        sha256(b"bundle\n"),
+        sha256(b"")
+    );
+    std::fs::write(dist.join("SHA256SUMS"), sums).unwrap();
+    (fix, dist)
+}
+
+/// Writes `name` into `dist` where the filesystem allows and lists its digest
+/// in `SHA256SUMS`, so that only the name rule can refuse it.
+fn list_extra(dist: &Path, name: &str) {
+    if name.is_empty() || name.contains(['/', '\\']) {
+        return;
+    }
+    let path = dist.join(name);
+    if !path.exists() {
+        let _ = std::fs::write(&path, b"extra\n");
+    }
+    if let Ok(bytes) = std::fs::read(&path) {
+        let mut sums = std::fs::read_to_string(dist.join("SHA256SUMS")).unwrap();
+        sums.push_str(&format!("{}  {name}\n", sha256(&bytes)));
+        std::fs::write(dist.join("SHA256SUMS"), sums).unwrap();
+    }
+}
+
+#[test]
+fn extra_assets_follow_the_fixed_assets_only_when_sha256sums_lists_them() {
+    let (fix, dist) = extra_fixture();
+    let longest = format!("{}.mcpb", "a".repeat(123));
+    list_extra(&dist, &longest);
+    let fixed = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
+    let mut assets = fixed.clone();
+    push_extra_assets(&mut assets, &dist, "1.2.3", &[]).unwrap();
+    assert_eq!(assets, fixed);
+    push_extra_assets(
+        &mut assets,
+        &dist,
+        "1.2.3",
+        &["example.mcpb".to_owned(), longest.clone()],
+    )
+    .unwrap();
+    assert_eq!(assets[..fixed.len()], fixed[..]);
+    let extra = &assets[fixed.len()];
+    assert_eq!(
+        (
+            assets.len(),
+            extra.name.as_str(),
+            extra.media_type,
+            extra.label.as_deref(),
+            assets[fixed.len() + 1].name.as_str()
+        ),
+        (
+            fixed.len() + 2,
+            "example.mcpb",
+            "application/octet-stream",
+            None,
+            longest.as_str()
+        )
+    );
+}
+
+#[test]
+fn extra_assets_refuse_names_by_the_name_rule() {
+    let too_long = format!("{}.mcpb", "a".repeat(124));
+    for names in [
+        vec!["SHA256SUMS"],
+        vec!["sha256sums"],
+        vec!["example-1.2.3.intoto.jsonl"],
+        vec!["EXAMPLE-1.2.3.zip"],
+        vec!["example.mcpb", "example.mcpb"],
+        vec!["example.mcpb", "EXAMPLE.mcpb"],
+        vec![""],
+        vec!["-example.mcpb"],
+        vec![".example.mcpb"],
+        vec!["a..mcpb"],
+        vec!["dir/example.mcpb"],
+        vec!["/example.mcpb"],
+        vec!["*.mcpb"],
+        vec!["example mcpb"],
+        vec!["example;mcpb"],
+        vec!["example.mcpb."],
+        vec![too_long.as_str()],
+        vec!["other-1.2.3-x86_64-unknown-linux-musl.tar.gz"],
+        vec!["other-1.2.3-aarch64-pc-windows-msvc.zip"],
+    ] {
+        let (fix, dist) = extra_fixture();
+        let fixed = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
+        for name in &names {
+            list_extra(&dist, name);
+        }
+        let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        let err = push_extra_assets(&mut fixed.clone(), &dist, "1.2.3", &names).unwrap_err();
+        assert!(
+            err.contains("invalid or repeated extra asset name"),
+            "{names:?}: {err}"
+        );
+    }
+}
+
+#[test]
+fn extra_assets_refuse_missing_empty_irregular_or_unlisted_files() {
+    let (fix, dist) = extra_fixture();
+    let fixed = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
+    for name in ["missing.mcpb", "empty.mcpb", "dir.mcpb", "unlisted.mcpb"] {
+        let mut assets = fixed.clone();
+        assert!(
+            push_extra_assets(&mut assets, &dist, "1.2.3", &[name.to_owned()]).is_err(),
+            "{name}"
+        );
+    }
+    // Bytes changed after SHA256SUMS was written are never uploaded.
+    std::fs::write(dist.join("example.mcpb"), b"changed\n").unwrap();
+    let example = ["example.mcpb".to_owned()];
+    let err = push_extra_assets(&mut fixed.clone(), &dist, "1.2.3", &example).unwrap_err();
+    assert!(err.contains("does not match its SHA256SUMS line"), "{err}");
+    std::fs::remove_file(dist.join("SHA256SUMS")).unwrap();
+    assert!(push_extra_assets(&mut fixed.clone(), &dist, "1.2.3", &example).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn extra_asset_symlink_is_refused() {
+    let (fix, dist) = extra_fixture();
+    std::os::unix::fs::symlink(dist.join("example.mcpb"), dist.join("link.mcpb")).unwrap();
+    let mut sums = std::fs::read_to_string(dist.join("SHA256SUMS")).unwrap();
+    sums.push_str(&format!("{}  link.mcpb\n", sha256(b"bundle\n")));
+    std::fs::write(dist.join("SHA256SUMS"), sums).unwrap();
+    let mut assets = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
+    let err =
+        push_extra_assets(&mut assets, &dist, "1.2.3", &["link.mcpb".to_owned()]).unwrap_err();
+    assert!(err.contains("not a non-empty regular file"), "{err}");
+}
+
+/// Publishes `extra` through a fake `gh` that answers the tag check, the
+/// draft creation and each upload, refusing every later call. Returns the
+/// result and each upload's content type and URL.
+fn publish_with_extras(fix: &Fixture, extra: &[String]) -> (Result<()>, Vec<String>) {
+    let consumer = fix.consumer();
+    let created = json!({"id": 7, "tag_name": "v1.2.3", "name": "v1.2.3", "draft": true,
+               "prerelease": false, "body": "Release notes.\n"})
+    .to_string();
+    let mut calls = Vec::new();
+    let mut gh = |program: &str, args: &[&str]| {
+        calls.push(args.join(" "));
+        if program == "git" {
+            return ok(&format!("{SHA1}\trefs/tags/v1.2.3^{{}}\n"));
+        }
+        if args
+            .iter()
+            .any(|a| a.starts_with("https://uploads.github.com/"))
+        {
+            return ok("");
+        }
+        if args
+            .last()
+            .is_some_and(|a| a.ends_with("create-release.json"))
+        {
+            return ok(&created);
+        }
+        fail_code(1)
+    };
+    let params = Params {
+        extra_assets: extra,
+        ..params_for(Family::Binaries, &consumer)
+    };
+    let result = run_with(
+        &params,
+        &fix.config(),
+        &mut gh,
+        &mut nop_main,
+        &mut nop_sleep,
+    );
+    (result, calls)
+}
+
+#[test]
+fn publish_binaries_refuses_an_unlisted_extra_asset_before_any_call() {
+    let (fix, _dist) = extra_fixture();
+    let (result, calls) = publish_with_extras(&fix, &["unlisted.mcpb".to_owned()]);
+    let err = result.unwrap_err();
+    assert!(err.contains("does not match its SHA256SUMS line"), "{err}");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn publish_binaries_uploads_extra_assets_after_the_fixed_ones() {
+    let (fix, _dist) = extra_fixture();
+    let (result, calls) = publish_with_extras(&fix, &["example.mcpb".to_owned()]);
+    assert!(result.is_err());
+    let uploads: Vec<&String> = calls
+        .iter()
+        .filter(|c| c.contains("https://uploads.github.com/"))
+        .collect();
+    assert_eq!(uploads.len(), 18, "{uploads:?}");
+    let last = uploads[17];
+    assert!(
+        last.contains("Content-Type: application/octet-stream "),
+        "{last}"
+    );
+    assert!(last.contains("/assets?name=example.mcpb "), "{last}");
 }

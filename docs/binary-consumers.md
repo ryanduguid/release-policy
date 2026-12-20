@@ -63,6 +63,66 @@ same meaning as there: the named checks must have succeeded on `main` for the
 exact release commit before anything is built. A tool that uses the network
 names its TLS and DNS tests here; the release workflow cannot know them.
 
+`extra-assets` adds files that the release workflow receives from an artefact
+uploaded earlier in the same run, such as an MCP bundle that a job of your own
+produced. Upload them as one artefact and name it in `extra-assets-artifact`;
+list each file name, one per line, in `extra-assets`. The files must sit at
+the artefact's root. A per-attempt artefact name, such as one ending in
+`${{ github.run_attempt }}`, stops a re-run picking up an earlier attempt's
+artefact:
+
+    jobs:
+      bundle:
+        permissions:
+          contents: read
+        runs-on: ubuntu-24.04
+        steps:
+          # Check out, then build dist/example-tool.mcpb.
+          - uses: actions/upload-artifact@<full-40-char-commit-sha> # v7
+            with:
+              name: example-tool-mcpb-${{ github.run_attempt }}
+              path: dist/example-tool.mcpb
+              if-no-files-found: error
+      release:
+        needs: bundle
+        permissions:
+          actions: read
+          attestations: write
+          contents: write
+          id-token: write
+        uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@<full-40-char-commit-sha>
+        with:
+          artifact-stem: example-tool
+          extra-assets-artifact: example-tool-mcpb-${{ github.run_attempt }}
+          extra-assets: |
+            example-tool.mcpb
+          required-checks: |
+            .github/workflows/ci.yml: test
+
+The publisher treats them as untrusted input and runs none of them. Before
+anything is hashed or uploaded it refuses the release unless each name is a
+plain file name (letters, digits, `.`, `_` and `-`, starting with a letter or
+digit, without `..`, not ending in `.` and at most 128 characters long) that
+repeats no other and no fixed asset, ignoring case. A name must not end like
+a target archive (`-<version>-<target>.tar.gz` or `.zip`), the ending by which
+the installers find an archive, and the artefact must hold exactly the listed
+files, each non-empty and regular. Each one is then listed in
+`SHA256SUMS`, is a subject of the provenance attestation and is attached
+before publication, and `publish-binaries` uploads it only while its bytes
+match its `SHA256SUMS` line.
+
+That attestation means less for an extra asset than for a fixed one. For a
+fixed asset it shows that this policy's own jobs built, checked and audited
+the file. For an extra asset it shows only that this workflow received those
+bytes from an artefact of the same run: your job produced the file under its
+own control, and it had no SBOM, audit, linkage or reproducibility check.
+
+Both inputs are empty by default, which leaves the release unchanged. They
+need a policy commit whose `scripts/gates.sh` pins a `release-policy` release
+with `publish-binaries --extra-asset`, the first after v0.16.0. With an
+earlier pin, a release or dry run that sets them fails as soon as the extra
+assets are validated, before anything is hashed, attested or uploaded.
+
 ## What the component must provide
 
 - A tracked `VERSION` file with one `MAJOR.MINOR.PATCH` line, equal to the tag
@@ -185,7 +245,7 @@ before this change, leave it unset.
    SBOMs or repeat the linkage check and the audit, so for these it relies on
    the admit job.
 
-The release holds 17 assets, for `<stem>-<version>`:
+The release holds 17 assets, for `<stem>-<version>`, and any extra assets:
 
 | Asset | Contents |
 | --- | --- |
@@ -197,8 +257,11 @@ The release holds 17 assets, for `<stem>-<version>`:
 | `-aarch64-apple-darwin.tar.gz`, `-aarch64-apple-darwin.spdx.json` | macOS arm64 executables, data files, documents and SBOM |
 | `-x86_64-pc-windows-msvc.zip`, `-x86_64-pc-windows-msvc.spdx.json` | Windows x86_64 executables, data files, documents and SBOM |
 | `-aarch64-pc-windows-msvc.zip`, `-aarch64-pc-windows-msvc.spdx.json` | Windows arm64 executables, data files, documents and SBOM |
-| `SHA256SUMS` | digests of the 15 assets above |
+| `SHA256SUMS` | digests of the 15 assets above and of each extra asset |
 | `.intoto.jsonl` | signed provenance bundle |
+
+Each file `extra-assets` lists is a further asset under its own name, without
+an SBOM attestation.
 
 `SHA256SUMS` does not list the bundle, because the attestation covers
 `SHA256SUMS` and is created after it. Each archive also has an SBOM
