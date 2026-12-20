@@ -183,9 +183,8 @@ pub(super) fn push_extra_assets(out: &mut Vec<Asset>, dist: &Path, names: &[Stri
     if names.is_empty() {
         return Ok(());
     }
-    let sums_path = dist.join("SHA256SUMS");
-    let sums = String::from_utf8(read_bytes(&sums_path)?)
-        .map_err(|_| format!("{} is not UTF-8", sums_path.display()))?;
+    // A line holding a byte that is not UTF-8 matches no expected line.
+    let sums = String::from_utf8_lossy(&read_bytes(&dist.join("SHA256SUMS"))?).into_owned();
     for name in names {
         if !valid_asset_token(name)
             || !name.starts_with(|c: char| c.is_ascii_alphanumeric())
