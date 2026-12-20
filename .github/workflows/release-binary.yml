@@ -933,7 +933,13 @@ jobs:
           listing="$("$rp" binary-release assets \
             --stem "$STEM" --version "$VERSION")"
           names="$(stage_extra_assets "$RUNNER_TEMP/extra" "$SOURCE_PATH/dist" "$EXTRA_ASSETS" \
-            "$listing"$'\n'SHA256SUMS$'\n'"$STEM-$VERSION.intoto.jsonl")"
+            "$listing"$'\n'SHA256SUMS$'\n'"$STEM-$VERSION.intoto.jsonl" "$VERSION")"
+          # Refuse before anything is attested when the pinned binary could
+          # not upload the extra assets.
+          [[ -z "$names" || "$("$rp" help publish-binaries)" == *--extra-asset* ]] || {
+            echo "the pinned release-policy binary has no publish-binaries --extra-asset" >&2
+            exit 1
+          }
           # Names are plain file names: none holds the delimiter's colon or a
           # glob, comma or quote that would change the attestation subjects.
           {
@@ -1450,7 +1456,13 @@ jobs:
           listing="$("$rp" binary-release assets \
             --stem "$STEM" --version "$VERSION")"
           names="$(stage_extra_assets "$RUNNER_TEMP/extra" "$SOURCE_PATH/dist" "$EXTRA_ASSETS" \
-            "$listing"$'\n'SHA256SUMS$'\n'"$STEM-$VERSION.intoto.jsonl")"
+            "$listing"$'\n'SHA256SUMS$'\n'"$STEM-$VERSION.intoto.jsonl" "$VERSION")"
+          # Refuse before anything is attested when the pinned binary could
+          # not upload the extra assets.
+          [[ -z "$names" || "$("$rp" help publish-binaries)" == *--extra-asset* ]] || {
+            echo "the pinned release-policy binary has no publish-binaries --extra-asset" >&2
+            exit 1
+          }
           # Names are plain file names: none holds the delimiter's colon or a
           # glob, comma or quote that would change the attestation subjects.
           {

@@ -1280,14 +1280,14 @@ run_case "failed download preserves failure without unbound tmp_dir and cleans s
 # The reserved names are the fixed assets, SHA256SUMS and the provenance
 # bundle. A refused list must leave dist empty: nothing is staged unless all
 # pass.
-EXTRA_RESERVED=$'tool-1.2.3.zip\ntool-1.2.3-x86_64-pc-windows-msvc.zip\nSHA256SUMS\ntool-1.2.3.intoto.jsonl'
+EXTRA_RESERVED=$'tool-1.2.3.zip\ntool-1.2.3-x86_64-pc-windows-msvc.zip\ntool-1.2.3-x86_64-unknown-linux-musl.tar.gz\nSHA256SUMS\ntool-1.2.3.intoto.jsonl'
 extra_case() {
   local expected="$1" names="$2" setup="${3:-}" work printed rc=0
   work="$(mktemp -d)"
   mkdir -p "$work/in" "$work/dist"
   printf 'bundle\n' > "$work/in/tool.mcpb"
   [ -z "$setup" ] || (cd "$work/in" && "$setup") || { rm -rf "$work"; return 1; }
-  printed="$(stage_extra_assets "$work/in" "$work/dist" "$names" "$EXTRA_RESERVED")" || rc=$?
+  printed="$(stage_extra_assets "$work/in" "$work/dist" "$names" "$EXTRA_RESERVED" 1.2.3)" || rc=$?
   if [ "$expected" = refused ]; then
     [ "$rc" -ne 0 ] && [ -z "$printed" ] && [ -z "$(find "$work/dist" -mindepth 1)" ]
   else
@@ -1307,6 +1307,15 @@ extra_add_directory() { mkdir dir.mcpb; }
 extra_add_unlisted() { printf 'x\n' > notes.txt; }
 extra_add_hidden() { printf 'x\n' > .hidden; }
 extra_add_symlink() { ln -s tool.mcpb link.mcpb && [ -L link.mcpb ]; }
+# Leaves in/ holding exactly each listed name the filesystem allows, so that
+# only a name rule can refuse it.
+extra_add_names() {
+  local name
+  rm -f tool.mcpb
+  while IFS= read -r name; do
+    [[ -z "$name" || "$name" == */* || -e "$name" ]] || printf 'x\n' 2>/dev/null > "$name" || true
+  done <<< "$names"
+}
 
 run_case "extra assets stage exactly the listed file" extra_case tool.mcpb tool.mcpb
 run_case "extra assets skip blank lines and keep the listed order" \
@@ -1316,18 +1325,30 @@ run_case "no extra assets and no artefact ignore blank lines" extra_case "" $'\n
 run_case "an artefact with no extra-assets list is refused" extra_case refused ""
 for name in SHA256SUMS sha256sums tool-1.2.3.zip TOOL-1.2.3.INTOTO.JSONL \
     tool-1.2.3-x86_64-pc-windows-msvc.zip; do
-  run_case "an extra asset named like a fixed asset is refused: $name" extra_case refused "$name"
+  run_case "an extra asset named like a fixed asset is refused: $name" \
+    extra_case refused "$name" extra_add_names
 done
-run_case "a repeated extra asset is refused" extra_case refused $'tool.mcpb\ntool.mcpb'
+run_case "a repeated extra asset is refused" extra_case refused $'tool.mcpb\ntool.mcpb' extra_add_names
 run_case "an extra asset repeated in another case is refused" \
-  extra_case refused $'tool.mcpb\nTOOL.mcpb'
+  extra_case refused $'tool.mcpb\nTOOL.mcpb' extra_add_names
 # shellcheck disable=SC2016 # The names are literal, never expanded.
 for name in in/tool.mcpb 'in\tool.mcpb' ../tool.mcpb .. a..mcpb /tmp/tool.mcpb -tool.mcpb \
     .tool.mcpb 'tool*.mcpb' 'tool?.mcpb' 'tool[1].mcpb' 'tool.mcpb;id' 'tool$(id).mcpb' \
     'tool`id`.mcpb' 'tool mcpb' 'tool,mcpb' "tool'.mcpb" 'tool".mcpb' 'tool|id' 'tool&' \
-    'tool>x' '~tool' 'tool!' 'tool#1' 'tool{a,b}' $'tool.mcpb\r' 'tool:mcpb'; do
-  run_case "an unsafe extra asset name is refused: $name" extra_case refused "$name"
+    'tool>x' '~tool' 'tool!' 'tool#1' 'tool{a,b}' $'tool.mcpb\r' 'tool:mcpb' tool.mcpb. \
+    "$(printf 'a%.0s' {1..124}).mcpb"; do
+  run_case "an unsafe extra asset name is refused: $name" extra_case refused "$name" extra_add_names
 done
+for name in other-1.2.3-x86_64-unknown-linux-musl.tar.gz other-1.2.3-x86_64-pc-windows-msvc.zip; do
+  run_case "an extra asset named like a target archive is refused: $name" \
+    extra_case refused "$name" extra_add_names
+done
+extra_longest="$(printf 'a%.0s' {1..123}).mcpb"
+run_case "a 128-character extra asset name is staged" \
+  extra_case "tool.mcpb"$'\n'"$extra_longest" "tool.mcpb"$'\n'"$extra_longest" extra_add_names
+run_case "an archive name for another version is staged" \
+  extra_case $'tool.mcpb\nother-1.2.4-x86_64-unknown-linux-musl.tar.gz' \
+  $'tool.mcpb\nother-1.2.4-x86_64-unknown-linux-musl.tar.gz' extra_add_names
 run_case "a missing extra asset is refused" extra_case refused $'tool.mcpb\nabsent.mcpb'
 run_case "a list without its artefact is refused" extra_case refused tool.mcpb extra_remove_incoming
 run_case "an empty extra asset is refused" extra_case refused $'tool.mcpb\nempty.mcpb' extra_add_empty

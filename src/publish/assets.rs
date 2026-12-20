@@ -176,10 +176,18 @@ fn collect_python_assets(out: &mut Vec<Asset>, base: &str) -> Result<()> {
 }
 
 /// Appends the caller's extra assets after the fixed ones. Each must be a
-/// plain file name that repeats no asset, ignoring case, and a non-empty
-/// regular file whose digest `SHA256SUMS` lists, so nothing is uploaded that
-/// was not hashed and attested with the fixed assets.
-pub(super) fn push_extra_assets(out: &mut Vec<Asset>, dist: &Path, names: &[String]) -> Result<()> {
+/// plain file name of at most 128 bytes, not ending in a dot, that repeats no
+/// asset, ignoring case, and does not end like a target archive
+/// (`-VERSION-TARGET.tar.gz` or `.zip`), the ending by which the installers
+/// find it. Each must also be a non-empty regular file whose digest
+/// `SHA256SUMS` lists, so nothing is uploaded that was not hashed and attested
+/// with the fixed assets.
+pub(super) fn push_extra_assets(
+    out: &mut Vec<Asset>,
+    dist: &Path,
+    version: &str,
+    names: &[String],
+) -> Result<()> {
     if names.is_empty() {
         return Ok(());
     }
@@ -189,7 +197,13 @@ pub(super) fn push_extra_assets(out: &mut Vec<Asset>, dist: &Path, names: &[Stri
         if !valid_asset_token(name)
             || !name.starts_with(|c: char| c.is_ascii_alphanumeric())
             || name.contains("..")
+            || name.ends_with('.')
+            || name.len() > 128
             || out.iter().any(|a| a.name.eq_ignore_ascii_case(name))
+            || BINARY_TARGETS.iter().any(|&(target, is_zip, ..)| {
+                let ext = if is_zip { "zip" } else { "tar.gz" };
+                name.ends_with(&format!("-{version}-{target}.{ext}"))
+            })
         {
             return Err(format!("invalid or repeated extra asset name '{name}'"));
         }

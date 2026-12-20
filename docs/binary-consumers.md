@@ -63,9 +63,13 @@ same meaning as there: the named checks must have succeeded on `main` for the
 exact release commit before anything is built. A tool that uses the network
 names its TLS and DNS tests here; the release workflow cannot know them.
 
-`extra-assets` adds files that an earlier job of your own built in the same
-run, such as an MCP bundle. Upload them as one artefact and name it in
-`extra-assets-artifact`; list each file name, one per line, in `extra-assets`:
+`extra-assets` adds files that the release workflow receives from an artefact
+uploaded earlier in the same run, such as an MCP bundle that a job of your own
+produced. Upload them as one artefact and name it in `extra-assets-artifact`;
+list each file name, one per line, in `extra-assets`. The files must sit at
+the artefact's root. A per-attempt artefact name, such as one ending in
+`${{ github.run_attempt }}`, stops a re-run picking up an earlier attempt's
+artefact:
 
     jobs:
       bundle:
@@ -76,7 +80,7 @@ run, such as an MCP bundle. Upload them as one artefact and name it in
           # Check out, then build dist/example-tool.mcpb.
           - uses: actions/upload-artifact@<full-40-char-commit-sha> # v7
             with:
-              name: example-tool-mcpb
+              name: example-tool-mcpb-${{ github.run_attempt }}
               path: dist/example-tool.mcpb
               if-no-files-found: error
       release:
@@ -89,7 +93,7 @@ run, such as an MCP bundle. Upload them as one artefact and name it in
         uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@<full-40-char-commit-sha>
         with:
           artifact-stem: example-tool
-          extra-assets-artifact: example-tool-mcpb
+          extra-assets-artifact: example-tool-mcpb-${{ github.run_attempt }}
           extra-assets: |
             example-tool.mcpb
           required-checks: |
@@ -98,16 +102,26 @@ run, such as an MCP bundle. Upload them as one artefact and name it in
 The publisher treats them as untrusted input and runs none of them. Before
 anything is hashed or uploaded it refuses the release unless each name is a
 plain file name (letters, digits, `.`, `_` and `-`, starting with a letter or
-digit, without `..`) that repeats no other and no fixed asset, ignoring case,
-and the artefact holds exactly the listed files, each non-empty and regular.
-Each one is then listed in `SHA256SUMS`, is a subject of the provenance
-attestation and is attached before publication, and `publish-binaries`
-uploads it only while its bytes match its `SHA256SUMS` line. Both inputs are
-empty by default, which leaves the release unchanged. They need a policy
-commit whose `scripts/gates.sh` pins a `release-policy` release with
-`publish-binaries --extra-asset`, the first after v0.16.0; with an earlier
-pin, publication fails before any release is created, and a dry run cannot
-show this because it uploads nothing.
+digit, without `..`, not ending in `.` and at most 128 characters long) that
+repeats no other and no fixed asset, ignoring case. A name must not end like
+a target archive (`-<version>-<target>.tar.gz` or `.zip`), the ending by which
+the installers find an archive, and the artefact must hold exactly the listed
+files, each non-empty and regular. Each one is then listed in
+`SHA256SUMS`, is a subject of the provenance attestation and is attached
+before publication, and `publish-binaries` uploads it only while its bytes
+match its `SHA256SUMS` line.
+
+That attestation means less for an extra asset than for a fixed one. For a
+fixed asset it shows that this policy's own jobs built, checked and audited
+the file. For an extra asset it shows only that this workflow received those
+bytes from an artefact of the same run: your job produced the file under its
+own control, and it had no SBOM, audit, linkage or reproducibility check.
+
+Both inputs are empty by default, which leaves the release unchanged. They
+need a policy commit whose `scripts/gates.sh` pins a `release-policy` release
+with `publish-binaries --extra-asset`, the first after v0.16.0. With an
+earlier pin, a release or dry run that sets them fails as soon as the extra
+assets are validated, before anything is hashed, attested or uploaded.
 
 ## What the component must provide
 

@@ -629,6 +629,8 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         listing = "".join(f"  echo {name}\n" for name in FIXED_ASSETS)
         for name, body in (
             ("rp", f'if [ "$1 $2" = "binary-release assets" ]; then\n{listing}'
+                   'elif [ "$1 $2" = "help publish-binaries" ]; then\n'
+                   '  echo "${RP_HELP-      --extra-asset <NAME>}"\n'
                    'elif [ "$1" = publish-binaries ]; then printf "%s\\n" "$@" > "$RP_ARGS"\n'
                    'else exit 9; fi\n'),
             ("gh", 'printf "%s\\n" "$*" >> "$GH_CALLS"\n'),
@@ -757,6 +759,24 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                                           {**env, "EXTRA_NAMES": ""}, root / "consumer")
         self.assertNotEqual(0, inventory.returncode)
         self.assertFalse((dist / "SHA256SUMS").exists())
+
+    def test_a_pinned_binary_without_extra_asset_refuses_before_attestation(self) -> None:
+        root, env = self.extra_workspace()
+        old = {**env, "RP_HELP": "Usage: release-policy publish-binaries [OPTIONS] <TAG>"}
+        # Without extra assets the pinned binary is not asked.
+        none = self.run_publish_step("Validate and stage the caller's extra release assets",
+                                     {**old, "EXTRA_ASSETS": ""}, root)
+        self.assertEqual(0, none.returncode, none.stderr)
+        (root / "output").unlink()
+        incoming = root / "temp" / "extra"
+        incoming.mkdir()
+        (incoming / "tool.mcpb").write_bytes(b"bundle\n")
+        staged = self.run_publish_step("Validate and stage the caller's extra release assets",
+                                       {**old, "EXTRA_ASSETS": "tool.mcpb"}, root)
+        self.assertNotEqual(0, staged.returncode)
+        self.assertIn("the pinned release-policy binary has no publish-binaries --extra-asset",
+                      staged.stderr)
+        self.assertFalse((root / "output").exists())
 
     def test_direct_test_entry_point_loads(self) -> None:
         result = subprocess.run(  # nosec B603  # nosemgrep

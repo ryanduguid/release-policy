@@ -387,14 +387,39 @@ fn extra_fixture() -> (Fixture, PathBuf) {
     (fix, dist)
 }
 
+/// Writes `name` into `dist` where the filesystem allows and lists its digest
+/// in `SHA256SUMS`, so that only the name rule can refuse it.
+fn list_extra(dist: &Path, name: &str) {
+    if name.is_empty() || name.contains(['/', '\\']) {
+        return;
+    }
+    let path = dist.join(name);
+    if !path.exists() {
+        let _ = std::fs::write(&path, b"extra\n");
+    }
+    if let Ok(bytes) = std::fs::read(&path) {
+        let mut sums = std::fs::read_to_string(dist.join("SHA256SUMS")).unwrap();
+        sums.push_str(&format!("{}  {name}\n", sha256(&bytes)));
+        std::fs::write(dist.join("SHA256SUMS"), sums).unwrap();
+    }
+}
+
 #[test]
 fn extra_assets_follow_the_fixed_assets_only_when_sha256sums_lists_them() {
     let (fix, dist) = extra_fixture();
+    let longest = format!("{}.mcpb", "a".repeat(123));
+    list_extra(&dist, &longest);
     let fixed = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
     let mut assets = fixed.clone();
-    push_extra_assets(&mut assets, &dist, &[]).unwrap();
+    push_extra_assets(&mut assets, &dist, "1.2.3", &[]).unwrap();
     assert_eq!(assets, fixed);
-    push_extra_assets(&mut assets, &dist, &["example.mcpb".to_owned()]).unwrap();
+    push_extra_assets(
+        &mut assets,
+        &dist,
+        "1.2.3",
+        &["example.mcpb".to_owned(), longest.clone()],
+    )
+    .unwrap();
     assert_eq!(assets[..fixed.len()], fixed[..]);
     let extra = &assets[fixed.len()];
     assert_eq!(
@@ -402,27 +427,29 @@ fn extra_assets_follow_the_fixed_assets_only_when_sha256sums_lists_them() {
             assets.len(),
             extra.name.as_str(),
             extra.media_type,
-            extra.label.as_deref()
+            extra.label.as_deref(),
+            assets[fixed.len() + 1].name.as_str()
         ),
         (
-            fixed.len() + 1,
+            fixed.len() + 2,
             "example.mcpb",
             "application/octet-stream",
-            None
+            None,
+            longest.as_str()
         )
     );
 }
 
 #[test]
-fn extra_assets_refuse_unsafe_repeated_or_unlisted_files() {
-    let (fix, dist) = extra_fixture();
-    let fixed = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
+fn extra_assets_refuse_names_by_the_name_rule() {
+    let too_long = format!("{}.mcpb", "a".repeat(124));
     for names in [
         vec!["SHA256SUMS"],
         vec!["sha256sums"],
         vec!["example-1.2.3.intoto.jsonl"],
         vec!["EXAMPLE-1.2.3.zip"],
         vec!["example.mcpb", "example.mcpb"],
+        vec!["example.mcpb", "EXAMPLE.mcpb"],
         vec![""],
         vec!["-example.mcpb"],
         vec![".example.mcpb"],
@@ -432,25 +459,43 @@ fn extra_assets_refuse_unsafe_repeated_or_unlisted_files() {
         vec!["*.mcpb"],
         vec!["example mcpb"],
         vec!["example;mcpb"],
-        vec!["missing.mcpb"],
-        vec!["empty.mcpb"],
-        vec!["dir.mcpb"],
-        vec!["unlisted.mcpb"],
+        vec!["example.mcpb."],
+        vec![too_long.as_str()],
+        vec!["other-1.2.3-x86_64-unknown-linux-musl.tar.gz"],
+        vec!["other-1.2.3-aarch64-pc-windows-msvc.zip"],
     ] {
+        let (fix, dist) = extra_fixture();
+        let fixed = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
+        for name in &names {
+            list_extra(&dist, name);
+        }
         let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        let err = push_extra_assets(&mut fixed.clone(), &dist, "1.2.3", &names).unwrap_err();
+        assert!(
+            err.contains("invalid or repeated extra asset name"),
+            "{names:?}: {err}"
+        );
+    }
+}
+
+#[test]
+fn extra_assets_refuse_missing_empty_irregular_or_unlisted_files() {
+    let (fix, dist) = extra_fixture();
+    let fixed = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
+    for name in ["missing.mcpb", "empty.mcpb", "dir.mcpb", "unlisted.mcpb"] {
         let mut assets = fixed.clone();
         assert!(
-            push_extra_assets(&mut assets, &dist, &names).is_err(),
-            "{names:?}"
+            push_extra_assets(&mut assets, &dist, "1.2.3", &[name.to_owned()]).is_err(),
+            "{name}"
         );
     }
     // Bytes changed after SHA256SUMS was written are never uploaded.
     std::fs::write(dist.join("example.mcpb"), b"changed\n").unwrap();
-    let err =
-        push_extra_assets(&mut fixed.clone(), &dist, &["example.mcpb".to_owned()]).unwrap_err();
+    let example = ["example.mcpb".to_owned()];
+    let err = push_extra_assets(&mut fixed.clone(), &dist, "1.2.3", &example).unwrap_err();
     assert!(err.contains("does not match its SHA256SUMS line"), "{err}");
     std::fs::remove_file(dist.join("SHA256SUMS")).unwrap();
-    assert!(push_extra_assets(&mut fixed.clone(), &dist, &["example.mcpb".to_owned()]).is_err());
+    assert!(push_extra_assets(&mut fixed.clone(), &dist, "1.2.3", &example).is_err());
 }
 
 #[cfg(unix)]
@@ -462,7 +507,8 @@ fn extra_asset_symlink_is_refused() {
     sums.push_str(&format!("{}  link.mcpb\n", sha256(b"bundle\n")));
     std::fs::write(dist.join("SHA256SUMS"), sums).unwrap();
     let mut assets = collect_assets(Family::Binaries, &fix.consumer(), "example", "1.2.3").unwrap();
-    let err = push_extra_assets(&mut assets, &dist, &["link.mcpb".to_owned()]).unwrap_err();
+    let err =
+        push_extra_assets(&mut assets, &dist, "1.2.3", &["link.mcpb".to_owned()]).unwrap_err();
     assert!(err.contains("not a non-empty regular file"), "{err}");
 }
 

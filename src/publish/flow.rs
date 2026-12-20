@@ -339,6 +339,7 @@ fn publish_flow(
     push_extra_assets(
         &mut assets,
         &params.source_path.join("dist"),
+        params.version,
         params.extra_assets,
     )?;
     let (notes, _temp, create_path) = prepare_create_payload(params.source_path, params.tag)?;
