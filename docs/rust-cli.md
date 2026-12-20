@@ -1,7 +1,7 @@
 # The Rust CLI
 
 `release-policy` is a single Rust binary that reimplements the policy scripts
-under `scripts/`. The published `v0.16.0` binary handles `python-release` and
+under `scripts/`. The published `v0.17.0` binary handles `python-release` and
 `audit-python-deps` in `release-python.yml`, `build-release-archives` in
 `publish-archives.yml` and `release-binary.yml`, `binary-release`,
 `admitted-linkage` and `audit-binaries` in `release-binary.yml`,
