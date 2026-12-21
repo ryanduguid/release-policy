@@ -861,6 +861,32 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn(f"--remap-path-prefix={cargo}=/cargo", remaps[1:])
         self.assertIn(f"--remap-path-prefix={sysroot}=/rustc", remaps[1:])
 
+    def test_build_binary_check_paths_rejects_leaked_workspace_root(self) -> None:
+        script_text = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
+        match = re.search(
+            r'"\$PYTHON" - "\$executable" "\$native_root" <<\'PY\'\n(.*?)\nPY',
+            script_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        assert match is not None
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        clean = root / "clean.exe"
+        leaked = root / "leaked.exe"
+        clean.write_bytes(b"ok /src/main.rs")
+        leaked.write_bytes(b"oops d:/a/repo/src/main.rs")
+        ok = subprocess.run(  # nosec B603  # nosemgrep
+            [sys.executable, "-c", match.group(1), str(clean), r"D:\a\repo"],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(0, ok.returncode, ok.stderr)
+        bad = subprocess.run(  # nosec B603  # nosemgrep
+            [sys.executable, "-c", match.group(1), str(leaked), r"D:\a\repo"],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(1, bad.returncode)
+        self.assertIn("unremapped build path", bad.stderr)
+
     def test_direct_test_entry_point_loads(self) -> None:
         result = subprocess.run(  # nosec B603  # nosemgrep
             [sys.executable, "-B", str(Path(__file__).resolve()), "--help"],

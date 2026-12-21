@@ -149,7 +149,21 @@ for executable in "${names[@]}"; do
     "$readobj" --file-headers --needed-libs ${headers[@]+"${headers[@]}"} "$executable" > "$check/readobj.txt"
     "${release[@]}" linkage --readobj-output "$check/readobj.txt" --target "$target"
   fi
-  "${release[@]}" check-paths --executable "$executable" --forbid "$native_root"
+  # Check no unremapped workspace build path remains in the packaged executable.
+  "$PYTHON" - "$executable" "$native_root" <<'PY'
+import pathlib, sys
+
+data = pathlib.Path(sys.argv[1]).read_bytes().lower()
+root = sys.argv[2].rstrip("/\\")
+if len(root) >= 4:
+    alt = root.replace("\\", "/") if "\\" in root else root.replace("/", "\\")
+    for needle in (root, alt):
+        if needle.lower().encode("utf-8") in data:
+            sys.stderr.write(
+                f"build_binary.sh: executable contains unremapped build path: {root!r}\n"
+            )
+            sys.exit(1)
+PY
 done
 
 # macOS ships shasum rather than sha256sum; both print the same line.
