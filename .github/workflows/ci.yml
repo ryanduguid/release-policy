@@ -30,8 +30,8 @@ jobs:
   rust-fuzzing:
     name: fuzz the Rust policy parsers
     # A 60-second random exploration is not a repeatable merge gate, so it
-    # runs after merge, weekly and on demand rather than on pull requests.
-    if: github.event_name != 'pull_request'
+    # runs weekly and on demand rather than on pull requests or every main push.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
@@ -279,22 +279,12 @@ jobs:
   checks:
     timeout-minutes: 15
     name: lint and test
-    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
-    # The 26.04 canary leg below reports but never fails the job, so ci-gates
-    # stays green on its failure.
-    continue-on-error: ${{ matrix.runner == 'ubuntu-26.04' }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # Test the Python 3.14 minimum and current stable Python 3.15.
         python: ["3.14", "3.15"]
-        # Temporary leg on the image ubuntu-latest becomes between 19 October
-        # and 19 November 2026 (actions/runner-images#14748). "3.14.x" makes it
-        # a new combination, so the required check names above stay unchanged.
-        # Remove it once ubuntu-latest is 26.04.
-        include:
-          - python: "3.14.x"
-            runner: ubuntu-26.04
     env:
       # Follow the CI maintenance interpreter rather than the exact local pin.
       UV_PYTHON: ${{ matrix.python == '3.15' && '3.15' || '3.14' }}
