@@ -820,6 +820,47 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                       staged.stderr)
         self.assertFalse((root / "output").exists())
 
+    def test_build_binary_remaps_more_specific_prefixes_after_home(self) -> None:
+        script_text = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
+        match = re.search(
+            r'encoded_rustflags="\$\("\$PYTHON" - "\$native_root" "\$rustc_sysroot" <<\'PY\'\n(.*?)\nPY\n\)"',
+            script_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        assert match is not None
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        home = root / "home"
+        repo = home / "work" / "repo"
+        cargo = home / ".cargo"
+        sysroot = home / ".rustup" / "toolchains" / "1.94.1"
+        for d in (repo, cargo, sysroot):
+            d.mkdir(parents=True)
+        env = {
+            **os.environ,
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "CARGO_HOME": str(cargo),
+            "RUSTFLAGS": "-C target-feature=+crt-static -C control-flow-guard -C link-arg=/PDBALTPATH:%_PDB%",
+        }
+        env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+        result = subprocess.run(  # nosec B603  # nosemgrep
+            [sys.executable, "-c", match.group(1), str(repo), str(sysroot)],
+            env=env, check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        flags = result.stdout.split("\x1f")
+        self.assertEqual(
+            flags[:6],
+            ["-C", "target-feature=+crt-static", "-C", "control-flow-guard", "-C", "link-arg=/PDBALTPATH:%_PDB%"],
+        )
+        remaps = flags[6:]
+        self.assertEqual(len(remaps), 4)
+        self.assertEqual(remaps[0], f"--remap-path-prefix={home}=/home")
+        self.assertIn(f"--remap-path-prefix={repo}=/src", remaps[1:])
+        self.assertIn(f"--remap-path-prefix={cargo}=/cargo", remaps[1:])
+        self.assertIn(f"--remap-path-prefix={sysroot}=/rustc", remaps[1:])
+
     def test_direct_test_entry_point_loads(self) -> None:
         result = subprocess.run(  # nosec B603  # nosemgrep
             [sys.executable, "-B", str(Path(__file__).resolve()), "--help"],

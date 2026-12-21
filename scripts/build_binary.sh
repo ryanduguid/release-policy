@@ -91,12 +91,12 @@ encoded = os.environ.get("CARGO_ENCODED_RUSTFLAGS")
 if encoded is not None:
     flags = [f for f in encoded.split("\x1f") if f]
 else:
-    flags = shlex.split(os.environ.get("RUSTFLAGS", ""))
+    flags = shlex.split(os.environ.get("RUSTFLAGS", ""), posix=(os.name != "nt"))
 
 pairs = []
 seen = set()
 
-def add(path_str: str | None, alias: str) -> None:
+def add(path_str, alias):
     if not path_str:
         return
     resolved = str(pathlib.Path(path_str).resolve())
@@ -110,7 +110,9 @@ add(native_root, "/src")
 add(os.environ.get("CARGO_HOME") or str(pathlib.Path.home() / ".cargo"), "/cargo")
 add(sysroot, "/rustc")
 add(os.environ.get("HOME") or os.environ.get("USERPROFILE"), "/home")
-pairs.sort(key=lambda item: len(item[0]), reverse=True)
+# rustc applies --remap-path-prefix last-match-wins, so emit shortest first
+# and more specific prefixes (/src, /cargo, /rustc) last.
+pairs.sort(key=lambda item: len(item[0]))
 for src, alias in pairs:
     flags.append(f"--remap-path-prefix={src}={alias}")
 print("\x1f".join(flags), end="")
