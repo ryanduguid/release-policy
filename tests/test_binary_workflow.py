@@ -133,6 +133,43 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 self.assertEqual("20", self.mapping_value(job, "timeout-minutes", indent=4))
         self.assertNotIn("concurrency:", self.job("admit"))
 
+    def test_binary_consumers_documents_exact_job_and_caller_permissions(self) -> None:
+        guide = (ROOT / "docs" / "binary-consumers.md").read_text(encoding="utf-8")
+        section = guide.split("## Permissions by mode and job\n", 1)[1].split("\n## ", 1)[0]
+        caller_part, job_part = section.split("Per-job grants inside `release-binary.yml`:", 1)
+        rank = {"read": 1, "write": 2}
+
+        def union(names: tuple[str, ...]) -> dict[str, str]:
+            merged: dict[str, str] = {}
+            for job_name in names:
+                for scope, level in self.permission_map(self.job(job_name), indent=4).items():
+                    if scope not in merged or rank[level] > rank[merged[scope]]:
+                        merged[scope] = level
+            return merged
+
+        release_caller = union(("checks", "build", "admit", "publish"))
+        dry_run_caller = union(("checks", "build", "admit", "dry-run"))
+        caller_rows = re.findall(
+            r"^\| `([a-z-]+)` \| `(read|write)` \| `(read|write)` \|", caller_part, re.M
+        )
+        self.assertEqual(release_caller, {scope: rel for scope, rel, _ in caller_rows})
+        self.assertEqual(dry_run_caller, {scope: dry for scope, _, dry in caller_rows})
+        dry_snippet = re.search(r"(?m)^    name: Release dry run\n((?:    .*\n)+)", caller_part)
+        self.assertIsNotNone(dry_snippet)
+        assert dry_snippet is not None
+        dry_yaml = re.sub(r"(?m)^    ", "", dry_snippet.group(0))
+        dry_jobs = self.mapping_block(dry_yaml, "jobs", indent=0)
+        dry_job = self.mapping_block(dry_jobs, "dry-run", indent=2)
+        self.assertEqual(dry_run_caller, self.permission_map(dry_job, indent=4))
+        self.assertNotIn("contents: write", dry_yaml)
+        job_rows = re.findall(r"^\| `([a-z-]+)` \| [^|]+ \| ([^|]+) \| [^|]+ \|$", job_part, re.M)
+        jobs = self.mapping_block(self.workflow, "jobs", indent=0)
+        self.assertEqual(self.mapping_keys(jobs, indent=2), tuple(name for name, _ in job_rows))
+        for job_name, grants in job_rows:
+            with self.subTest(job=job_name):
+                parsed = dict(re.findall(r"`([a-z-]+): (read|write)`", grants))
+                self.assertEqual(self.permission_map(self.job(job_name), indent=4), parsed)
+
     def test_consumer_checks_gate_matches_the_archive_family(self) -> None:
         archive = (WORKFLOWS / "release-archive.yml").read_text(encoding="utf-8")
         archive_jobs = self.mapping_block(archive, "jobs", indent=0)
