@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import re
 import shutil
 import subprocess  # nosec B404: runs the installers under test
 import tarfile
@@ -90,15 +91,16 @@ if ($env:FAKE_GH -eq 'silent') {
     $global:LASTEXITCODE = 0
 }
 # The user's Path value lives in the file FAKE_USER_PATH, never the registry:
-# without it, these fakes refuse install.ps1's calls, Get-Item -LiteralPath
-# 'HKCU:\\Environment' and an unqualified Set-ItemProperty, so it cannot change
-# the real one; a module-qualified cmdlet or Get-Item -Path would pass them by.
-# Each read and write of it is logged to FAKE_REGISTRY_LOG; FAKE_PATH_DENIED
-# refuses the write. Every other Get-Item, such as Expand-Archive's, is real.
+# without it, these fakes refuse install.ps1's calls to HKCU:\\Environment via
+# either -LiteralPath or -Path (including positional) and any unqualified
+# Set-ItemProperty, so it cannot change the real one. Each read and write of it
+# is logged to FAKE_REGISTRY_LOG; FAKE_PATH_DENIED refuses the write. Every
+# other Get-Item, such as Expand-Archive's, is real.
 $unfaked = 'the tests keep the user Path in FAKE_USER_PATH, which is not set'
 function global:Get-Item {
-    [CmdletBinding()] param([string]$Path, [string]$LiteralPath)
-    if ($LiteralPath -ne 'HKCU:\\Environment') {
+    [CmdletBinding()] param([Parameter(Position=0)][string]$Path, [string]$LiteralPath)
+    $target = if ($PSBoundParameters.ContainsKey('LiteralPath')) { $LiteralPath } else { $Path }
+    if ($target -ine 'HKCU:\\Environment') {
         return Microsoft.PowerShell.Management\\Get-Item @PSBoundParameters
     }
     if (-not $env:FAKE_USER_PATH) { throw $unfaked }
@@ -110,11 +112,13 @@ function global:Get-Item {
     }
     $key
 }
-function global:Set-ItemProperty([string]$LiteralPath, [string]$Name, [string]$Type,
-                                 [string]$Value) {
+function global:Set-ItemProperty {
+    [CmdletBinding()] param([Parameter(Position=0)][string]$Path, [string]$LiteralPath,
+                            [string]$Name, [string]$Type, [string]$Value)
+    $target = if ($PSBoundParameters.ContainsKey('LiteralPath')) { $LiteralPath } else { $Path }
     if (-not $env:FAKE_USER_PATH) { throw $unfaked }
     if ($env:FAKE_PATH_DENIED) { throw 'Requested registry access is not allowed.' }
-    Add-Content -LiteralPath $env:FAKE_REGISTRY_LOG -Value "write $LiteralPath $Name $Type"
+    Add-Content -LiteralPath $env:FAKE_REGISTRY_LOG -Value "write $target $Name $Type"
     [IO.File]::WriteAllText($env:FAKE_USER_PATH, $Value)
 }
 """
@@ -826,3 +830,17 @@ class PowerShellInstallerTests(InstallerCases, unittest.TestCase):
     def test_refuses_without_the_github_cli(self) -> None:
         result = self.install(REPO, TAG, str(self.destination), FAKE_GH="0")
         self.assert_refused(result, "the GitHub CLI (gh) is required")
+
+    def test_install_ps1_does_not_bypass_harness_fakes(self) -> None:
+        text = (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+        for forbidden in (
+            r"\\Get-Item\b",
+            r"\\Set-ItemProperty\b",
+            r"\\Invoke-WebRequest\b",
+            r"\bGet-Item\s+-Path\b",
+            r"\bSet-ItemProperty\s+-Path\b",
+        ):
+            self.assertIsNone(
+                re.search(forbidden, text, re.IGNORECASE),
+                f"install.ps1 must not bypass test harness fakes with {forbidden}",
+            )

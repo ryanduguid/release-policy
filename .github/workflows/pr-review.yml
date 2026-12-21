@@ -210,7 +210,9 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/engine
           POLICY_SHA: ${{ job.workflow_sha }}
         run: >-
-          engine/.venv/bin/python policy/scripts/pr_review_agent.py review
+          printf '%s' "$ANTHROPIC_API_KEY" | env -u ANTHROPIC_API_KEY
+          engine/.venv/bin/python -S policy/scripts/pr_review_agent.py review
+          --api-key-stdin
           --policy policy/.github/pr-review-policy.json --policy-sha "$POLICY_SHA"
           --snapshot evidence/snapshot.json --report evidence/review.json
       - name: Retain sanitised receipts even when output validation fails

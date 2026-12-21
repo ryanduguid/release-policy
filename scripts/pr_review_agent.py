@@ -301,14 +301,24 @@ def _execute_chunk(
     return review, generation, call_cost(response["usage"], policy["prices"][model])
 
 
+def _enable_site_packages() -> None:
+    """Load site-packages only after the API key is no longer in env or stdin."""
+    if "site" not in sys.modules:
+        import site
+        site.main()
+
+
 def review_snapshot(snapshot: dict[str, Any], policy: dict[str, Any],
                     send: Callable[..., Any] = request_json,
                     prompt_builder: Callable[..., Any] = prepare_prompts,
                     parser: Callable[[str], Any] = parse_review, *,
-                    receipt_path: Path | None = None) -> dict[str, Any]:
+                    receipt_path: Path | None = None,
+                    api_key: str | None = None) -> dict[str, Any]:
     # Only this transport receives the key; PR-Agent and its dependencies,
-    # imported later, cannot read it from the environment.
-    key = os.environ.pop("ANTHROPIC_API_KEY", "")
+    # imported later, cannot read it from the environment or startup hooks.
+    env_key = os.environ.pop("ANTHROPIC_API_KEY", "")
+    key = api_key if api_key is not None else env_key
+    _enable_site_packages()
     require(key, "anthropic_key_not_provisioned")
     groups, bodies, bounds, guarded_reservation = _plan_requests(
         snapshot, policy, key, send, prompt_builder)
@@ -345,8 +355,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy-sha", required=True)
     parser.add_argument("--snapshot", type=Path, default=Path("snapshot.json"))
     parser.add_argument("--report", type=Path, default=Path("review.json"))
+    parser.add_argument("--api-key-stdin", action="store_true")
     args = parser.parse_args(argv)
     try:
+        review_kwargs: dict[str, Any] = {"receipt_path": args.report.with_suffix(".receipts.json")}
+        if args.api_key_stdin:
+            review_kwargs["api_key"] = sys.stdin.read().strip()
+            os.environ.pop("ANTHROPIC_API_KEY", None)
         attempt = os.environ.get("GITHUB_RUN_ATTEMPT")
         require(attempt == "1" or (attempt is None and os.environ.get("GITHUB_ACTIONS") != "true"),
                 "workflow_rerun_requires_fresh_dispatch")
@@ -354,8 +369,7 @@ def main(argv: list[str] | None = None) -> int:
         validate_policy(policy)
         snapshot = read_json(args.snapshot)
         verify_snapshot(snapshot, policy, args.policy_sha)
-        write_report(args.report, review_snapshot(snapshot, policy,
-                                                  receipt_path=args.report.with_suffix(".receipts.json")))
+        write_report(args.report, review_snapshot(snapshot, policy, **review_kwargs))
         return 0
     except Exception as error:
         code = str(error) if isinstance(error, ReviewError) else "invalid_input_or_runtime"
