@@ -60,7 +60,7 @@ CANONICAL_SHA256 = {
     "docs/python-consumers.md": "f394075beb0d92788c54b37f212db574eaf42f6146d1ab938d7e691f30afd503",
     "docs/pypi-publishing.md": "666e5aea1e655141d07b2465d95707feb3fa920edaa5cc3f62fab4fd8978c101",
     "docs/archive-consumers.md": "1d28e68a6e4faa23b3cfe0be711cb3123dfa9f16583a9f568bdaf9f6f2a18df6",
-    "docs/binary-consumers.md": "4371cb739f8322cd48f7a73f1a42f03c562e956a9adb38eb9cd60aa39c60d96e",
+    "docs/binary-consumers.md": "b11248fd82dc683dfab5864daf63a5f8436b3f49297c4fb9349965f958df7d76",
     "docs/skill-consumers.md": "ecc932e0c1e9e4a0d58ad4bd4aadfb7fc7728264de050fdaa3d03282c04f2062",
     "docs/consumer-prerequisites.md": "a05e829eee27a0fb68bef68dde001ac2386b11c6e4c3789b33918f016c9f18a5",
     "docs/guarantees-and-evidence.md": "47523a3eb356822ff5562e5e0e79615bcbe0dba4d9cd941338eb4e4dd6f61b09",

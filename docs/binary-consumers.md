@@ -123,6 +123,51 @@ with `publish-binaries --extra-asset`, the first after v0.16.0. With an
 earlier pin, a release or dry run that sets them fails as soon as the extra
 assets are validated, before anything is hashed, attested or uploaded.
 
+## Permissions by mode and job
+
+`release-binary.yml` declares `contents: read` at the workflow level and grants
+each job only the scopes it needs. A release caller needs `contents: write` to
+publish the GitHub release; a `dry-run: true` caller omits `contents: write`
+and keeps `contents: read`.
+
+| Scope | Release (`dry-run: false`) | Dry run (`dry-run: true`) | Why |
+| --- | --- | --- | --- |
+| `actions` | `read` | `read` | Check required `main` workflow runs in `checks` |
+| `attestations` | `write` | `write` | Create provenance and SBOM attestations |
+| `contents` | `write` | `read` | Publish the release in `publish` only; `dry-run` creates no tag or release |
+| `id-token` | `write` | `write` | Mint the OIDC token used to sign attestations |
+
+Minimal caller for `dry-run: true` (omitting `contents: write`):
+
+    name: Release dry run
+    on:
+      workflow_dispatch:
+    permissions:
+      contents: read
+    jobs:
+      dry-run:
+        permissions:
+          actions: read
+          attestations: write
+          contents: read
+          id-token: write
+        uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@<full-40-char-commit-sha>
+        with:
+          artifact-stem: example-tool
+          dry-run: true
+          required-checks: |
+            .github/workflows/ci.yml: test
+
+Per-job grants inside `release-binary.yml`:
+
+| Job | Runs when | Permissions | Role |
+| --- | --- | --- | --- |
+| `checks` | Release and dry run | `actions: read`, `contents: read` | Verify `main` head and required checks without fetching consumer code |
+| `build` | Release and dry run | `contents: read` | Build and test all 6 targets natively |
+| `admit` | Release and dry run | `contents: read` | Check linkage, generate SBOMs and run `cargo-audit` without write or OIDC scopes |
+| `publish` | Release (`!inputs.dry-run`) | `attestations: write`, `contents: write`, `id-token: write` | Re-admit archives, sign and verify attestations and publish the immutable release |
+| `dry-run` | Dry run (`inputs.dry-run`) | `attestations: write`, `contents: read`, `id-token: write` | Re-admit archives and sign and verify attestations without creating a tag or release |
+
 ## What the component must provide
 
 - A tracked `VERSION` file with one `MAJOR.MINOR.PATCH` line, equal to the tag
@@ -252,9 +297,12 @@ before this change, leave it unset.
    is no ignore list or waiver: update or replace the dependency, then
    release. The job hands the 8 archives and 7 SBOMs to the
    publisher as one artefact, with each file's SHA-256 as a job output.
-4. `publish` is the only job with write, OIDC and attestation scopes. It
-   never runs Cargo, consumer code or the admit job's third-party tools. It
-   runs the release gates, reads `Cargo.toml` and the toolchain file as data,
+4. `publish` is the only job with `contents: write`; when `dry-run: true`,
+   `dry-run` replaces it with `contents: read` whilst keeping
+   `attestations: write` and `id-token: write` to rehearse signing without
+   creating a tag or release. Neither job ever runs Cargo, consumer code or the
+   admit job's third-party tools. It runs the release gates, reads `Cargo.toml`
+   and the toolchain file as data,
    builds the source archives again and admits each target's artefact again
    by the same rules. The admit job's artefact must then hold exactly the 15
    expected files, each matching its digest output and each archive byte for
