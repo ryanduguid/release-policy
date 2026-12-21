@@ -12,7 +12,7 @@ between source review, recorded canary evidence and a verified release. Read
 
 The Rust CLI (`src/`, [docs/rust-cli.md](docs/rust-cli.md)) must keep the
 ported scripts' exact behaviour; change both together. Workflows call the
-published `v0.18.0` binary (including `binary-release`, `build-skill-bundle`,
+published `v0.19.0` binary (including `binary-release`, `build-skill-bundle`,
 `check-docs-policy`, `publish-*`, `admitted-linkage`, `audit-lockfiles`,
 `audit-binaries`, `audit-binary-canaries`, `audit-python-deps` and the
 non-engine `pr-review` subcommands, plus `attribution-status` in the stage-two
