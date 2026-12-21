@@ -36,7 +36,7 @@ CANONICAL_SHA256 = {
     ".github/actions/no-ai-attribution/action.yml": "c9181672a3b2e4ab7a486f906ba8481d33aabac5d7fcf21979d32d6b74fe9243",
     ".gitattributes": "caf8767ff6becd4b480dee9faffeedff5fcdc8427fe4742ecd5497d9ee577fce",
     ".github/dependabot.yml": "90dbe47bed2575b91714fad2305edc9af9b4cc9b3ad6571310cd613b847db0b8",
-    ".github/workflows/ci.yml": "eacffcd2c31c537724f00e5963f1a770f185a1b6d3a5992faed57f872bbf9226",
+    ".github/workflows/ci.yml": "48295d079541d8f823c23679e7d4ddd128c9dec6d1c1dea8c9e5283d0885d452",
     ".github/workflows/sonar.yml": "0a6bfc0afa46c4e8a3fc1fce55fef0d97209dcd4fc14525704d53cdf70385268",
     ".github/workflows/mutation-score.yml": "f4c4911976ac66485312231af7e412fc5f78e399655d2bda3ccd82e5a2bae9e2",
     ".github/workflows/codeql.yml": "efffd486f3ccf99bbbc6bc9510e80531e4096fb8a0b9280bede898fb53a8b4b2",
