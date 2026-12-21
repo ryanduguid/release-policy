@@ -31,7 +31,7 @@ CANONICAL_SHA256 = {
     "docs/pr-review.md": "0d37f94ed7133eae403988ede021782c8da759d94327eda6aa9300f01e33748d",
     ".github/pr-review-policy.json": "71e5b111327cec51395e23dc8502e3eca61f5bb1a499b53c336384875d5b7afc",
     ".github/pr-review-betterleaks.toml": "c349c1fce44b6f37b7df706d3e51de03c0d6b78ad4dc699ab2fe3628948f53ab",
-    ".github/workflows/pr-review.yml": "f105a07a62d974e8f918f031f06ef203e39e63be57706f46ab8a27f532c6ab38",
+    ".github/workflows/pr-review.yml": "5602f4631f8737e9786f6a6a353bdce7badb7453ca6191da2d9cd59129ffaccf",
     "docs/attribution-consumers.md": "86bfa9f5a779e102c3eb4c0a7c0f97bb23f326b938efc29ef8092840b9833deb",
     ".github/actions/no-ai-attribution/action.yml": "c9181672a3b2e4ab7a486f906ba8481d33aabac5d7fcf21979d32d6b74fe9243",
     ".gitattributes": "caf8767ff6becd4b480dee9faffeedff5fcdc8427fe4742ecd5497d9ee577fce",

@@ -1088,6 +1088,54 @@ class ReviewCliTests(unittest.TestCase):
             self.assertIn("Independent PR review failed: anthropic_billing_refused", errors.getvalue())
             self.assertNotIn("fixture-key", errors.getvalue())
 
+    def test_api_key_stdin_reads_key_before_site_packages_load(self):
+        seen_keys: list[str] = []
+
+        def fake_send(url, key, payload=None, **_kwargs):
+            seen_keys.append(key)
+            return {"input_tokens": 10} if url.endswith("/count_tokens") else completion(payload["model"])
+
+        prompts = {m: [("sys", "usr")] for m in review.MODELS}
+        real_review = agent.review_snapshot
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(
+                    agent, "review_snapshot",
+                    side_effect=lambda s, p, **kw: real_review(
+                        s, p, send=fake_send, prompt_builder=lambda *_: prompts,
+                        parser=lambda content: json.loads(content)["review"], **kw),
+                ), \
+                mock.patch.object(sys, "stdin", io.StringIO("stdin-secret-key\n")), \
+                mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+            root = Path(directory)
+            policy_path, snap_path = root / "policy.json", root / "snapshot.json"
+            review.write_json(policy_path, POLICY)
+            review.write_json(snap_path, snapshot())
+            code = agent.main(["review", "--api-key-stdin", "--policy", str(policy_path),
+                               "--policy-sha", POLICY_SHA, "--snapshot", str(snap_path),
+                               "--report", str(root / "review.json")])
+            self.assertEqual(code, 0)
+            self.assertTrue(seen_keys)
+            self.assertTrue(all(k == "stdin-secret-key" for k in seen_keys))
+
+    def test_enable_site_packages_runs_site_main_only_when_deferred(self):
+        fake_site = mock.MagicMock()
+        without_site = {k: v for k, v in sys.modules.items() if k != "site"}
+        with mock.patch.dict(sys.modules, without_site, clear=True), \
+                mock.patch.dict(sys.modules, {"site": fake_site}):
+            del sys.modules["site"]
+            orig_import = __import__
+
+            def fake_import(name, *args, **kwargs):
+                if name == "site":
+                    sys.modules["site"] = fake_site
+                    return fake_site
+                return orig_import(name, *args, **kwargs)
+
+            with mock.patch("builtins.__import__", side_effect=fake_import):
+                agent._enable_site_packages()
+        fake_site.main.assert_called_once_with()
+
 
 class PrReviewWorkflowContractTests(unittest.TestCase):
     def test_non_engine_jobs_use_pinned_cli_without_setup_python(self):
@@ -1095,7 +1143,9 @@ class PrReviewWorkflowContractTests(unittest.TestCase):
         for retired in ("pr_review.py", "pr_review_public.py", "pr_review_measurements.py", "pr_review_benchmark.py"):
             self.assertNotIn(retired, text)
         self.assertEqual(text.count("actions/setup-python@"), 1)
-        self.assertIn("policy/scripts/pr_review_agent.py review", text)
+        self.assertIn("env -u ANTHROPIC_API_KEY", text)
+        self.assertIn("engine/.venv/bin/python -S policy/scripts/pr_review_agent.py review", text)
+        self.assertIn("--api-key-stdin", text)
         jobs_text = text.split("\njobs:\n", 1)[1]
         jobs = dict(re.findall(r"^  ([a-z_]+):\n(.*?)(?=^  [a-z_]+:|\Z)", jobs_text, re.MULTILINE | re.DOTALL))
         self.assertEqual(set(jobs), {"capture", "central_capture", "review", "publish", "central_summary"})
