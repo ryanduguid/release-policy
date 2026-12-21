@@ -1091,7 +1091,7 @@ class ReviewCliTests(unittest.TestCase):
     def test_api_key_stdin_reads_key_before_site_packages_load(self):
         seen_keys: list[str] = []
 
-        def fake_send(url: str, key: str, payload: Any = None, **_kwargs: Any) -> dict[str, Any]:
+        def fake_send(url, key, payload=None, **_kwargs):
             seen_keys.append(key)
             return {"input_tokens": 10} if url.endswith("/count_tokens") else completion(payload["model"])
 
@@ -1126,7 +1126,7 @@ class ReviewCliTests(unittest.TestCase):
             del sys.modules["site"]
             orig_import = __import__
 
-            def fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
+            def fake_import(name, *args, **kwargs):
                 if name == "site":
                     sys.modules["site"] = fake_site
                     return fake_site
