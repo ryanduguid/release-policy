@@ -56,7 +56,10 @@ gh() {
   esac
 }
 curl() {
-  local url= output= config=
+  local url= output= config= key_cfg= arg
+  for arg in "$@"; do
+    [[ $arg != *"$VT_API_KEY"* ]] || return 98
+  done
   while (( $# )); do
     case "$1" in
       --output|-o) output=$2; shift 2 ;;
@@ -64,13 +67,17 @@ curl() {
         config=$2
         if [[ $config == *vt-upload.curl ]]; then
           url=$(sed -n 's/^url = "\(.*\)"$/\1/p' "$config")
+        elif [[ $config == *vt.curl ]]; then
+          key_cfg=$config
         fi
         shift 2 ;;
       https://*) url=$1; shift ;;
       *) shift ;;
     esac
   done
+  [[ -n $key_cfg ]] && grep -Fxq "header = \"x-apikey: $VT_API_KEY\"" "$key_cfg" || return 99
   printf '%s\n' "$url" >> calls
+  printf '%s\n' "$url" >> key-configs
   case "$url" in
     */upload_url) printf '%s' "$LOOKUP" > "$output" ;;
     *) [[ $REFUSE != yes ]] || return 22; printf '%s' "$ANALYSIS" > "$output" ;;
@@ -280,6 +287,15 @@ fn large_file_upload_accepts_bigfiles_host() {
     assert_eq!(
         read_calls(temp.path()),
         vec![&format!("{DIRECT}/upload_url"), "sleep 16", BIGFILES]
+    );
+    let key_configs: Vec<String> = fs::read_to_string(temp.path().join("key-configs"))
+        .expect("read key-configs log")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        key_configs,
+        vec![format!("{DIRECT}/upload_url"), BIGFILES.to_owned()]
     );
     assert_no_vt_temp_files(temp.path());
 }
