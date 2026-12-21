@@ -80,5 +80,11 @@ fn every_dependabot_ecosystem_waits_a_week() {
             .windows(2)
             .any(|pair| pair == ["    cooldown:", "      default-days: 7"]);
         assert!(has_cooldown, "{entry}");
+        if entry.starts_with("pip\n") {
+            assert!(
+                entry.contains("      - /\n") && entry.contains("      - /fixtures/demo-pkg\n"),
+                "pip must cover root requirements-*.txt and /fixtures/demo-pkg:\n{entry}"
+            );
+        }
     }
 }

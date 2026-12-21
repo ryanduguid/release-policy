@@ -49,12 +49,20 @@ updates:
       ruff:
         patterns:
           - "ruff_*"
+  # Root hash-pinned requirements-*.txt (compiled from requirements-*.in) and
+  # the demo fixture package.
   - package-ecosystem: pip
-    directory: /fixtures/demo-pkg
+    directories:
+      - /
+      - /fixtures/demo-pkg
     schedule:
-      interval: monthly
+      interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      python-dependencies:
+        patterns:
+          - "*"
   - package-ecosystem: rust-toolchain
     directory: /
     schedule:
