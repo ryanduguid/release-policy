@@ -359,6 +359,21 @@ signature check without the pins, is not enough.
 The operator confirms release immutability is enabled before tagging; the
 workflow token cannot read that setting.
 
+### macOS Gatekeeper and platform signing
+
+`release-binary.yml` publishes GitHub build provenance and SPDX SBOM
+attestations, not Apple Developer ID signatures, Apple notarisation or Windows
+Authenticode signatures. On macOS, an archive downloaded through a browser
+usually carries the `com.apple.quarantine` extended attribute, so Gatekeeper
+can block the extracted unnotarised executable when you run it.
+
+Verify `SHA256SUMS` and the archive's pinned attestation first, never after
+clearing quarantine. Once verification passes, if Gatekeeper still blocks the
+executable, allow it in System Settings under Privacy & Security or remove the
+quarantine attribute from that verified file:
+
+    xattr -d com.apple.quarantine ./example-tool
+
 ## Installing a release
 
 `scripts/install.sh` (Linux and macOS) and `scripts/install.ps1` (Windows)
