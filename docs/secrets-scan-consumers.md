@@ -13,7 +13,7 @@ number beside its label.
    ```yaml
    on:
      workflow_dispatch:
-     pull_request:
+     pull_request_target:
      schedule:
        - cron: "29 5 * * 2"
      push:
@@ -33,7 +33,9 @@ number beside its label.
    ```
 
    The action takes no inputs and needs a Linux x64 runner. It supports the 4 events
-   above and `pull_request_target`, and fails on any other.
+   above and `pull_request`, and fails on any other. Use `pull_request_target`, so a pull
+   request cannot remove its own gate, unless the repository is private; Limits explains
+   both.
 
 2. `.github/secrets-rules.toml`, a byte-for-byte copy of
    [`rules.toml`](../.github/actions/secrets-scan/rules.toml) at the pinned commit.
