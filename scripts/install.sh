@@ -52,11 +52,15 @@ pick_profile() {
   case "$shell" in
     # ~/.zshenv often sets ZDOTDIR without exporting it; zsh -c reads that file.
     zsh)
-      zdotdir=${ZDOTDIR:-}
-      # Only the answer goes to descriptor 3; anything ~/.zshenv prints is dropped.
+      profile=${ZDOTDIR:-$HOME}/.zshrc
+      # Open the reply file after ~/.zshenv runs. Its output cannot corrupt
+      # the path or leave a pipe open in a background process.
       # shellcheck disable=SC2016 # zsh expands ZDOTDIR.
-      [ -n "$zdotdir" ] || zdotdir=$("$SHELL" -c 'printf %s "$ZDOTDIR" >&3' 3>&1 > /dev/null 2>&1 < /dev/null) || zdotdir=
-      profile=${zdotdir:-$HOME}/.zshrc ;;
+      if [ -z "${ZDOTDIR:-}" ] && RELEASE_POLICY_REPLY="$work/profile" "$SHELL" -c \
+          'builtin printf "%s/.zshrc\n" "${ZDOTDIR:-$HOME}" > "$RELEASE_POLICY_REPLY"' \
+          < /dev/null > /dev/null 2>&1 && [ -s "$work/profile" ]; then
+        profile=$(cut -b 1- < "$work/profile")
+      fi ;;
     # macOS terminals start bash as a login shell, which skips .bashrc.
     bash) if [ "$os" = Darwin ]; then profile=$HOME/.bash_profile; else profile=$HOME/.bashrc; fi ;;
     fish) profile=${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish ;;
@@ -224,7 +228,6 @@ main() {
   case "$chosen" in -*) chosen=./$chosen ;; esac
   check_arguments
   pick_target
-  [ -z "$modify_path" ] || pick_profile
   command -v curl >/dev/null 2>&1 || refuse "curl is required to download the release"
   command -v gh >/dev/null 2>&1 \
     || refuse "the GitHub CLI (gh) is required to verify build provenance: https://cli.github.com/"
@@ -234,6 +237,7 @@ main() {
   work=$(mktemp -d) || refuse "cannot create a temporary directory"
   trap 'rm -rf "$work" ${stage:+"$stage"}' EXIT
   trap 'exit 1' HUP INT TERM
+  [ -z "$modify_path" ] || pick_profile
   base="https://github.com/$repo/releases/download/$tag"
   fetch SHA256SUMS
   read_sums
