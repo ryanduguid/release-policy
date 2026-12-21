@@ -53,11 +53,13 @@ pick_profile() {
     # ~/.zshenv often sets ZDOTDIR without exporting it; zsh -c reads that file.
     zsh)
       zdotdir=${ZDOTDIR:-}
-      # The answer is the last marked line, after anything ~/.zshenv prints,
-      # and needs no descriptor ~/.zshenv could close.
-      # shellcheck disable=SC2016 # zsh expands ZDOTDIR.
-      [ -n "$zdotdir" ] || zdotdir=$("$SHELL" -c 'printf "\nrelease-policy-zdotdir=%s\n" "$ZDOTDIR"' 2> /dev/null < /dev/null \
-        | sed -n 's/^release-policy-zdotdir=//p' | tail -n 1) || zdotdir=
+      if [ -z "$zdotdir" ]; then
+        # The answer follows the last marker, after anything ~/.zshenv prints,
+        # and needs no descriptor ~/.zshenv could close.
+        # shellcheck disable=SC2016 # zsh expands ZDOTDIR.
+        zsh_out=$("$SHELL" -c 'printf "release-policy-zdotdir=%s" "$ZDOTDIR"' 2> /dev/null < /dev/null) || zsh_out=
+        case $zsh_out in *release-policy-zdotdir=*) zdotdir=${zsh_out##*release-policy-zdotdir=} ;; esac
+      fi
       profile=${zdotdir:-$HOME}/.zshrc ;;
     # macOS terminals start bash as a login shell, which skips .bashrc.
     bash) if [ "$os" = Darwin ]; then profile=$HOME/.bash_profile; else profile=$HOME/.bashrc; fi ;;
