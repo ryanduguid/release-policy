@@ -211,6 +211,8 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         static = self.step(build, "Link the C runtime statically")
         self.assertIn("if: endsWith(matrix.target, '-windows-msvc')", static)
         self.assertIn("+crt-static", static)
+        self.assertIn("-C control-flow-guard", static)
+        self.assertIn("-C link-arg=/PDBALTPATH:%_PDB%", static)
         self.assertEqual(1, self.workflow.count("+crt-static"))
         upload = self.step(build, "Hand the archive and its digest to the publisher")
         self.assertIn(

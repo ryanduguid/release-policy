@@ -256,10 +256,11 @@ jobs:
         if: endsWith(matrix.target, '-linux-musl')
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends musl-tools
 
-      # Set only in the Windows jobs, so the executable needs no C runtime DLL.
+      # Set only in the Windows jobs, so the executable needs no C runtime DLL,
+      # enables Control Flow Guard and omits the local PDB path.
       - name: Link the C runtime statically
         if: endsWith(matrix.target, '-windows-msvc')
-        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static -C control-flow-guard -C link-arg=/PDBALTPATH:%_PDB%" >> "$GITHUB_ENV"
 
       - name: Test, build, package and check the executables
         env:
