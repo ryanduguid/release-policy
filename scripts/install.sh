@@ -52,15 +52,15 @@ pick_profile() {
   case "$shell" in
     # ~/.zshenv often sets ZDOTDIR without exporting it; zsh -c reads that file.
     zsh)
-      zdotdir=${ZDOTDIR:-}
-      if [ -z "$zdotdir" ]; then
-        # The answer follows the last marker, after anything ~/.zshenv prints,
-        # and needs no descriptor ~/.zshenv could close.
-        # shellcheck disable=SC2016 # zsh expands ZDOTDIR.
-        zsh_out=$("$SHELL" -c 'printf "release-policy-zdotdir=%s" "$ZDOTDIR"' 2> /dev/null < /dev/null) || zsh_out=
-        case $zsh_out in *release-policy-zdotdir=*) zdotdir=${zsh_out##*release-policy-zdotdir=} ;; esac
-      fi
-      profile=${zdotdir:-$HOME}/.zshrc ;;
+      profile=${ZDOTDIR:-$HOME}/.zshrc
+      # Open the reply file after ~/.zshenv runs. Its output cannot corrupt
+      # the path or leave a pipe open in a background process.
+      # shellcheck disable=SC2016 # zsh expands ZDOTDIR.
+      if [ -z "${ZDOTDIR:-}" ] && RELEASE_POLICY_REPLY="$work/profile" "$SHELL" -c \
+          'builtin printf "%s/.zshrc\n" "${ZDOTDIR:-$HOME}" > "$RELEASE_POLICY_REPLY"' \
+          < /dev/null > /dev/null 2>&1 && [ -s "$work/profile" ]; then
+        profile=$(cut -b 1- < "$work/profile")
+      fi ;;
     # macOS terminals start bash as a login shell, which skips .bashrc.
     bash) if [ "$os" = Darwin ]; then profile=$HOME/.bash_profile; else profile=$HOME/.bashrc; fi ;;
     fish) profile=${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish ;;
@@ -228,7 +228,6 @@ main() {
   case "$chosen" in -*) chosen=./$chosen ;; esac
   check_arguments
   pick_target
-  [ -z "$modify_path" ] || pick_profile
   command -v curl >/dev/null 2>&1 || refuse "curl is required to download the release"
   command -v gh >/dev/null 2>&1 \
     || refuse "the GitHub CLI (gh) is required to verify build provenance: https://cli.github.com/"
@@ -238,6 +237,7 @@ main() {
   work=$(mktemp -d) || refuse "cannot create a temporary directory"
   trap 'rm -rf "$work" ${stage:+"$stage"}' EXIT
   trap 'exit 1' HUP INT TERM
+  [ -z "$modify_path" ] || pick_profile
   base="https://github.com/$repo/releases/download/$tag"
   fetch SHA256SUMS
   read_sums

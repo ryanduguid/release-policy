@@ -543,18 +543,39 @@ class ShellInstallerTests(InstallerCases, unittest.TestCase):
         # to ~/.zshrc, which zsh does not read once ZDOTDIR is set.
         home = self.root / "home"
         (home / "zsh").mkdir(parents=True)
-        (home / ".zshenv").write_text('ZDOTDIR="$HOME/zsh"\nexec 3>&-\n', encoding="utf-8")
+        (home / ".zshenv").write_text('ZDOTDIR="$HOME/zsh"\nexec 3>&- >&-\n', encoding="utf-8")
         result = self.modify_path(str(shutil.which("zsh")), str(self.destination))
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn(f"Added this line to {home / 'zsh' / '.zshrc'}:", result.stdout)
 
     @unittest.skipUnless(shutil.which("zsh"), "zsh required")
-    def test_modify_path_uses_home_when_zshenv_closes_its_output(self) -> None:
+    def test_modify_path_keeps_the_whole_zdotdir(self) -> None:
+        home = self.root / "home"
+        folder = home / "release-policy-zdotdir=work"
+        folder.mkdir(parents=True)
+        (home / ".zshenv").write_text('ZDOTDIR="$HOME/release-policy-zdotdir=work"\n', encoding="utf-8")
+        result = self.modify_path(str(shutil.which("zsh")), str(self.destination))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue((folder / ".zshrc").is_file())
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh required")
+    def test_modify_path_does_not_give_zshenv_a_pipe_to_keep_open(self) -> None:
+        # A background process can inherit a pipe and delay the installer indefinitely.
+        home = self.root / "home"
+        (home / "zsh").mkdir(parents=True)
+        (home / ".zshenv").write_text(
+            '[[ -p /dev/fd/1 ]] && exit 1\nZDOTDIR="$HOME/zsh"\n', encoding="utf-8")
+        result = self.modify_path(str(shutil.which("zsh")), str(self.destination))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue((home / "zsh" / ".zshrc").is_file())
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh required")
+    def test_modify_path_uses_home_when_zshenv_exits_early(self) -> None:
         # zsh cannot answer, so install.sh falls back to $HOME quietly instead
         # of stopping under set -e or passing on zsh's error.
         home = self.root / "home"
         home.mkdir()
-        (home / ".zshenv").write_text("exec >&-\n", encoding="utf-8")
+        (home / ".zshenv").write_text("exit 0\n", encoding="utf-8")
         result = self.modify_path(str(shutil.which("zsh")), str(self.destination))
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn(f"Added this line to {home / '.zshrc'}:", result.stdout)
