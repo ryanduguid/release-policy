@@ -538,12 +538,23 @@ class ShellInstallerTests(InstallerCases, unittest.TestCase):
         self.assertIn(f"Added this line to {home / 'zsh' / '.zshrc'}:", result.stdout)
 
     @unittest.skipUnless(shutil.which("zsh"), "zsh required")
-    def test_modify_path_uses_home_when_zshenv_closes_the_answers_descriptor(self) -> None:
-        # zsh cannot answer on descriptor 3, so install.sh falls back to $HOME
-        # quietly instead of stopping under set -e or passing on zsh's error.
+    def test_modify_path_finds_a_zdotdir_when_zshenv_closes_descriptor_3(self) -> None:
+        # The answer once went to descriptor 3, so this ~/.zshenv sent the line
+        # to ~/.zshrc, which zsh does not read once ZDOTDIR is set.
+        home = self.root / "home"
+        (home / "zsh").mkdir(parents=True)
+        (home / ".zshenv").write_text('ZDOTDIR="$HOME/zsh"\nexec 3>&-\n', encoding="utf-8")
+        result = self.modify_path(str(shutil.which("zsh")), str(self.destination))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(f"Added this line to {home / 'zsh' / '.zshrc'}:", result.stdout)
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh required")
+    def test_modify_path_uses_home_when_zshenv_closes_its_output(self) -> None:
+        # zsh cannot answer, so install.sh falls back to $HOME quietly instead
+        # of stopping under set -e or passing on zsh's error.
         home = self.root / "home"
         home.mkdir()
-        (home / ".zshenv").write_text("exec 3>&-\n", encoding="utf-8")
+        (home / ".zshenv").write_text("exec >&-\n", encoding="utf-8")
         result = self.modify_path(str(shutil.which("zsh")), str(self.destination))
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn(f"Added this line to {home / '.zshrc'}:", result.stdout)
