@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from tests.test_audit_python_deps import _find_bash  # noqa: E402
 from tests.test_skill_workflows import YamlContractAssertions  # noqa: E402
 
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -226,8 +227,10 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertLess(build.index(exact),
                         build.index(self.step(build, "Check out the tagged consumer source")))
 
-    @unittest.skipUnless(shutil.which("bash"), "bash required")
+    @unittest.skipUnless(_find_bash(), "bash required")
     def test_the_build_exports_only_a_full_release_source_commit(self) -> None:
+        bash = _find_bash()
+        assert bash is not None
         step = self.step(self.job("build"), "Test, build, package and check the executables")
         script = re.search(r"(?s)\n        run: \|\n((?:          .*\n)+)", step)
         assert script is not None
@@ -240,7 +243,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             with self.subTest(commit=commit):
                 (workspace / "seen").unlink(missing_ok=True)
                 result = subprocess.run(  # nosec B603 B607  # nosemgrep
-                    ["bash", "-c", re.sub(r"(?m)^ {10}", "", script.group(1))],
+                    [bash, "-c", re.sub(r"(?m)^ {10}", "", script.group(1))],
                     env={**os.environ, **dict.fromkeys(
                         ("TARGET", "STEM", "VERSION", "BINARY", "SOURCE_PATH", "RUNNER_TEMP",
                          "EPOCH", "DATA_FILES"), "x"),
@@ -652,7 +655,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         return re.sub(r"(?:\n+      #.*)+\n*$", "\n", self.step(job, name))
 
     def extra_workspace(self) -> tuple[Path, dict[str, str]]:
-        bash = shutil.which("bash")
+        bash = _find_bash()
         if bash is None:
             self.skipTest("bash required")
         self.bash = bash
@@ -824,7 +827,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn("usage:", result.stdout)
 
 
-@unittest.skipUnless(shutil.which("bash"), "bash required")
+@unittest.skipUnless(_find_bash(), "bash required")
 class SbomTargetCheckTests(YamlContractAssertions, unittest.TestCase):
     COMMON = ("release-policy", "regex", "regex-automata")
     LISTS = {
@@ -838,8 +841,11 @@ class SbomTargetCheckTests(YamlContractAssertions, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        bash = _find_bash()
+        assert bash is not None
+        cls.bash = bash
         cls.release_policy = os.environ.get("RELEASE_POLICY_BIN") or subprocess.check_output(  # nosec B603 B607
-            ["bash", "-c", ". scripts/gates.sh && release_policy_bin"],
+            [cls.bash, "-c", ". scripts/gates.sh && release_policy_bin"],
             cwd=ROOT, text=True,
         ).strip()
 
@@ -855,7 +861,7 @@ class SbomTargetCheckTests(YamlContractAssertions, unittest.TestCase):
             Path(temporary, f"{name}.spdx.json").write_text(json.dumps({"packages": packages}))
         env = {**os.environ, "RUNNER_TEMP": temporary, "RELEASE_POLICY_BIN": self.release_policy}
         return subprocess.run(  # nosec B603 B607  # nosemgrep
-            ["bash", "-c", re.sub(r"(?m)^ {10}", "", script.group(1))],
+            [self.bash, "-c", re.sub(r"(?m)^ {10}", "", script.group(1))],
             cwd=ROOT, env=env, check=False, capture_output=True, text=True)
 
     def test_each_target_listing_its_own_crates_passes(self) -> None:
