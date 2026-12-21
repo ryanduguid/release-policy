@@ -916,7 +916,7 @@ test_rp_bin_shasum_fallback() {
 #!/bin/sh
 printf '%s\n' "\$*" >> "$work/shasum.log"
 read -r digest filename
-if [ "\$digest" = "9a4332e77cd4a3988bf18b4fc2a5470ea6d952b64619acf3e92c62a48ac819c6" ] && [ "\$filename" = "release-policy" ]; then
+if [ "\$digest" = "79d30eb1369e5501ce877a61c673163079e88c3e79c2f7683d9c5c09e32fe885" ] && [ "\$filename" = "release-policy" ]; then
   exit 0
 fi
 exit 1
@@ -1003,8 +1003,8 @@ EOF
     rm -rf "$work"
     return 1
   fi
-  grep -qx "d5847df5466b35a154b9aa335031e7cdd48dd38813bdb478b76459a767394d16 release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
-  grep -qx "9a4332e77cd4a3988bf18b4fc2a5470ea6d952b64619acf3e92c62a48ac819c6 release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "ebd8cc268f94b8bc989e067e601e7a4e679a533dff2e709f4f953bb043d1cfed release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz" "$work/sha.log" || { rm -rf "$work"; return 1; }
+  grep -qx "79d30eb1369e5501ce877a61c673163079e88c3e79c2f7683d9c5c09e32fe885 release-policy" "$work/sha.log" || { rm -rf "$work"; return 1; }
   [[ ! -e "$dest_bin" ]] || { rm -rf "$work"; return 1; }
   for dl in "$dest_dir"/.dl.*; do
     [[ ! -e "$dl" ]] || { rm -rf "$work"; return 1; }
@@ -1036,10 +1036,10 @@ test_rp_bin_corrupt_cache_redownloads() {
 read -r digest filename
 case "$filename" in
   release-policy-*.tar.gz)
-    [ "$digest" = "d5847df5466b35a154b9aa335031e7cdd48dd38813bdb478b76459a767394d16" ]
+    [ "$digest" = "ebd8cc268f94b8bc989e067e601e7a4e679a533dff2e709f4f953bb043d1cfed" ]
     ;;
   release-policy)
-    [ "$digest" = "9a4332e77cd4a3988bf18b4fc2a5470ea6d952b64619acf3e92c62a48ac819c6" ] && grep -q 'fresh-bin' "$filename"
+    [ "$digest" = "79d30eb1369e5501ce877a61c673163079e88c3e79c2f7683d9c5c09e32fe885" ] && grep -q 'fresh-bin' "$filename"
     ;;
   *) exit 1 ;;
 esac
@@ -1080,16 +1080,16 @@ read -r digest filename
 printf '%s %s\n' "\$digest" "\$filename" >> "$work/sha.log"
 case "\$filename" in
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz)
-    [ "\$digest" = "d5847df5466b35a154b9aa335031e7cdd48dd38813bdb478b76459a767394d16" ]
+    [ "\$digest" = "ebd8cc268f94b8bc989e067e601e7a4e679a533dff2e709f4f953bb043d1cfed" ]
     ;;
   release-policy)
-    [ "\$digest" = "9a4332e77cd4a3988bf18b4fc2a5470ea6d952b64619acf3e92c62a48ac819c6" ]
+    [ "\$digest" = "79d30eb1369e5501ce877a61c673163079e88c3e79c2f7683d9c5c09e32fe885" ]
     ;;
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc.zip)
-    [ "\$digest" = "9f3df314674d13aaad3d859d05bb6f709cf9dd68927bed8bc4f597840c19a55c" ]
+    [ "\$digest" = "3a6d92d1048592a0a7d9a55c7087f9ae307288fb4d7e7332244a0ee76eef69c7" ]
     ;;
   release-policy.exe)
-    [ "\$digest" = "6ad59939cee8f862019bb9bfa12eeef6aa271a7f58d042836d5eb34679d7ed71" ]
+    [ "\$digest" = "9791fb60e6e09dac67e95960f9c94f1d60c76fd45c1ed90f9e575fc1deb2d397" ]
     ;;
   *) exit 1 ;;
 esac
@@ -1137,10 +1137,10 @@ test_rp_bin_zip_7z_fallback_and_missing_extractor() {
 read -r digest filename
 case "\$filename" in
   release-policy-${RELEASE_POLICY_VERSION}-x86_64-pc-windows-msvc.zip)
-    [ "\$digest" = "9f3df314674d13aaad3d859d05bb6f709cf9dd68927bed8bc4f597840c19a55c" ]
+    [ "\$digest" = "3a6d92d1048592a0a7d9a55c7087f9ae307288fb4d7e7332244a0ee76eef69c7" ]
     ;;
   release-policy.exe)
-    [ "\$digest" = "6ad59939cee8f862019bb9bfa12eeef6aa271a7f58d042836d5eb34679d7ed71" ]
+    [ "\$digest" = "9791fb60e6e09dac67e95960f9c94f1d60c76fd45c1ed90f9e575fc1deb2d397" ]
     ;;
   *) exit 1 ;;
 esac
