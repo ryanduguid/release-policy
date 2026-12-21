@@ -1500,6 +1500,12 @@ fn the_command_line_waits_for_a_pending_check_then_fails_closed() {
 
 const CALLS_RELEASE: &str = "uses: ryanduguid/release-policy/.github/workflows/release-";
 
+/// A release caller example, not a preflight one: the preflight only reads, so
+/// it needs neither `actions: read` nor `required-checks`.
+fn calls_release(line: &str) -> bool {
+    line.contains(CALLS_RELEASE) && !line.contains("-preflight.yml@")
+}
+
 fn guide(name: &str) -> String {
     std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1538,7 +1544,7 @@ fn caller_grants(text: &str) -> Vec<(usize, bool)> {
     let lines = text.lines().collect::<Vec<_>>();
     let mut results = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        if !line.contains(CALLS_RELEASE) {
+        if !calls_release(line) {
             continue;
         }
         let mut granted = false;
@@ -1563,7 +1569,7 @@ fn caller_inputs(text: &str) -> Vec<(usize, String)> {
     let lines = text.lines().collect::<Vec<_>>();
     let mut results = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        if !line.contains(CALLS_RELEASE) {
+        if !calls_release(line) {
             continue;
         }
         let indent = line.len() - line.trim_start().len();

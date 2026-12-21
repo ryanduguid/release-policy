@@ -143,6 +143,25 @@ assets are validated, before anything is hashed, attested or uploaded.
 - `RELEASE_NOTES.md` with the version header the [release gates](rust-cli.md)
   require.
 
+## Checking the manifest before tagging
+
+The release refuses a `Cargo.toml` whose `publish` setting disagrees with
+`crate-registry`, whose version differs from `VERSION` or which lacks a named
+binary, but only once the tag is pushed. `release-binary-preflight.yml` runs
+that same check with no tag, build or release. Call it from pull request and
+`main` CI with the release caller's `artifact-stem`, `crate-registry`,
+`binary`, `source-directory` and `tag-prefix`, pinned to the same commit as
+`release-binary.yml`:
+
+    jobs:
+      release-preflight:
+        permissions:
+          contents: read
+        uses: ryanduguid/release-policy/.github/workflows/release-binary-preflight.yml@<full-40-char-commit-sha>
+        with:
+          artifact-stem: example-tool
+          crate-registry: none
+
 ## Verifying a crates.io release
 
 From the approved release commit, inspect `cargo package --locked --list` and

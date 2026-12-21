@@ -28,6 +28,7 @@ A consumer calls one with `uses:`, pinned to a full commit SHA of this repositor
 | `release-python.yml` | Build, attest and hand a Python package to PyPI | [Packaged Python](docs/python-consumers.md) |
 | `release-archive.yml` | Publish a checksummed, attested source archive | [Source archives](docs/archive-consumers.md) |
 | `release-binary.yml` | Build and publish Rust executables for the targets above | [Rust binaries](docs/binary-consumers.md) |
+| `release-binary-preflight.yml` | Run the binary release's manifest check in pull request CI, before tagging | [Rust binaries](docs/binary-consumers.md#checking-the-manifest-before-tagging) |
 | `release-skills.yml`, `verify-skills.yml` | Verify and release an agent skill pack | [Skill verification and releases](docs/skill-consumers.md) |
 | `virustotal-release.yml` | Scan a release's assets with VirusTotal | [VirusTotal release scans](docs/virustotal-consumers.md) |
 | `attribution-policy.yml` | Fail PR text and commits that carry AI attribution credits | [Attribution checks](docs/attribution-consumers.md) |
