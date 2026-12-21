@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from tests.test_audit_python_deps import _find_bash  # noqa: E402
 from tests.test_skill_workflows import YamlContractAssertions  # noqa: E402
 
 RUSTSEC_SRC = ROOT / "src" / "audit" / "rustsec.rs"
@@ -80,13 +81,16 @@ def release_policy_bin() -> str:
     env_bin = os.environ.get("RELEASE_POLICY_BIN")
     if env_bin:
         return env_bin
+    bash = _find_bash()
+    if bash is None:
+        raise unittest.SkipTest("bash required")
     return subprocess.check_output(  # nosec B603 B607  # nosemgrep
-        ["bash", "-c", ". scripts/gates.sh && release_policy_bin"],
+        [bash, "-c", ". scripts/gates.sh && release_policy_bin"],
         cwd=ROOT, text=True,
     ).strip()
 
 
-@unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "bash and git required")
+@unittest.skipUnless(_find_bash() and shutil.which("git"), "bash and git required")
 class LaneVerdictTests(unittest.TestCase):
     """The pinned cargo-audit's verdict on each lane's --deny arguments."""
 
