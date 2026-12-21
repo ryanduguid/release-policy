@@ -266,6 +266,11 @@ fn validation_names_documents_and_data_files() {
         "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11",
     ];
     assert!(member_names("a b", LINUX, &DOCUMENTS, &too_many).is_err());
+    assert!(
+        member_names("a", LINUX, &["LICENSE"], &["license"])
+            .unwrap_err()
+            .contains("distinct members")
+    );
 
     let tmp = tempdir();
     let base = tmp.path();
@@ -744,6 +749,20 @@ fn package_and_verify_roundtrip_and_traps() {
         verify(&bad_tar, "app", LINUX, None, "")
             .unwrap_err()
             .contains("duplicate member")
+    );
+
+    write_tar_raw(
+        &bad_tar,
+        &[
+            ("app", b"x", b'0', 0o755, b""),
+            ("LICENSE", b"l", b'0', 0o644, b""),
+            ("license", b"m", b'0', 0o644, b""),
+        ],
+    );
+    assert!(
+        verify(&bad_tar, "app", LINUX, None, "")
+            .unwrap_err()
+            .contains("duplicate member license")
     );
 
     write_tar_raw(&bad_tar, &[("../app", b"x", b'0', 0o755, b"")]);

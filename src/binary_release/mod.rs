@@ -274,7 +274,8 @@ pub fn member_names(
         .collect();
     extras.sort();
     names.extend(extras);
-    let unique: HashSet<&str> = names.iter().map(String::as_str).collect();
+    // Distinct ignoring case, as admit requires of an archive's members.
+    let unique: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
     if unique.len() != names.len() || names.len() > MAX_MEMBERS {
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         return Err(format!(

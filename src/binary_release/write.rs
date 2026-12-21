@@ -238,7 +238,10 @@ pub(super) fn admit(
     name: &str,
     size: usize,
 ) -> Result<()> {
-    if members.contains_key(name) {
+    // A case-insensitive file system extracts names equal ignoring case, such
+    // as LICENSE and license, as one file, so they are duplicates too.
+    let folded = name.to_lowercase();
+    if members.keys().any(|kept| kept.to_lowercase() == folded) {
         return Err(format!("duplicate member {name}"));
     }
     let existing: usize = members.values().map(|(d, _)| d.len()).sum();
