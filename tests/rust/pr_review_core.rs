@@ -33,7 +33,8 @@ use release_policy::pr_review::publish::{
     publish, render_summary, run_fail, run_publish,
 };
 use release_policy::pr_review::redact::{
-    content_length_ok, decode_json_escapes, sanitise_api_error_bytes, sanitise_api_error_reader,
+    content_length_ok, decode_json_escapes, read_api_error_reader, sanitise_api_error_bytes,
+    sanitise_api_error_reader,
 };
 use release_policy::pr_review::scan::{
     binary_sniff_padding, resolve_scanner, scan_context, scan_context_with, scan_translated,
@@ -2368,6 +2369,90 @@ fn http_transport_origin_dot_segments_redirects_limits_and_json_strictness() {
             .unwrap_err()
             .code(),
         "api_transport_or_json_error"
+    );
+}
+
+fn assert_error_codes(cases: &[(&str, &[u8], bool, &str)]) {
+    let responses: Vec<Vec<u8>> = cases
+        .iter()
+        .map(|(status, body, _, _)| http_response(status, "", body))
+        .collect();
+    let server = MockServer::start(responses);
+    let client = HttpClient::loopback(
+        &server.origin,
+        &format!("{}v1/", server.origin),
+        Duration::from_secs(10),
+    )
+    .unwrap();
+    let anth_url = format!("{}v1/messages/count_tokens", server.origin);
+    for (idx, (_, _, is_anth, expected)) in cases.iter().enumerate() {
+        let url = if *is_anth {
+            anth_url.clone()
+        } else {
+            client.github_url("repos/o/r")
+        };
+        let mut logged = String::new();
+        let err = client
+            .request_json_with_stderr(&url, "fixture-key", None, None, &mut |line| {
+                logged.push_str(line);
+            })
+            .unwrap_err();
+        assert_eq!(err.code(), *expected, "case {idx}");
+        assert!(!logged.contains("fixture-key"), "case {idx}");
+    }
+}
+
+#[test]
+fn anthropic_billing_refusal_named_in_failure_code() {
+    let credit_low = br#"{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Echo fixture-key"}}"#;
+    let billing_err =
+        br#"{"type":"error","error":{"type":"billing_error","message":"Account suspended"}}"#;
+    let truncated_billing = [vec![b' '; 18_000], billing_err.to_vec()].concat();
+    assert_error_codes(&[
+        (
+            "400 Bad Request",
+            credit_low,
+            true,
+            "anthropic_billing_refused",
+        ),
+        (
+            "400 Bad Request",
+            billing_err,
+            true,
+            "anthropic_billing_refused",
+        ),
+        (
+            "402 Payment Required",
+            billing_err,
+            true,
+            "anthropic_billing_refused",
+        ),
+        (
+            "400 Bad Request",
+            br#"{"type":"error","error":{"type":"invalid_request_error","message":123}}"#,
+            true,
+            "http_400",
+        ),
+        (
+            "400 Bad Request",
+            br#"{"type":"other","error":{"type":"billing_error"}}"#,
+            true,
+            "http_400",
+        ),
+        (
+            "400 Bad Request",
+            br#"{"type":"error","error":"billing_error"}"#,
+            true,
+            "http_400",
+        ),
+        ("400 Bad Request", b"[]", true, "http_400"),
+        ("400 Bad Request", b"not-json", true, "http_400"),
+        ("400 Bad Request", &truncated_billing, true, "http_400"),
+        ("500 Internal Server Error", billing_err, true, "http_500"),
+        ("400 Bad Request", credit_low, false, "http_400"),
+    ]);
+    assert!(
+        read_api_error_reader(&mut std::io::Cursor::new(billing_err), &[Some("999")], "").is_none()
     );
 }
 

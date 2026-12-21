@@ -173,12 +173,12 @@ fn harden_workflow_delims(text: &str) -> String {
         .into_owned()
 }
 
-/// Read up to the bounded error window from `reader` and sanitise it.
-pub fn sanitise_api_error_reader(
+/// Read up to the bounded error window from `reader`, enforcing `Content-Length`.
+pub fn read_api_error_reader(
     reader: &mut dyn Read,
     cl_headers: &[Option<&str>],
     key: &str,
-) -> String {
+) -> Option<(Vec<u8>, bool)> {
     let read_limit = 16_384 + (key.len() * 6).max(1024);
     let mut raw = Vec::new();
     if reader
@@ -186,12 +186,27 @@ pub fn sanitise_api_error_reader(
         .read_to_end(&mut raw)
         .is_err()
     {
-        return String::new();
+        return None;
     }
     let truncated = raw.len() > read_limit;
     if truncated {
         raw.truncate(read_limit);
     }
+    if !truncated && !content_length_ok(cl_headers, raw.len()) {
+        return None;
+    }
+    Some((raw, truncated))
+}
+
+/// Read up to the bounded error window from `reader` and sanitise it.
+pub fn sanitise_api_error_reader(
+    reader: &mut dyn Read,
+    cl_headers: &[Option<&str>],
+    key: &str,
+) -> String {
+    let Some((raw, truncated)) = read_api_error_reader(reader, cl_headers, key) else {
+        return String::new();
+    };
     sanitise_api_error_bytes(&raw, truncated, cl_headers, key)
 }
 
