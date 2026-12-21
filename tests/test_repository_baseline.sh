@@ -28,7 +28,7 @@ CANONICAL_SHA256 = {
     "docs/attribution-policy-stage2.yml": "acefb4bbb5c87a85fef2225f3836abff1a034415971f44a06b2c0302e2abd010",
     ".github/workflows/pr-review-central.yml": "b17d9cf3d7758d71122e068df7dc2c4e264433de6cb20a8d70bf8900ac7d5841",
     ".github/pr-review-build-wheels.txt": "567614fc86335120c54ed44c43f431dc5b618ff95e1ed4a19b423e32227e94dd",
-    "docs/pr-review.md": "556613a56b28d6d1f0cea2551e0e80fd1ad975cfd51abeabe6e5e3f3ff04d0eb",
+    "docs/pr-review.md": "0d37f94ed7133eae403988ede021782c8da759d94327eda6aa9300f01e33748d",
     ".github/pr-review-policy.json": "71e5b111327cec51395e23dc8502e3eca61f5bb1a499b53c336384875d5b7afc",
     ".github/pr-review-betterleaks.toml": "c349c1fce44b6f37b7df706d3e51de03c0d6b78ad4dc699ab2fe3628948f53ab",
     ".github/workflows/pr-review.yml": "f105a07a62d974e8f918f031f06ef203e39e63be57706f46ab8a27f532c6ab38",

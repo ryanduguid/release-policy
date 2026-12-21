@@ -86,6 +86,27 @@ rules. Capture is read-only unless
 `--publish-pending` is supplied. The local `review` command writes its report
 to disk. Posting a status is a separate explicit `publish` command.
 
+Before running local capture or benchmark preparation, install the pinned
+Betterleaks `2.0.3` executable and the Gitleaks `8.30.1` rules (`config/gitleaks.toml`
+at commit `83d9cd684c87d95d656c1458ef04895a7f1cbd8e`). On Linux x86_64,
+`scripts/install_pr_review_scanner.sh` downloads and verifies both into the
+working directory (on other platforms, fetch the matching `v2.0.3` archive and
+verify it against that release's `checksums.txt`):
+
+```bash
+curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+  https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz \
+  --output betterleaks.tar.gz
+echo '08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac  betterleaks.tar.gz' | sha256sum --check
+tar -xzf betterleaks.tar.gz betterleaks
+curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+  https://raw.githubusercontent.com/gitleaks/gitleaks/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/config/gitleaks.toml \
+  --output gitleaks-8.30.1.toml
+echo 'e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf  gitleaks-8.30.1.toml' | sha256sum --check
+BETTERLEAKS_BINARY="$PWD/betterleaks"
+GITLEAKS_RULES="$PWD/gitleaks-8.30.1.toml"
+```
+
 ```bash
 release-policy pr-review capture --repo OWNER/REPO --pr PR_NUMBER \
   --policy .github/pr-review-policy.json --policy-sha "$PUBLISHED_POLICY_SHA" \
@@ -452,11 +473,16 @@ python -m unittest discover -s tests -p "test_pr_review*.py" -v
 release-policy pr-review benchmark \
   --cases benchmarks/pr-review-controls.json \
   --policy .github/pr-review-policy.json --policy-sha "$POLICY_SHA" \
-  --output control-snapshots --limit 6
+  --output control-snapshots --limit 6 \
+  --betterleaks "$BETTERLEAKS_BINARY" \
+  --gitleaks-rules "$GITLEAKS_RULES" \
+  --betterleaks-config .github/pr-review-betterleaks.toml
 ```
 
-Set `POLICY_SHA` to the reviewed full source commit and make the pinned
-`betterleaks` executable and the Gitleaks rules available as described above.
+Set `POLICY_SHA` to the reviewed full source commit, and install the pinned
+`betterleaks` executable and Gitleaks rules as shown in the local capture
+section above (without `--betterleaks` and `--gitleaks-rules`, capture uses
+`betterleaks` on `PATH` and `gitleaks-8.30.1.toml` in the working directory).
 Preparation makes no model
 calls; synthetic snapshots have no live publication capability. Unit tests use
 fabricated outputs. Passing them cannot qualify model behaviour, deletion
