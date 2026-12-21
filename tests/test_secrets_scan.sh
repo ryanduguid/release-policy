@@ -49,6 +49,8 @@ canary_aws="AKIA$(printf 'QWERTYUIOP%s' ASDFGH)"
 canary_dvc_client="dvc_client_$(printf 'Q7mX2pL9%s' vR4tKw8Zn3Bc)"
 canary_dvc_mobile="dvc_mobile_$(printf 'Hs5Jd8Wq%s' 1Lp6Ty3Xv9Ng)"
 canary_posthog="phc_$(printf 'aZ3kQ9mW2xR7tY5uP8%s' sD4fG6hJ1kL0zX-cV_bN3mQ7wE)"
+# The first line of a PuTTY key file, which carries no PEM armour.
+canary_ppk="PuTTY-User-Key-File-$(printf '%s' 3): ssh-ed25519"
 
 commit_file() { # <file> <content> <message>
   printf '%s\n' "$2" > "$1"
@@ -287,6 +289,9 @@ head_dvc_mobile=$(git rev-parse HEAD)
 git checkout -q -b pr-posthog "$base"
 commit_file pr-posthog.txt "POSTHOG_KEY=$canary_posthog" 'pr-posthog: a project API key'
 head_posthog=$(git rev-parse HEAD)
+git checkout -q -b pr-ppk "$base"
+commit_file id.ppk "$(printf '%s\n' "$canary_ppk" 'Encryption: none')" 'pr-ppk: a PuTTY key file'
+head_ppk=$(git rev-parse HEAD)
 
 # The merge commit GitHub builds for pr-l once the base has moved to base-p,
 # whose .gitleaks.toml the pull request's own head does not hold.
@@ -325,7 +330,7 @@ has_unredacted_canary() { # <output file>
     -e "$canary_abn" -e "$canary_abn_compact" \
     -e "$canary_tfn" -e "$canary_tfn_compact" \
     -e "$canary_aws" -e "$canary_dvc_client" -e "$canary_dvc_mobile" \
-    -e "$canary_posthog" "$scrubbed"
+    -e "$canary_posthog" -e "$canary_ppk" "$scrubbed"
 }
 
 mismatches=0
@@ -423,6 +428,7 @@ run lone-aws-key-id "$base" "$head_aws" leak
 run devcycle-client-sdk-key "$base" "$head_dvc_client" leak
 run devcycle-mobile-sdk-key "$base" "$head_dvc_mobile" leak
 run posthog-project-api-key "$base" "$head_posthog" leak
+run putty-private-key "$base" "$head_ppk" leak
 CONFIG=$merge_l run merge-commit-config "$base_p" "$head_l" pass
 run push-adds-abn "$clean_d" "$head_d" leak push
 run push-nul-byte-after-abn "$base" "$head_nul" leak push

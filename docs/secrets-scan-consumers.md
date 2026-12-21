@@ -13,7 +13,7 @@ number beside its label.
    ```yaml
    on:
      workflow_dispatch:
-     pull_request:
+     pull_request_target:
      schedule:
        - cron: "29 5 * * 2"
      push:
@@ -33,7 +33,9 @@ number beside its label.
    ```
 
    The action takes no inputs and needs a Linux x64 runner. It supports the 4 events
-   above and `pull_request_target`, and fails on any other.
+   above and `pull_request`, and fails on any other. Use `pull_request_target`, so a pull
+   request cannot remove its own gate, unless the repository is private; Limits explains
+   both.
 
 2. `.github/secrets-rules.toml`, a byte-for-byte copy of
    [`rules.toml`](../.github/actions/secrets-scan/rules.toml) at the pinned commit.
@@ -119,6 +121,9 @@ shared rules, or allowlists that value, therefore fails instead of passing quiet
   unauthenticated, so it needs a public repository.
 - betterleaks skips its default paths (lockfiles, images, fonts and the like) for every
   rule, the client-identifier rules included.
+- No rule reports a bare base64 DER key or an OpenSSH key body without its `-----BEGIN`
+  line: neither carries a marker that sets it apart from other base64 text. A PuTTY key
+  file is reported by its first line, encrypted or not.
 - The scan covers what Git shows as added lines. It does not scan release assets, issue
   text or pull request descriptions.
 
