@@ -577,7 +577,14 @@ fn hand_deflate(blocks: &[Block]) -> (Vec<u8>, Vec<u8>) {
 fn deflate_distance_zips() -> Vec<(String, Vec<u8>)> {
     use Token::{Literal, Match};
     let abc = [Literal(b'a'), Literal(b'b'), Literal(b'c')];
-    let cases: [(&str, &[Block]); 6] = [
+    // 300 literals before and after the bad match keep miniz_oxide in its fast
+    // inner loop (which requires >=259 output bytes and >=14 input bytes left)
+    // so the fast-loop distance check executes in CI.
+    let mut fast_loop = vec![Literal(b'a'); 300];
+    fast_loop.push(Match(4, 1000));
+    fast_loop.extend(std::iter::repeat_n(Literal(b'b'), 300));
+    let fast_blocks = [Block::Fixed(&fast_loop)];
+    let cases: [(&str, &[Block]); 7] = [
         ("far-distance", &[Block::Fixed(&[Match(3, 1)])]),
         (
             "one-past-start",
@@ -591,6 +598,7 @@ fn deflate_distance_zips() -> Vec<(String, Vec<u8>)> {
             "beyond-output-later-block",
             &[Block::Fixed(&abc), Block::Fixed(&[Match(4, 1000)])],
         ),
+        ("fast-loop-beyond-output", &fast_blocks),
         (
             "stored-then-beyond",
             &[Block::Stored(b"abc"), Block::Fixed(&[Match(4, 4)])],
