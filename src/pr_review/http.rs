@@ -10,7 +10,7 @@ use ureq::Agent;
 use ureq::http::Response;
 
 use super::json::{StrictValue, canonical, parse_api_json_bytes};
-use super::redact::sanitise_api_error_reader;
+use super::redact::{read_api_error_reader, sanitise_api_error_bytes};
 use super::{
     ANTHROPIC_API, ANTHROPIC_VERSION, GITHUB_API, MAX_RESPONSE_BYTES, ReviewError, require,
 };
@@ -97,7 +97,7 @@ impl HttpClient {
             validate_api_url(url, &self.github_origin, self.anthropic_origin.as_deref())?;
         let agent = self.build_agent();
         let response = send_request(&agent, url, is_anthropic, key, payload)?;
-        handle_response(response, key, observer, stderr)
+        handle_response(response, is_anthropic, key, observer, stderr)
     }
 
     fn build_agent(&self) -> Agent {
@@ -222,8 +222,40 @@ fn apply_auth<B>(
     }
 }
 
+fn is_anthropic_billing_refusal(raw: &[u8]) -> bool {
+    let Ok(strict) = parse_api_json_bytes(raw) else {
+        return false;
+    };
+    let Ok(Value::Object(body)) = strict_to_value(strict) else {
+        return false;
+    };
+    if body.get("type").and_then(Value::as_str) != Some("error") {
+        return false;
+    }
+    let Some(Value::Object(err)) = body.get("error") else {
+        return false;
+    };
+    let kind = err.get("type").and_then(Value::as_str);
+    let msg = err.get("message").and_then(Value::as_str);
+    kind == Some("billing_error")
+        || (kind == Some("invalid_request_error")
+            && msg.is_some_and(|m| m.to_lowercase().contains("credit balance is too low")))
+}
+
+fn api_error_code(is_anthropic: bool, status: u16, loaded: Option<(&[u8], bool)>) -> String {
+    if is_anthropic
+        && matches!(status, 400 | 402)
+        && let Some((raw, false)) = loaded
+        && is_anthropic_billing_refusal(raw)
+    {
+        return "anthropic_billing_refused".to_owned();
+    }
+    format!("http_{status}")
+}
+
 fn handle_response(
     response: Response<ureq::Body>,
+    is_anthropic: bool,
     key: &str,
     observer: Option<&mut dyn FnMut()>,
     stderr: &mut dyn FnMut(&str),
@@ -244,11 +276,19 @@ fn handle_response(
             .collect();
         let cl_refs: Vec<Option<&str>> = cl_owned.iter().map(Option::as_deref).collect();
         let mut reader = response.into_body().into_reader();
-        let detail = sanitise_api_error_reader(&mut reader, &cl_refs, key);
+        let loaded = read_api_error_reader(&mut reader, &cl_refs, key);
+        let detail = loaded.as_ref().map_or_else(String::new, |(raw, trunc)| {
+            sanitise_api_error_bytes(raw, *trunc, &cl_refs, key)
+        });
         if !detail.is_empty() {
             stderr(&format!("API error body: {detail}\n"));
         }
-        return Err(ReviewError::new(format!("http_{status}")));
+        let raw_ref = loaded.as_ref().map(|(raw, trunc)| (raw.as_slice(), *trunc));
+        return Err(ReviewError::new(api_error_code(
+            is_anthropic,
+            status,
+            raw_ref,
+        )));
     }
     let body = match response
         .into_body()

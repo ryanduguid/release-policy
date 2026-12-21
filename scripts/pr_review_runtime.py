@@ -191,18 +191,21 @@ def _content_length_ok(headers: Any, actual_bytes: int) -> bool:
     return actual_bytes == int(token)
 
 
-def _sanitised_api_error(error: HTTPError, key: str) -> str:
-    """Bounded single-line API error text for the log, without credentials."""
+def _read_api_error(error: HTTPError, key: str) -> tuple[bytes, bool] | None:
     read_limit = 16384 + max(len(key.encode("utf-8")) * 6, 1024)
     try:
         raw = error.read(read_limit + 1)
     except (OSError, HTTPException, ValueError):
-        return ""
+        return None
     truncated = len(raw) > read_limit
     if truncated:
         raw = raw[:read_limit]
     if not truncated and not _content_length_ok(error.headers, len(raw)):
-        return ""
+        return None
+    return raw, truncated
+
+
+def _sanitise_api_error_bytes(raw: bytes, truncated: bool, key: str) -> str:
     raw_text = raw.decode("utf-8", "replace")
     text, raw_to_dec = _decode_json_escapes(raw_text)
     spans = _find_spans(text, key)
@@ -212,6 +215,42 @@ def _sanitised_api_error(error: HTTPError, key: str) -> str:
     return _WORKFLOW_DELIM.sub(
         lambda m: m[0] if m[0].endswith("#") else " ".join(m[0]), collapsed
     )[:4096]
+
+
+def _sanitised_api_error(error: HTTPError, key: str) -> str:
+    """Bounded single-line API error text for the log, without credentials."""
+    loaded = _read_api_error(error, key)
+    return "" if loaded is None else _sanitise_api_error_bytes(*loaded, key)
+
+
+def _is_anthropic_billing_refusal(raw: bytes) -> bool:
+    try:
+        body = _parse_api_json(raw)
+    except (ValueError, ReviewError):
+        return False
+    if not isinstance(body, dict) or body.get("type") != "error":
+        return False
+    err = body.get("error")
+    if not isinstance(err, dict):
+        return False
+    kind, message = err.get("type"), err.get("message")
+    return kind == "billing_error" or (
+        kind == "invalid_request_error"
+        and isinstance(message, str)
+        and "credit balance is too low" in message.lower()
+    )
+
+
+def _api_error_code(anthropic: bool, status: int, loaded: tuple[bytes, bool] | None) -> str:
+    if (
+        anthropic
+        and status in (400, 402)
+        and loaded is not None
+        and not loaded[1]
+        and _is_anthropic_billing_refusal(loaded[0])
+    ):
+        return "anthropic_billing_refused"
+    return f"http_{status}"
 
 
 def _parse_api_json(body: bytes) -> Any:
@@ -254,10 +293,11 @@ def request_json(url: str, key: str, payload: Any = None, *,
         try:
             if response_observer is not None:
                 response_observer()
-            detail = _sanitised_api_error(error, key)
+            loaded = _read_api_error(error, key)
+            detail = "" if loaded is None else _sanitise_api_error_bytes(*loaded, key)
             if detail:
                 print(f"API error body: {detail}", file=sys.stderr)
-            raise ReviewError(f"http_{error.code}") from None
+            raise ReviewError(_api_error_code(anthropic, error.code, loaded)) from None
         finally:
             error.close()
     except (URLError, TimeoutError, OSError, ValueError):

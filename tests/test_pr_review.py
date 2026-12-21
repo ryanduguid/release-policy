@@ -1016,6 +1016,78 @@ class ReviewCliTests(unittest.TestCase):
                 with self.assertRaisesRegex(review.ReviewError, "oversized_json"):
                     review.read_json(policy_path)
 
+    def test_anthropic_billing_refusal_named_in_failure_code(self):
+        credit_low = (
+            b'{"type":"error","error":{"type":"invalid_request_error",'
+            b'"message":"Your credit balance is too low to access the Anthropic API. '
+            b'Echo fixture-key"}}'
+        )
+        billing_err = b'{"type":"error","error":{"type":"billing_error","message":"Account suspended"}}'
+        opener = mock.Mock()
+        with mock.patch.object(review, "build_opener", return_value=opener):
+            for status, payload, expected in (
+                (400, credit_low, "anthropic_billing_refused"),
+                (400, billing_err, "anthropic_billing_refused"),
+                (402, billing_err, "anthropic_billing_refused"),
+                (400, b'{"type":"error","error":{"type":"invalid_request_error","message":123}}', "http_400"),
+                (400, b'{"type":"other","error":{"type":"billing_error"}}', "http_400"),
+                (400, b'{"type":"error","error":"billing_error"}', "http_400"),
+                (400, b'not-json', "http_400"),
+                (400, b'{"type":"error","type":"error"}', "http_400"),
+                (400, b" " * 18000 + billing_err, "http_400"),
+                (500, billing_err, "http_500"),
+            ):
+                opener.open.side_effect = HTTPError("url", status, "Err", {}, io.BytesIO(payload))
+                captured = io.StringIO()
+                with self.subTest(status=status, expected=expected), redirect_stderr(captured), \
+                        self.assertRaises(review.ReviewError) as caught:
+                    review.request_json(review.ANTHROPIC_API + "messages/count_tokens", "fixture-key", {"x": 1})
+                self.assertEqual(str(caught.exception), expected)
+                self.assertNotIn("fixture-key", captured.getvalue())
+            # GitHub 400 with identical payload stays http_400 (origin-scoped).
+            opener.open.side_effect = HTTPError("url", 400, "Bad Request", {}, io.BytesIO(credit_low))
+            with redirect_stderr(io.StringIO()), self.assertRaises(review.ReviewError) as caught:
+                review.request_json("https://api.github.com/repos/o/r", "")
+            self.assertEqual(str(caught.exception), "http_400")
+            # Mismatched Content-Length drops the error body and falls back to http_400.
+            bad_headers = mock.Mock()
+            bad_headers.get_all.return_value = ["999"]
+            opener.open.side_effect = HTTPError("url", 400, "Bad Request", bad_headers, io.BytesIO(billing_err))
+            with redirect_stderr(io.StringIO()), self.assertRaises(review.ReviewError) as caught:
+                review.request_json(review.ANTHROPIC_API + "messages/count_tokens", "fixture-key", {"x": 1})
+            self.assertEqual(str(caught.exception), "http_400")
+
+    def test_cli_reports_anthropic_billing_refusal(self):
+        credit_low = (
+            b'{"type":"error","error":{"type":"invalid_request_error",'
+            b'"message":"Your credit balance is too low to access the Anthropic API. '
+            b'Echo fixture-key"}}'
+        )
+        prompts = {model: [("system", "frozen context")] for model in review.MODELS}
+        opener = mock.Mock()
+        opener.open.side_effect = lambda *_a, **_kw: (_ for _ in ()).throw(
+            HTTPError("url", 400, "Bad Request", {}, io.BytesIO(credit_low))
+        )
+        real_review = agent.review_snapshot
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(review, "build_opener", return_value=opener), \
+                mock.patch.object(
+                    agent, "review_snapshot",
+                    side_effect=lambda s, p, **kw: real_review(s, p, prompt_builder=lambda *_: prompts, **kw),
+                ):
+            root = Path(directory)
+            policy_path, snap_path = root / "policy.json", root / "snapshot.json"
+            review.write_json(policy_path, POLICY)
+            review.write_json(snap_path, snapshot())
+            errors = io.StringIO()
+            with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fixture-key"}), \
+                    redirect_stderr(errors):
+                code = agent.main(["review", "--policy", str(policy_path), "--policy-sha", POLICY_SHA,
+                                   "--snapshot", str(snap_path), "--report", str(root / "review.json")])
+            self.assertEqual(code, 1)
+            self.assertIn("Independent PR review failed: anthropic_billing_refused", errors.getvalue())
+            self.assertNotIn("fixture-key", errors.getvalue())
+
 
 class PrReviewWorkflowContractTests(unittest.TestCase):
     def test_non_engine_jobs_use_pinned_cli_without_setup_python(self):
