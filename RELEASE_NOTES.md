@@ -1,3 +1,36 @@
+# v0.18.0
+
+22 December 2026
+
+No breaking changes since `v0.17.0`. Adds the `release-binary-preflight.yml` reusable
+workflow, PuTTY private-key detection in `secrets-scan` and explicit naming of Anthropic
+billing refusals in PR-review transport errors, with no reusable workflow inputs, outputs
+or job IDs removed or renamed.
+
+Changes:
+
+- Added `release-binary-preflight.yml` so callers can run the binary release manifest
+  check on pull requests and `main` before tagging a release. (#446)
+- `secrets-scan` now reports PuTTY private key files (`.ppk`) and documents the
+  `pull_request_target` caller configuration (`docs/secrets-scan-consumers.md`). (#447,
+  #448)
+- `binary-release` refuses archive member names that collide when ASCII case is folded,
+  and `audit-binary-canaries` aligns its ZIP header, flag, extra-field and entry-boundary
+  checks with the release reader. (#445, #449)
+- PR-review transport in both Python (`scripts/pr_review_runtime.py`) and Rust
+  (`src/pr_review/http.rs`, `src/pr_review/redact.rs`) now names complete,
+  Content-Length-verified Anthropic HTTP 400 and 402 billing refusals as
+  `anthropic_billing_refused` instead of generic `http_400`, keeping stderr redaction
+  unchanged and raw remote text out of `ReviewError`. (#454)
+- `scripts/install.sh` reads zsh's `ZDOTDIR` without opening file descriptor 3. (#450)
+- `docs/binary-consumers.md` adds a side-by-side release and `dry-run: true` permissions
+  guide by mode and job, pinned by a contract test. (#452)
+- `scripts/gates.sh` verified and pinned `v0.17.0` downloads; `canaries.json` refreshed
+  all 5 release families; SonarCloud coverage import pinned to `a49aac95`; Windows Python
+  tests resolve `bash` via `_find_bash()`. (#443, #444, #451, #453)
+- `scripts/gates.sh` keeps its `v0.17.0` pin on the `v0.18.0` tag and moves in the
+  follow-up pull request once `v0.18.0` downloads are verified.
+
 # v0.17.0
 
 20 December 2026
