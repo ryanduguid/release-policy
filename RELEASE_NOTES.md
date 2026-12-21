@@ -1,3 +1,37 @@
+# v0.19.0
+
+22 December 2026
+
+No breaking changes since `v0.18.0`. Adds Windows PE binary hardening, remapped build-path
+verification (`binary-release check-paths`) and startup isolation of `ANTHROPIC_API_KEY`
+in `pr-review.yml`, with no reusable workflow inputs, outputs or job IDs removed or
+renamed.
+
+Changes:
+
+- Windows release builds in `release-binary.yml` and `ci.yml` enable Control Flow Guard
+  (`-C control-flow-guard`) and strip local PDB paths (`/PDBALTPATH:%_PDB%`),
+  `scripts/build_binary.sh` orders `--remap-path-prefix` shortest-first and refuses
+  leaked workspace roots, `binary-release linkage` enforces Windows PE `DYNAMIC_BASE`,
+  `HIGH_ENTROPY_VA`, `NX_COMPAT` and `GUARD_CF`, and `binary-release check-paths`
+  verifies executables carry no forbidden build paths. (#462)
+- `pr-review.yml` unsets `ANTHROPIC_API_KEY` in the child environment and passes it over
+  stdin to `python -S` (`scripts/pr_review_agent.py review --api-key-stdin`), draining it
+  before `site.main()` runs `sitecustomize` or imports `pr_agent`. (#464)
+- Archive corpus tests add `zip-deflate-fast-loop-beyond-output` so CI exercises
+  `miniz_oxide`'s fast-loop out-of-bounds distance check. (#463)
+- Windows install script harness intercepts `-Path` and positional `HKCU:\Environment`
+  forms and asserts `install.ps1` does not bypass fakes; VirusTotal tests assert bigfiles
+  key configuration and relax commit-message timing margins. (#461, #464)
+- Documentation notes macOS Gatekeeper and platform signing (`docs/binary-consumers.md`)
+  and pinned PR-review scanner installation and fixed-set benchmark flags
+  (`docs/pr-review.md`). (#457, #460)
+- `scripts/gates.sh` verified and pinned `v0.18.0` downloads; CI removed the temporary
+  `ubuntu-26.04` canary leg, moved Rust fuzzing weekly and added Dependabot coverage for
+  root pip requirements files. (#456, #458, #459)
+- `scripts/gates.sh` keeps its `v0.18.0` pin on the `v0.19.0` tag and moves in the
+  follow-up pull request once `v0.19.0` downloads are verified.
+
 # v0.18.0
 
 22 December 2026
