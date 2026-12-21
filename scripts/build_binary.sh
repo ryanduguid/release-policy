@@ -81,7 +81,45 @@ PY
 then
   echo '::warning title=Unstripped release binary::Cargo.toml [profile.release] does not enable stripping (recommend strip = "symbols")'
 fi
-cargo auditable build --locked --release --target "$target" "${bins[@]}"
+native_root="$("$PYTHON" -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve())' "$root")"
+rustc_sysroot="$(rustc --print sysroot | tr -d '\r')"
+encoded_rustflags="$("$PYTHON" - "$native_root" "$rustc_sysroot" <<'PY'
+import os, pathlib, shlex, sys
+
+native_root, sysroot = sys.argv[1], sys.argv[2]
+encoded = os.environ.get("CARGO_ENCODED_RUSTFLAGS")
+if encoded is not None:
+    flags = [f for f in encoded.split("\x1f") if f]
+else:
+    flags = shlex.split(os.environ.get("RUSTFLAGS", ""), posix=(os.name != "nt"))
+
+pairs = []
+seen = set()
+
+def add(path_str, alias):
+    if not path_str:
+        return
+    resolved = str(pathlib.Path(path_str).resolve())
+    key = resolved.lower() if os.name == "nt" else resolved
+    if key in seen or len(resolved) < 4:
+        return
+    seen.add(key)
+    pairs.append((resolved, alias))
+
+add(native_root, "/src")
+add(os.environ.get("CARGO_HOME") or str(pathlib.Path.home() / ".cargo"), "/cargo")
+add(sysroot, "/rustc")
+add(os.environ.get("HOME") or os.environ.get("USERPROFILE"), "/home")
+# rustc applies --remap-path-prefix last-match-wins, so emit shortest first
+# and more specific prefixes (/src, /cargo, /rustc) last.
+pairs.sort(key=lambda item: len(item[0]))
+for src, alias in pairs:
+    flags.append(f"--remap-path-prefix={src}={alias}")
+print("\x1f".join(flags), end="")
+PY
+)"
+env -u RUSTFLAGS CARGO_ENCODED_RUSTFLAGS="$encoded_rustflags" \
+  cargo auditable build --locked --release --target "$target" "${bins[@]}"
 target_directory="$(cargo metadata --locked --format-version 1 --no-deps \
   | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')"
 
@@ -111,6 +149,21 @@ for executable in "${names[@]}"; do
     "$readobj" --file-headers --needed-libs ${headers[@]+"${headers[@]}"} "$executable" > "$check/readobj.txt"
     "${release[@]}" linkage --readobj-output "$check/readobj.txt" --target "$target"
   fi
+  # Check no unremapped workspace build path remains in the packaged executable.
+  "$PYTHON" - "$executable" "$native_root" <<'PY'
+import pathlib, sys
+
+data = pathlib.Path(sys.argv[1]).read_bytes().lower()
+root = sys.argv[2].rstrip("/\\")
+if len(root) >= 4:
+    alt = root.replace("\\", "/") if "\\" in root else root.replace("/", "\\")
+    for needle in (root, alt):
+        if needle.lower().encode("utf-8") in data:
+            sys.stderr.write(
+                f"build_binary.sh: executable contains unremapped build path: {root!r}\n"
+            )
+            sys.exit(1)
+PY
 done
 
 # macOS ships shasum rather than sha256sum; both print the same line.

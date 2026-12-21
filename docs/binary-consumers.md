@@ -257,12 +257,16 @@ before this change, leave it unset.
    `musl-tools`; `x86_64-apple-darwin` on `macos-15-intel` and
    `aarch64-apple-darwin` on `macos-15`; and `x86_64-pc-windows-msvc` on
    `windows-2025` and `aarch64-pc-windows-msvc` on `windows-11-arm`, both with
-   a static C runtime. Each checks out the tag without line-ending conversion, runs
-   `cargo test --locked --target <target>`, builds with the pinned
-   `cargo-auditable` so each executable carries its dependency list, packages
+   a static C runtime, Control Flow Guard (`-C control-flow-guard`) and a
+   filename-only PDB path (`/PDBALTPATH:%_PDB%`). Each checks out the tag
+   without line-ending conversion, runs `cargo test --locked --target <target>`,
+   builds with `--remap-path-prefix` (remapping the workspace, Cargo home,
+   sysroot and home directories) and the pinned `cargo-auditable` so each
+   executable carries its dependency list, packages
    the executables with the data files and with `LICENSE`, `README.md` and
    `NOTICE` where present, extracts the archive again, smoke-tests each
-   executable's `--version` and inspects its linkage. On Linux it may load no
+   executable's `--version`, verifies no unremapped workspace build path remains
+   in the binary, and inspects its linkage. On Linux it may load no
    dynamic library and name no interpreter. On macOS, which has no static
    executables, it must be a thin executable file for the target's
    architecture, never a universal one, that loads only libraries macOS
@@ -273,7 +277,9 @@ before this change, leave it unset.
    environment variables or names a dynamic linker other than `/usr/lib/dyld`
    is refused. On
    Windows it may import only DLLs in a pinned set of Windows system
-   components, never a C runtime DLL. The archive and its `.sha256` line go
+   components, never a C runtime DLL, and must carry the PE hardening flags
+   `IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE`, `IMAGE_DLL_CHARACTERISTICS_HIGH_ENTROPY_VA`,
+   `IMAGE_DLL_CHARACTERISTICS_NX_COMPAT` and `IMAGE_DLL_CHARACTERISTICS_GUARD_CF`. The archive and its `.sha256` line go
    to `admit` and the publisher as a uniquely named artefact of the run.
 3. `admit` holds `contents: read` only. It runs the steps that rely on tools
    or data fetched at run time (Syft, a rustup toolchain and `cargo-audit`

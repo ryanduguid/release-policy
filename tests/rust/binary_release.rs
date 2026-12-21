@@ -10,9 +10,9 @@ use flate2::{Compression, GzBuilder};
 use release_policy::binary_release::MAX_ARCHIVE_BYTES;
 use release_policy::binary_release::{
     DOCUMENTS, MAX_DECOMPRESSED_BYTES, MAX_MEMBER_BYTES, TARGETS, accept, asset_name, binaries,
-    cargo_package, confined_path, data_names, digests, find_data_files, find_documents,
-    handoff_names, linkage, macho_linkage, member_names, needed_libraries, package, receive,
-    resolve_path, sbom_lists, smoke_with_timeout, toolchain, verify,
+    cargo_package, check_no_build_paths, confined_path, data_names, digests, find_data_files,
+    find_documents, handoff_names, linkage, macho_linkage, member_names, needed_libraries, package,
+    receive, resolve_path, sbom_lists, smoke_with_timeout, toolchain, verify,
 };
 use release_policy::common::sha256;
 use serde_json::json;
@@ -889,6 +889,94 @@ fn package_and_verify_roundtrip_and_traps() {
 }
 
 #[test]
+fn windows_hardening_and_build_path_checks() {
+    let win_no_cfg = "Format: COFF-x86-64\nArch: x86_64\n  IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE (0x40)\n  IMAGE_DLL_CHARACTERISTICS_HIGH_ENTROPY_VA (0x20)\n  IMAGE_DLL_CHARACTERISTICS_NX_COMPAT (0x100)\nNeededLibraries [\n  KERNEL32.dll\n]\n";
+    let err = linkage(win_no_cfg, WIN).unwrap_err();
+    assert!(
+        err.contains("missing Windows PE hardening flags")
+            && err.contains("IMAGE_DLL_CHARACTERISTICS_GUARD_CF"),
+        "{err}"
+    );
+    assert!(
+        check_no_build_paths(
+            b"clean /src/main.rs",
+            &["D:\\a\\repo", "/home/runner/work/repo", "", "/"],
+        )
+        .is_ok()
+    );
+    assert!(check_no_build_paths(b"x", &["D:\\a\\repo"]).is_ok());
+    let leak_win =
+        check_no_build_paths(b"prefix d:\\a\\repo\\src\\main.rs", &["D:\\a\\repo\\"]).unwrap_err();
+    assert!(leak_win.contains("unremapped build path"), "{leak_win}");
+    let leak_alt =
+        check_no_build_paths(b"prefix D:/a/repo/src/main.rs", &["D:\\a\\repo"]).unwrap_err();
+    assert!(leak_alt.contains("unremapped build path"), "{leak_alt}");
+    let leak_unix = check_no_build_paths(
+        b"prefix /home/runner/work/repo/src/main.rs",
+        &["/home/runner/work/repo/"],
+    )
+    .unwrap_err();
+    assert!(leak_unix.contains("unremapped build path"), "{leak_unix}");
+}
+
+#[test]
+fn cli_check_paths_accepts_clean_and_rejects_leaked_executables() {
+    let tmp = tempdir();
+    let clean = tmp.path().join("clean.exe");
+    let leaked = tmp.path().join("leaked.exe");
+    std::fs::write(&clean, b"clean /src/main.rs").unwrap();
+    std::fs::write(&leaked, b"oops D:\\a\\repo\\target\\release\\app.pdb").unwrap();
+
+    let ok = cli(
+        tmp.path(),
+        &[
+            "binary-release",
+            "check-paths",
+            "--executable",
+            clean.to_str().unwrap(),
+            "--forbid",
+            "D:\\a\\repo",
+        ],
+        "",
+    );
+    assert_eq!(ok.code, 0, "{}", ok.stderr);
+    assert!(ok.stdout.contains("contains no forbidden build paths"));
+
+    let bad = cli(
+        tmp.path(),
+        &[
+            "binary-release",
+            "check-paths",
+            "--executable",
+            leaked.to_str().unwrap(),
+            "--forbid",
+            "D:\\a\\repo",
+        ],
+        "",
+    );
+    assert_eq!(bad.code, 1);
+    assert!(
+        bad.stderr.contains("unremapped build path"),
+        "{}",
+        bad.stderr
+    );
+
+    let missing = cli(
+        tmp.path(),
+        &[
+            "binary-release",
+            "check-paths",
+            "--executable",
+            tmp.path().join("missing.exe").to_str().unwrap(),
+            "--forbid",
+            "D:\\a\\repo",
+        ],
+        "",
+    );
+    assert_eq!(missing.code, 1);
+}
+
+#[test]
 fn linkage_and_macho_linkage_validation() {
     let linux_ok = "Format: elf64-x86-64\nArch: x86_64\nNeededLibraries [\n]\n";
     assert!(linkage(linux_ok, LINUX).unwrap().is_empty());
@@ -921,9 +1009,17 @@ fn linkage_and_macho_linkage_validation() {
     );
     assert!(needed_libraries("bad").is_err());
 
-    let win_ok = "Format: COFF-x86-64\nArch: x86_64\nNeededLibraries [\n  KERNEL32.dll\n  api-ms-win-core-synch-l1-2-0.dll\n]\n";
+    let win_hardening = concat!(
+        "  IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE (0x40)\n",
+        "  IMAGE_DLL_CHARACTERISTICS_HIGH_ENTROPY_VA (0x20)\n",
+        "  IMAGE_DLL_CHARACTERISTICS_NX_COMPAT (0x100)\n",
+        "  IMAGE_DLL_CHARACTERISTICS_GUARD_CF (0x4000)\n",
+    );
+    let win_ok = format!(
+        "Format: COFF-x86-64\nArch: x86_64\n{win_hardening}NeededLibraries [\n  KERNEL32.dll\n  api-ms-win-core-synch-l1-2-0.dll\n]\n"
+    );
     assert_eq!(
-        linkage(win_ok, WIN).unwrap(),
+        linkage(&win_ok, WIN).unwrap(),
         ["KERNEL32.dll", "api-ms-win-core-synch-l1-2-0.dll"]
     );
 
@@ -1532,7 +1628,14 @@ fn cli_runs_every_binary_release_subcommand() {
     let readobj = root.join("readobj.txt");
     std::fs::write(
         &readobj,
-        "Format: COFF-x86-64\nArch: x86_64\nNeededLibraries [\n  KERNEL32.dll\n]\n",
+        concat!(
+            "Format: COFF-x86-64\nArch: x86_64\n",
+            "  IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE (0x40)\n",
+            "  IMAGE_DLL_CHARACTERISTICS_HIGH_ENTROPY_VA (0x20)\n",
+            "  IMAGE_DLL_CHARACTERISTICS_NX_COMPAT (0x100)\n",
+            "  IMAGE_DLL_CHARACTERISTICS_GUARD_CF (0x4000)\n",
+            "NeededLibraries [\n  KERNEL32.dll\n]\n",
+        ),
     )
     .unwrap();
     let out = run(&[
@@ -1545,6 +1648,34 @@ fn cli_runs_every_binary_release_subcommand() {
     assert_eq!(
         (out.code, out.stdout.as_str()),
         (0, "KERNEL32.dll\n"),
+        "{}",
+        out.stderr
+    );
+
+    let clean_bin = root.join("clean.bin");
+    std::fs::write(&clean_bin, b"remapped /src/lib.rs").unwrap();
+    let out = run(&[
+        "check-paths",
+        "--executable",
+        &text(&clean_bin),
+        "--forbid",
+        "D:\\a\\example\\repo",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.stdout.contains("contains no forbidden build paths"));
+
+    let leaky_bin = root.join("leaky.bin");
+    std::fs::write(&leaky_bin, b"leaked D:\\a\\example\\repo\\src\\main.rs").unwrap();
+    let out = run(&[
+        "check-paths",
+        "--executable",
+        &text(&leaky_bin),
+        "--forbid",
+        "D:\\a\\example\\repo",
+    ]);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.stderr.contains("unremapped build path"),
         "{}",
         out.stderr
     );

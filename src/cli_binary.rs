@@ -125,6 +125,14 @@ struct BinaryMachoLinkageArgs {
 }
 
 #[derive(Args)]
+struct BinaryCheckPathsArgs {
+    #[arg(long)]
+    executable: String,
+    #[arg(long = "forbid", action = clap::ArgAction::Append, required = true)]
+    forbid: Vec<String>,
+}
+
+#[derive(Args)]
 struct BinarySbomListsArgs {
     #[arg(long)]
     package: String,
@@ -174,6 +182,7 @@ enum BinaryReleaseCommand {
     Smoke(BinarySmokeArgs),
     Linkage(BinaryLinkageArgs),
     MachoLinkage(BinaryMachoLinkageArgs),
+    CheckPaths(BinaryCheckPathsArgs),
     SbomLists(BinarySbomListsArgs),
     Digests(BinaryDigestsArgs),
     Assets(BinaryAssetsArgs),
@@ -246,6 +255,7 @@ fn run_binary_release(command: BinaryReleaseCommand) -> Result<String> {
         C::Smoke(a) => run_binary_smoke(a),
         C::Linkage(a) => run_binary_linkage(a),
         C::MachoLinkage(a) => run_binary_macho_linkage(a),
+        C::CheckPaths(a) => run_binary_check_paths(a),
         C::SbomLists(a) => run_binary_sbom_lists(a),
         C::Digests(a) => run_binary_digests(a),
         C::Assets(a) => run_binary_assets(a),
@@ -292,6 +302,17 @@ fn run_binary_linkage(a: BinaryLinkageArgs) -> Result<String> {
 fn run_binary_macho_linkage(a: BinaryMachoLinkageArgs) -> Result<String> {
     let raw = read_bytes(&confined_path(&a.executable)?)?;
     Ok(binary_release::macho_linkage(&raw, &a.target)?.join("\n"))
+}
+
+fn run_binary_check_paths(a: BinaryCheckPathsArgs) -> Result<String> {
+    let path = confined_path(&a.executable)?;
+    let raw = read_bytes(&path)?;
+    let forbidden: Vec<&str> = a.forbid.iter().map(String::as_str).collect();
+    binary_release::check_no_build_paths(&raw, &forbidden)?;
+    Ok(format!(
+        "{} contains no forbidden build paths",
+        path.display()
+    ))
 }
 
 fn run_binary_sbom_lists(a: BinarySbomListsArgs) -> Result<String> {

@@ -197,6 +197,66 @@ pub(super) fn check_windows_dlls(needed: &[String]) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn check_windows_hardening(lines: &HashSet<&str>) -> Result<()> {
+    let missing: Vec<&str> = WINDOWS_HARDENING_FLAGS
+        .into_iter()
+        .filter(|flag| {
+            !lines
+                .iter()
+                .any(|line| line.split_whitespace().next() == Some(*flag))
+        })
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "missing Windows PE hardening flags: {}",
+            repr_list(missing)
+        ));
+    }
+    Ok(())
+}
+
+fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    if haystack.len() < needle.len() {
+        return false;
+    }
+    let first = needle[0];
+    let rest = &needle[1..];
+    let lo = first.to_ascii_lowercase();
+    let hi = first.to_ascii_uppercase();
+    for i in 0..=haystack.len() - needle.len() {
+        let byte = haystack[i];
+        if (byte == lo || byte == hi)
+            && haystack[i + 1..i + needle.len()].eq_ignore_ascii_case(rest)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn check_no_build_paths(executable: &[u8], forbidden: &[&str]) -> Result<()> {
+    for &raw in forbidden {
+        let trimmed = raw.trim_end_matches(['/', '\\']);
+        if trimmed.len() < 4 {
+            continue;
+        }
+        let alt = if trimmed.contains('\\') {
+            trimmed.replace('\\', "/")
+        } else {
+            trimmed.replace('/', "\\")
+        };
+        if contains_ascii_ci(executable, trimmed.as_bytes())
+            || contains_ascii_ci(executable, alt.as_bytes())
+        {
+            return Err(format!(
+                "executable contains unremapped build path: {}",
+                py::repr_str(trimmed)
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn linkage(readobj_output: &str, triple: &str) -> Result<Vec<String>> {
     let target = target_for(triple)?;
     if target.object_format.starts_with("Mach-O") {
@@ -231,6 +291,7 @@ pub fn linkage(readobj_output: &str, triple: &str) -> Result<Vec<String>> {
         return Ok(needed);
     }
     check_windows_dlls(&needed)?;
+    check_windows_hardening(&lines)?;
     Ok(needed)
 }
 

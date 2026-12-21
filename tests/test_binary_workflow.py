@@ -211,6 +211,8 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         static = self.step(build, "Link the C runtime statically")
         self.assertIn("if: endsWith(matrix.target, '-windows-msvc')", static)
         self.assertIn("+crt-static", static)
+        self.assertIn("-C control-flow-guard", static)
+        self.assertIn("-C link-arg=/PDBALTPATH:%_PDB%", static)
         self.assertEqual(1, self.workflow.count("+crt-static"))
         upload = self.step(build, "Hand the archive and its digest to the publisher")
         self.assertIn(
@@ -817,6 +819,73 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn("the pinned release-policy binary has no publish-binaries --extra-asset",
                       staged.stderr)
         self.assertFalse((root / "output").exists())
+
+    def test_build_binary_remaps_more_specific_prefixes_after_home(self) -> None:
+        script_text = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
+        match = re.search(
+            r'encoded_rustflags="\$\("\$PYTHON" - "\$native_root" "\$rustc_sysroot" <<\'PY\'\n(.*?)\nPY\n\)"',
+            script_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        assert match is not None
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        home = root / "home"
+        repo = home / "work" / "repo"
+        cargo = home / ".cargo"
+        sysroot = home / ".rustup" / "toolchains" / "1.94.1"
+        for d in (repo, cargo, sysroot):
+            d.mkdir(parents=True)
+        env = {
+            **os.environ,
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "CARGO_HOME": str(cargo),
+            "RUSTFLAGS": "-C target-feature=+crt-static -C control-flow-guard -C link-arg=/PDBALTPATH:%_PDB%",
+        }
+        env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+        result = subprocess.run(  # nosec B603  # nosemgrep
+            [sys.executable, "-c", match.group(1), str(repo), str(sysroot)],
+            env=env, check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        flags = result.stdout.split("\x1f")
+        self.assertEqual(
+            flags[:6],
+            ["-C", "target-feature=+crt-static", "-C", "control-flow-guard", "-C", "link-arg=/PDBALTPATH:%_PDB%"],
+        )
+        remaps = flags[6:]
+        self.assertEqual(len(remaps), 4)
+        self.assertEqual(remaps[0], f"--remap-path-prefix={home}=/home")
+        self.assertIn(f"--remap-path-prefix={repo}=/src", remaps[1:])
+        self.assertIn(f"--remap-path-prefix={cargo}=/cargo", remaps[1:])
+        self.assertIn(f"--remap-path-prefix={sysroot}=/rustc", remaps[1:])
+
+    def test_build_binary_check_paths_rejects_leaked_workspace_root(self) -> None:
+        script_text = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
+        match = re.search(
+            r'"\$PYTHON" - "\$executable" "\$native_root" <<\'PY\'\n(.*?)\nPY',
+            script_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        assert match is not None
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        clean = root / "clean.exe"
+        leaked = root / "leaked.exe"
+        clean.write_bytes(b"ok /src/main.rs")
+        leaked.write_bytes(b"oops d:/a/repo/src/main.rs")
+        ok = subprocess.run(  # nosec B603  # nosemgrep
+            [sys.executable, "-c", match.group(1), str(clean), r"D:\a\repo"],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(0, ok.returncode, ok.stderr)
+        bad = subprocess.run(  # nosec B603  # nosemgrep
+            [sys.executable, "-c", match.group(1), str(leaked), r"D:\a\repo"],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(1, bad.returncode)
+        self.assertIn("unremapped build path", bad.stderr)
 
     def test_direct_test_entry_point_loads(self) -> None:
         result = subprocess.run(  # nosec B603  # nosemgrep

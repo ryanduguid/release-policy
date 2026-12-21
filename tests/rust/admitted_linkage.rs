@@ -132,6 +132,23 @@ const WINDOWS_CLEAN: &str = "\
 File: tool.exe
 Format: COFF-x86-64
 Arch: x86_64
+  IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE (0x40)
+  IMAGE_DLL_CHARACTERISTICS_HIGH_ENTROPY_VA (0x20)
+  IMAGE_DLL_CHARACTERISTICS_NX_COMPAT (0x100)
+  IMAGE_DLL_CHARACTERISTICS_GUARD_CF (0x4000)
+NeededLibraries [
+  kernel32.dll
+  ntdll.dll
+]
+";
+
+const WINDOWS_NO_CFG: &str = "\
+File: tool.exe
+Format: COFF-x86-64
+Arch: x86_64
+  IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE (0x40)
+  IMAGE_DLL_CHARACTERISTICS_HIGH_ENTROPY_VA (0x20)
+  IMAGE_DLL_CHARACTERISTICS_NX_COMPAT (0x100)
 NeededLibraries [
   kernel32.dll
   ntdll.dll
@@ -290,6 +307,24 @@ fn admitted_linkage_passes_clean_multi_binary_fixture_and_catches_violations() {
     .unwrap_err();
     assert_eq!(err_win.code, 1);
     assert!(err_win.message.contains("imports C runtime DLLs"));
+
+    // Windows missing CFG violation fails.
+    let mut runner_cfg = ok_toolchain_runner("/sysroot".into(), LINUX_CLEAN, WINDOWS_NO_CFG);
+    let err_cfg = admitted_linkage_with(
+        &extracted,
+        "app",
+        &["x86_64-pc-windows-msvc".into()],
+        DEFAULT_TOOLCHAIN,
+        &mut runner_cfg,
+        &mut io,
+    )
+    .unwrap_err();
+    assert_eq!(err_cfg.code, 1);
+    assert!(
+        err_cfg
+            .message
+            .contains("IMAGE_DLL_CHARACTERISTICS_GUARD_CF")
+    );
 
     // Mach-O LC_RPATH and foreign dylib violations fail.
     let rpath_macho = make_macho(

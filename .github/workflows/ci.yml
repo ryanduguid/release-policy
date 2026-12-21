@@ -657,7 +657,7 @@ jobs:
 
       - name: Link the C runtime statically
         if: endsWith(matrix.target, '-windows-msvc')
-        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static -C control-flow-guard -C link-arg=/PDBALTPATH:%_PDB%" >> "$GITHUB_ENV"
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
