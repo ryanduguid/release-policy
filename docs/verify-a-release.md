@@ -3,8 +3,8 @@
 A repository that releases through these workflows attaches signed build
 provenance to every release; some show an 'SLSA 3' badge, and
 [SLSA Build Level](guarantees-and-evidence.md#slsa-build-level) says what
-is and is not established. These steps check a downloaded asset with a current
-[GitHub CLI](https://cli.github.com/). They
+is and is not established. These steps check a downloaded asset with
+[GitHub CLI](https://cli.github.com/) 2.97.0 or later. They
 prove where and how the asset was built, not that its contents are correct.
 For an extra asset of a binary release they prove less: only that the release
 workflow received those bytes from an artefact of the same run. The caller's
@@ -43,7 +43,9 @@ covers the files that are.
 
 The signing workflow lives in `ryanduguid/release-policy`, not in the
 repository that published the release, so `--repo` alone fails. Name the
-signer as well:
+signer as well, with `gh` 2.97.0 or later: older versions read the
+`--signer-repo` and `--signer-workflow` values as regular expressions, so a
+lookalike signer name could match ([GHSA-mm27-mwq9-fr5g](https://github.com/advisories/GHSA-mm27-mwq9-fr5g)).
 
 ```bash
 gh attestation verify <asset> --repo <owner>/<repo> \

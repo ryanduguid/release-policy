@@ -33,8 +33,10 @@ TARGETS = (LINUX, "aarch64-unknown-linux-musl", "x86_64-apple-darwin", "aarch64-
            WINDOWS, WINDOWS_ARM64)
 DOCUMENTS = {"LICENSE": b"licence\n", "ca.pem": b"fabricated bundle\n"}
 
-# Logs each call, then refuses the subject named in FAKE_GH_REFUSE.
+# Answers --version with FAKE_GH_VERSION. Logs any other call, then refuses the
+# subject named in FAKE_GH_REFUSE.
 FAKE_GH = """#!/bin/sh
+[ "$*" != --version ] || { echo "gh version $FAKE_GH_VERSION (2026-01-01)"; echo https://example.com/v0.0.0; exit; }
 printf '%s\\n' "$*" >> "$FAKE_LOG"
 [ "${3##*/}" != "${FAKE_GH_REFUSE:-}" ]
 """
@@ -81,13 +83,14 @@ function global:Invoke-WebRequest([string]$Uri, [string]$OutFile, [switch]$UseBa
 }
 if ($env:FAKE_GH -eq '1') {
     function global:gh {
+        if ("$args" -eq '--version') { return "gh version $env:FAKE_GH_VERSION (2026-01-01)", 'https://example.com/v0.0.0' }
         Add-Content -LiteralPath $env:FAKE_LOG -Value ($args -join ' ')
         $global:LASTEXITCODE = [int]((Split-Path -Leaf $args[2]) -eq $env:FAKE_GH_REFUSE)
     }
 }
-# A gh that runs nothing, after an earlier command left a zero exit code.
+# A gh that verifies nothing, after an earlier command left a zero exit code.
 if ($env:FAKE_GH -eq 'silent') {
-    function global:gh { }
+    function global:gh { if ("$args" -eq '--version') { "gh version $env:FAKE_GH_VERSION" } }
     $global:LASTEXITCODE = 0
 }
 # The user's Path value lives in the file FAKE_USER_PATH, never the registry:
@@ -148,7 +151,7 @@ class InstallerCases:
         self.env = {
             **os.environ,
             "FAKE_LOG": str(self.log), "FAKE_RELEASE": str(self.release),
-            "FAKE_GH_REFUSE": "", "FAKE_CUT": "", "FAKE_CUT_STATUS": "0",
+            "FAKE_GH_VERSION": "2.97.0", "FAKE_GH_REFUSE": "", "FAKE_CUT": "", "FAKE_CUT_STATUS": "0",
             "TMPDIR": str(self.temp), "TEMP": str(self.temp), "TMP": str(self.temp),
         }
 
@@ -266,6 +269,22 @@ class InstallerCases:
             with self.subTest(subject=subject):
                 result = self.install(REPO, TAG, str(self.destination), FAKE_GH_REFUSE=subject)
                 self.assert_refused(result, f"{subject} failed provenance verification")
+
+    def test_requires_a_gh_that_matches_the_signer_literally(self) -> None:
+        for version in ("2.97.0", "2.97.1", "2.100.0", "3.0.0"):
+            with self.subTest(version=version):
+                shutil.rmtree(self.destination, ignore_errors=True)
+                self.log.unlink(missing_ok=True)
+                self.assert_installed(
+                    self.install(REPO, TAG, str(self.destination), FAKE_GH_VERSION=version))
+        shutil.rmtree(self.destination)
+        self.log.unlink()
+        for version, shown in (("2.96.0", "2.96.0"), ("2.9.0", "2.9.0"), ("1.100.0", "1.100.0"),
+                               ("DEV", "an unknown version"), ("", "an unknown version")):
+            with self.subTest(version=version):
+                result = self.install(REPO, TAG, str(self.destination), FAKE_GH_VERSION=version)
+                self.assert_refused(result, f"must be 2.97.0 or later to verify the signer, not {shown}")
+                self.assertFalse(self.log.exists(), "an old gh reached the network")
 
     def test_refuses_sha256sums_without_exactly_one_archive_for_the_platform(self) -> None:
         line = f"{'0' * 64}  other-{VERSION}-{self.asset.split(f'{VERSION}-', 1)[1]}\n"

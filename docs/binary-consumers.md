@@ -357,6 +357,10 @@ extracting or running anything:
     sha256sum --check --ignore-missing SHA256SUMS
     gh attestation verify "$asset" "${pins[@]}"
 
+Use `gh` 2.97.0 or later: older versions read the `--signer-workflow` value as
+a regular expression, so a lookalike signer name could match
+([GHSA-mm27-mwq9-fr5g](https://github.com/advisories/GHSA-mm27-mwq9-fr5g)).
+
 Verify `SHA256SUMS` before trusting the digest it lists. Add
 `--predicate-type https://spdx.dev/Document/v2.3` to the archive check when
 relying on its SBOM. Fail closed on any mismatch: a checksum alone, or a
@@ -422,8 +426,10 @@ Nothing is installed unless every check passes. The files are then renamed
 into place one at a time, so an install stopped part way through those renames
 can leave old and new files together: run it again. `install.sh` needs `curl`,
 `tar` and `sha256sum` or `shasum`; `install.ps1` runs in Windows PowerShell
-5.1 or PowerShell 7. Both need the [GitHub CLI](https://cli.github.com/), with
-no sign-in, because the bundle comes from the release.
+5.1 or PowerShell 7. Both need the [GitHub CLI](https://cli.github.com/), 2.97.0
+or later for the reason above, with no sign-in, because the bundle comes from
+the release. Each installer refuses an older version before downloading
+anything.
 
 By default neither changes `PATH`: each prints the directory to add. To have
 the installer add it, end the command with `--modify-path` for `install.sh`
