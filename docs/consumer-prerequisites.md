@@ -25,7 +25,7 @@ requires a separately reviewed authentication and attestation contract.
   workflow runs `uv run --locked --extra dev`.
 - The same `dev` extra listing every build requirement: each
   `[build-system] requires` entry exactly as written there, for example
-  `hatchling==1.32.3`, and anything the backend reports it needs to build,
+  `hatchling==1.33.0`, and anything the backend reports it needs to build,
   such as a plugin, with `uv.lock` regenerated. The workflow installs the
   locked wheels without installing the project, then builds with
   `--no-isolation`, so the backend and its dependencies come hashed from the
