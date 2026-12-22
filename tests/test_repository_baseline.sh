@@ -57,7 +57,7 @@ CANONICAL_SHA256 = {
     ".github/workflows/check-docs.yml": "c0de6b04e3cc489d25ed1a7b817b04ad2ea3512451f4b53e351b5b3b7feffd89",
     ".github/workflows/docs-policy.yml": "de98832d93fa48dcdc6c4b6cd62370be69802fd3d80afa77a15668d2fd1f1294",
     "docs/docs-policy-consumers.md": "ce230b5c825d775ef9c92e81aa75aab59bf77c2b5f6803558a01cb3c32d6834d",
-    "README.md": "a883ab9c0b63782585ca1949c0f86497cceeb485a5b7c38d9047ab3fe9111203",
+    "README.md": "b01821578319f2fb1dea1c0edbe8df2d91790251ceb6e6fa905112e8498ade11",
     "docs/python-consumers.md": "f394075beb0d92788c54b37f212db574eaf42f6146d1ab938d7e691f30afd503",
     "docs/pypi-publishing.md": "666e5aea1e655141d07b2465d95707feb3fa920edaa5cc3f62fab4fd8978c101",
     "docs/archive-consumers.md": "1d28e68a6e4faa23b3cfe0be711cb3123dfa9f16583a9f568bdaf9f6f2a18df6",
