@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "profile": "core",
+  "docs_root": "docs",
+  "root_index": "docs/README.md",
+  "folder_index": "README.md",
+  "required_paths": ["README.md"],
+  "required_sections": []
+}
