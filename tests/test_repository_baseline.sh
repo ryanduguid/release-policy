@@ -54,6 +54,7 @@ CANONICAL_SHA256 = {
     ".github/workflows/release-skills.yml": "e21021e145ab8d50bcad1671042e1040ed0e5e28b8ecf40c3e09aa2cec03ac82",
     ".github/workflows/verify-skills.yml": "30b1eaf3e9c3b778d2144f0cd9eead1590e8ba95b8bc7b6a8a7e6a532b852610",
     ".github/workflows/virustotal-release.yml": "08893856bdfedaa6083f91bf4f5e47ddf1e5c78fb1701b45c034713846491551",
+    ".github/workflows/check-docs.yml": "c0de6b04e3cc489d25ed1a7b817b04ad2ea3512451f4b53e351b5b3b7feffd89",
     ".github/workflows/docs-policy.yml": "de98832d93fa48dcdc6c4b6cd62370be69802fd3d80afa77a15668d2fd1f1294",
     "docs/docs-policy-consumers.md": "ce230b5c825d775ef9c92e81aa75aab59bf77c2b5f6803558a01cb3c32d6834d",
     "README.md": "a883ab9c0b63782585ca1949c0f86497cceeb485a5b7c38d9047ab3fe9111203",

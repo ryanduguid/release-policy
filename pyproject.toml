@@ -10,9 +10,12 @@ src = ["scripts", "tests"]
 target-version = "py314"
 
 [tool.ruff.lint]
-# Ruff's default set plus import sorting: pycodestyle errors that are not
-# formatting opinions (E4, E7, E9), all of pyflakes (F), and isort (I).
-select = ["E4", "E7", "E9", "F", "I"]
+# Check imports, errors, background tasks, exception handling and complexity.
+select = ["E4", "E7", "E9", "F", "I", "RUF006", "S110", "S112", "C901"]
+
+[tool.ruff.lint.mccabe]
+# Lower the ceiling as the most complex existing functions are simplified.
+max-complexity = 20
 
 [tool.mypy]
 # The policy scripts require Python 3.14 or later.
