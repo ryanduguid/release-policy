@@ -10,15 +10,15 @@ license = "Apache-2.0"
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
 crc32fast = "1"
-fancy-regex = "0.21.0"
+fancy-regex = "0.22.0"
 flate2 = "1"
 jiff = { version = "1.0.0", default-features = false, features = ["std"] }
 num-bigint = "0.5.1"
 num-traits = "0.2.19"
 regex = "1.13.1"
-ruff_python_parser = "0.0.24"
-ruff_text_size = "0.0.24"
-ruff_python_ast = "0.0.24"
+ruff_python_parser = "0.0.25"
+ruff_text_size = "0.0.25"
+ruff_python_ast = "0.0.25"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 sha2 = "0.11.1"
