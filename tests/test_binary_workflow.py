@@ -155,23 +155,24 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                         merged[scope] = level
             return merged
 
-        release_caller = union(("checks", "build", "admit", "publish", "crate-publish"))
-        dry_run_caller = union(("checks", "build", "admit", "dry-run"))
+        # GitHub checks the caller's grant against every job, skipped or not, so a
+        # dry-run caller grants the release scopes too.
+        jobs = self.mapping_block(self.workflow, "jobs", indent=0)
+        caller = union(self.mapping_keys(jobs, indent=2))
+        dry_run_jobs = union(("checks", "build", "admit", "dry-run"))
         caller_rows = re.findall(
             r"^\| `([a-z-]+)` \| `(read|write)` \| `(read|write)` \|", caller_part, re.M
         )
-        self.assertEqual(release_caller, {scope: rel for scope, rel, _ in caller_rows})
-        self.assertEqual(dry_run_caller, {scope: dry for scope, _, dry in caller_rows})
+        self.assertEqual(caller, {scope: grant for scope, grant, _ in caller_rows})
+        self.assertEqual(dry_run_jobs, {scope: held for scope, _, held in caller_rows})
         dry_snippet = re.search(r"(?m)^    name: Release dry run\n((?:    .*\n)+)", caller_part)
         self.assertIsNotNone(dry_snippet)
         assert dry_snippet is not None
         dry_yaml = re.sub(r"(?m)^    ", "", dry_snippet.group(0))
         dry_jobs = self.mapping_block(dry_yaml, "jobs", indent=0)
         dry_job = self.mapping_block(dry_jobs, "dry-run", indent=2)
-        self.assertEqual(dry_run_caller, self.permission_map(dry_job, indent=4))
-        self.assertNotIn("contents: write", dry_yaml)
+        self.assertEqual(caller, self.permission_map(dry_job, indent=4))
         job_rows = re.findall(r"^\| `([a-z-]+)` \| [^|]+ \| ([^|]+) \| [^|]+ \|$", job_part, re.M)
-        jobs = self.mapping_block(self.workflow, "jobs", indent=0)
         self.assertEqual(self.mapping_keys(jobs, indent=2), tuple(name for name, _ in job_rows))
         for job_name, grants in job_rows:
             with self.subTest(job=job_name):

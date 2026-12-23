@@ -298,20 +298,8 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertEqual("false", self.mapping_value(dry_run, "default", indent=8))
         self.assert_source_consumer_contract(adapter)
 
-    def test_every_job_an_archive_dry_run_reaches_is_read_only(self) -> None:
-        jobs = self.mapping_block(self.read_workflow("release-archive.yml"), "jobs", indent=0)
-        skipped = []
-        for name in self.mapping_keys(jobs, indent=2):
-            job = self.mapping_block(jobs, name, indent=2)
-            if "    if: ${{ !inputs.dry-run }}\n" in job:
-                skipped.append(name)
-                continue
-            with self.subTest(job=name):
-                self.assertEqual({"read"}, set(self.permission_map(job, indent=4).values()))
-                for key in ("environment", "secrets", "uses"):
-                    self.assertNotIn(key, self.mapping_keys(job, indent=4))
-                self.assertNotIn("secrets.", job)
-        self.assertEqual(["release"], skipped)
+    def test_an_archive_dry_run_runs_every_step_but_publication_with_read_scopes(self) -> None:
+        self.assert_dry_run_skips_only(self.read_workflow("release-archive.yml"), "release")
 
     def test_archive_dry_run_shares_the_publication_core_steps(self) -> None:
         def job(workflow: str, name: str) -> str:
@@ -330,6 +318,22 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
                 self.assertEqual(
                     self.named_step(core, name).rstrip(), self.named_step(dry_run, name).rstrip()
                 )
+
+        # The dry run's inventory is the core's without the skill archives this family never builds.
+        inventory = "Write and verify the exact release asset inventory"
+        core_script, dry_script = (
+            re.sub(r"(?m)^ +#.*\n", "", self.named_step(text, inventory).split("        run: |\n", 1)[1])
+            for text in (core, dry_run)
+        )
+        core_script, loops = re.subn(
+            r"(?ms)^ {10}while IFS= read -r skill; do\n.*?^ {10}done <<<\"\$SKILL_ARCHIVES\"\n", "", core_script
+        )
+        self.assertEqual(1, loops)
+        core_script = core_script.replace(
+            'base="${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}"',
+            'base="$STEM-$VERSION"',
+        )
+        self.assertEqual(core_script.rstrip(), dry_script.rstrip())
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "POSIX bash required")
     def test_archive_dry_run_gate_rehearses_main_without_a_tag(self) -> None:

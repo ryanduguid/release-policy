@@ -18,6 +18,10 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from tests.test_skill_workflows import YamlContractAssertions  # noqa: E402
+
 WORKFLOW = ROOT / ".github" / "workflows" / "release-python.yml"
 
 
@@ -42,7 +46,7 @@ def job_block(workflow: str, name: str) -> str:
     return match.group(0)
 
 
-class PythonWorkflowBoundaryTests(unittest.TestCase):
+class PythonWorkflowBoundaryTests(YamlContractAssertions, unittest.TestCase):
     def setUp(self) -> None:
         self.workflow = WORKFLOW.read_text(encoding="utf-8")
 
@@ -79,6 +83,8 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("gh attestation verify", guide)
         pypi_permissions = guide.split("\n      pypi:", 1)[1].split("        steps:", 1)[0]
         self.assertIn("attestations: read", pypi_permissions)
+        # A dry run leaves dist-id empty, so this job and its read-back are skipped.
+        self.assertIn("\n        if: ${{ needs.release.outputs.dist-id != '' }}", pypi_permissions)
 
     def test_pypi_guide_reads_the_publication_back_without_publishing_authority(self) -> None:
         guide = (ROOT / "docs/pypi-publishing.md").read_text(encoding="utf-8")
@@ -118,19 +124,15 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
             r"^        type: boolean\n^        default: false$",
         )
 
-    def test_every_job_a_dry_run_reaches_is_read_only(self) -> None:
-        jobs = re.findall(r"(?m)^  ([a-z-]+):$", self.workflow.split("\njobs:\n", 1)[1])
-        skipped = []
-        for name in jobs:
-            body = job_block(self.workflow, name)
-            if "    if: ${{ !inputs.dry-run }}\n" in body:
-                skipped.append(name)
-                continue
-            with self.subTest(job=name):
-                self.assertRegex(body, r"(?m)^    permissions:\n(?:      [a-z-]+: read\b.*\n)+    \S")
-                self.assertNotRegex(body, r"(?m)^    (?:environment|secrets|uses):")
-                self.assertNotIn("secrets.", body)
-        self.assertEqual(["publish"], skipped)
+    def test_a_dry_run_runs_every_step_but_publication_with_read_scopes(self) -> None:
+        self.assert_dry_run_skips_only(
+            self.workflow,
+            "publish",
+            step_conditions=("inputs.upload-dist-artifact && !inputs.dry-run",),
+            gate_steps=3,
+        )
+        # Each tag gate sets DRY_RUN and tests it once; no other step names it.
+        self.assertEqual(6, self.workflow.count("DRY_RUN"))
 
     def test_dry_run_guide_keeps_the_caller_side_publisher_out(self) -> None:
         guide = (ROOT / "docs" / "python-consumers.md").read_text(encoding="utf-8")
@@ -145,8 +147,6 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         test_job = job_block(self.workflow, "test")
         build = job_block(self.workflow, "build")
 
-        self.assertIn("    if: ${{ !inputs.dry-run }}\n", publish)
-        self.assertIn("    if: ${{ inputs.dry-run }}\n", dry_run)
         self.assertIn("    needs: candidate\n", dry_run)
         self.assertRegex(
             dry_run, r"(?m)^    permissions:\n      actions: read # .+\n      contents: read\n    steps:$"

@@ -25,6 +25,7 @@ Set the input, then add a second job:
       pypi:
         name: publish to PyPI
         needs: release
+        if: ${{ needs.release.outputs.dist-id != '' }} # Skip this job in a dry run.
         runs-on: ubuntu-24.04
         environment:
           name: pypi

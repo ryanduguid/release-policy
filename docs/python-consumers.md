@@ -45,10 +45,10 @@ a scope is missing. Only the `publish` job holds a write scope and a dry run ski
 it; every job that runs in a dry run is read-only.
 
 A dry run ignores `upload-dist-artifact` and leaves `dist-id` empty. A caller
-with its own [PyPI job](pypi-publishing.md) must add
-`if: ${{ needs.release.outputs.dist-id != '' }}` to that job before its first
-dry run. Without the condition, the job starts after the dry run and requests
-its environment and OIDC token.
+with its own [PyPI job](pypi-publishing.md) must have
+`if: ${{ needs.release.outputs.dist-id != '' }}` on that job, as that guide's
+example does, before its first dry run. Without the condition, the job starts
+after the dry run and requests its environment and OIDC token.
 
 `required-checks` names the consumer checks that must have succeeded for the
 exact release commit, one per line as `<workflow path>: <job name>`, where the
