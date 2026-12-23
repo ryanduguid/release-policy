@@ -359,7 +359,10 @@ jobs:
         if: matrix.python == '3.14'
         run: bash tests/test_repository_baseline.sh
 
+      # Tracing install.ps1 is slow, so one leg does it.
       - name: Run policy tests with scoped branch coverage
+        env:
+          INSTALL_PS1_LCOV: ${{ matrix.python == '3.15' && 'coverage-install-ps1.lcov' || '' }}
         run: >-
           python -m coverage run --branch --source=scripts
           -m unittest discover -s tests -p "test_*.py" -v
@@ -377,12 +380,16 @@ jobs:
         if: matrix.python == '3.15'
         run: python -m coverage xml -o coverage-codecov.xml
 
-      - name: Keep the coverage report for the Codecov upload
+      # SonarCloud reads every report here; the Codecov upload names its own files.
+      - name: Keep the coverage reports for Codecov and SonarCloud
         if: matrix.python == '3.15'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-codecov
-          path: coverage-codecov.xml
+          path: |
+            coverage-codecov.xml
+            coverage-install-ps1.lcov
+          if-no-files-found: error
           retention-days: 1
 
       - name: Run determinism test

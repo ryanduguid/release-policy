@@ -22,6 +22,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO, TAG, VERSION, STEM = "owner/example-tool", "v1.2.3", "1.2.3", "example-tool"
@@ -33,8 +34,15 @@ TARGETS = (LINUX, "aarch64-unknown-linux-musl", "x86_64-apple-darwin", "aarch64-
            WINDOWS, WINDOWS_ARM64)
 DOCUMENTS = {"LICENSE": b"licence\n", "ca.pem": b"fabricated bundle\n"}
 
-# Logs each call, then refuses the subject named in FAKE_GH_REFUSE.
+# Answers --version with FAKE_GH_VERSION, or with the line FAKE_GH_BANNER, and
+# exit status FAKE_GH_STATUS. Logs any other call, then refuses the subject
+# named in FAKE_GH_REFUSE.
 FAKE_GH = """#!/bin/sh
+if [ "$*" = --version ]; then
+  echo "${FAKE_GH_BANNER:-gh version $FAKE_GH_VERSION (2026-01-01)}"
+  echo https://example.com/v0.0.0
+  exit "${FAKE_GH_STATUS:-0}"
+fi
 printf '%s\\n' "$*" >> "$FAKE_LOG"
 [ "${3##*/}" != "${FAKE_GH_REFUSE:-}" ]
 """
@@ -81,13 +89,18 @@ function global:Invoke-WebRequest([string]$Uri, [string]$OutFile, [switch]$UseBa
 }
 if ($env:FAKE_GH -eq '1') {
     function global:gh {
+        if ("$args" -eq '--version') {
+            $global:LASTEXITCODE = [int]$env:FAKE_GH_STATUS
+            $banner = if ($env:FAKE_GH_BANNER) { $env:FAKE_GH_BANNER } else { "gh version $env:FAKE_GH_VERSION (2026-01-01)" }
+            return $banner, 'https://example.com/v0.0.0'
+        }
         Add-Content -LiteralPath $env:FAKE_LOG -Value ($args -join ' ')
         $global:LASTEXITCODE = [int]((Split-Path -Leaf $args[2]) -eq $env:FAKE_GH_REFUSE)
     }
 }
-# A gh that runs nothing, after an earlier command left a zero exit code.
+# A gh that verifies nothing, after an earlier command left a zero exit code.
 if ($env:FAKE_GH -eq 'silent') {
-    function global:gh { }
+    function global:gh { if ("$args" -eq '--version') { "gh version $env:FAKE_GH_VERSION" } }
     $global:LASTEXITCODE = 0
 }
 # The user's Path value lives in the file FAKE_USER_PATH, never the registry:
@@ -123,6 +136,25 @@ function global:Set-ItemProperty {
 }
 """
 
+# Appends 'LINE 0' to INSTALL_PS1_HITS for each line of $installer that starts a
+# statement, and 'LINE 1' when one runs. PowerShell may move a breakpoint to a
+# later statement, so the action records the line that is running, not the line
+# asked for.
+TRACE_POWERSHELL = """
+$syntax = [Management.Automation.Language.Parser]::ParseFile($installer, [ref]$null, [ref]$null)
+$syntax.FindAll({
+    $args[0] -is [Management.Automation.Language.StatementAst] -and
+    $args[0] -isnot [Management.Automation.Language.CommandBaseAst] -and
+    $args[0] -isnot [Management.Automation.Language.FunctionDefinitionAst] -and
+    $args[0] -isnot [Management.Automation.Language.TryStatementAst]
+}, $true) | ForEach-Object { $_.Extent.StartLineNumber } | Sort-Object -Unique | ForEach-Object {
+    [IO.File]::AppendAllText($env:INSTALL_PS1_HITS, "$_ 0`n")
+    $null = Set-PSBreakpoint -Script $installer -Line $_ -Action {
+        [IO.File]::AppendAllText($env:INSTALL_PS1_HITS, "$((Get-PSCallStack)[1].ScriptLineNumber) 1`n")
+    }
+}
+"""
+
 
 class InstallerCases:
     """Cases both installers share; a subclass runs one installer on its platform."""
@@ -148,7 +180,7 @@ class InstallerCases:
         self.env = {
             **os.environ,
             "FAKE_LOG": str(self.log), "FAKE_RELEASE": str(self.release),
-            "FAKE_GH_REFUSE": "", "FAKE_CUT": "", "FAKE_CUT_STATUS": "0",
+            "FAKE_GH_VERSION": "2.97.0", "FAKE_GH_REFUSE": "", "FAKE_CUT": "", "FAKE_CUT_STATUS": "0",
             "TMPDIR": str(self.temp), "TEMP": str(self.temp), "TMP": str(self.temp),
         }
 
@@ -266,6 +298,31 @@ class InstallerCases:
             with self.subTest(subject=subject):
                 result = self.install(REPO, TAG, str(self.destination), FAKE_GH_REFUSE=subject)
                 self.assert_refused(result, f"{subject} failed provenance verification")
+
+    def test_requires_a_gh_that_matches_the_signer_literally(self) -> None:
+        for version in ("2.97.0", "2.97.1", "2.100.0", "3.0.0"):
+            with self.subTest(version=version):
+                shutil.rmtree(self.destination, ignore_errors=True)
+                self.log.unlink(missing_ok=True)
+                self.assert_installed(
+                    self.install(REPO, TAG, str(self.destination), FAKE_GH_VERSION=version))
+        shutil.rmtree(self.destination)
+        self.log.unlink()
+        for version, shown in (("2.96.0", "2.96.0"), ("2.9.0", "2.9.0"), ("1.100.0", "1.100.0"),
+                               ("DEV", "an unknown version"), ("", "an unknown version")):
+            with self.subTest(version=version):
+                result = self.install(REPO, TAG, str(self.destination), FAKE_GH_VERSION=version)
+                self.assert_refused(result, f"must be 2.97.0 or later to verify the signer, not {shown}")
+                self.assertFalse(self.log.exists(), "an old gh reached the network")
+
+    def test_refuses_a_gh_that_fails_or_prints_no_version_line(self) -> None:
+        for env in ({"FAKE_GH_STATUS": "1"}, {"FAKE_GH_BANNER": "2026/12/23 warn"},
+                    {"FAKE_GH_BANNER": "2.97.0"}):
+            with self.subTest(env=env):
+                result = self.install(REPO, TAG, str(self.destination), **env)
+                self.assert_refused(result, "must be 2.97.0 or later to verify the signer, "
+                                            "not an unknown version")
+                self.assertFalse(self.log.exists(), "an unread gh reached the network")
 
     def test_refuses_sha256sums_without_exactly_one_archive_for_the_platform(self) -> None:
         line = f"{'0' * 64}  other-{VERSION}-{self.asset.split(f'{VERSION}-', 1)[1]}\n"
@@ -661,6 +718,27 @@ class PowerShellInstallerTests(InstallerCases, unittest.TestCase):
     TARGET = WINDOWS
     EXECUTABLE = f"{STEM}.exe"
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        # CI names an LCOV report here; tracing every line slows each case.
+        # Absolute, since some cases change directory.
+        if report := os.environ.get("INSTALL_PS1_LCOV"):
+            cls.enterClassContext(mock.patch.dict(
+                os.environ, INSTALL_PS1_HITS=str(Path(report + ".hits").resolve())))
+            cls.addClassCleanup(cls.write_lcov, Path(report).resolve())
+
+    @staticmethod
+    def write_lcov(report: Path) -> None:
+        hits = Path(f"{report}.hits")
+        lines: dict[int, int] = {}
+        for row in hits.read_text(encoding="utf-8").splitlines():
+            line, hit = map(int, row.split())
+            lines[line] = max(hit, lines.get(line, 0))
+        hits.unlink()
+        report.write_text("SF:scripts/install.ps1\n"
+                          + "".join(f"DA:{line},{hit}\n" for line, hit in sorted(lines.items()))
+                          + "end_of_record\n", encoding="utf-8", newline="\n")
+
     def setUp(self) -> None:
         super().setUp()
         empty = self.root / "empty"
@@ -679,7 +757,9 @@ class PowerShellInstallerTests(InstallerCases, unittest.TestCase):
             [str(shutil.which("pwsh")), "-NoProfile", "-NonInteractive", "-Command",
              # Print a refusal's message whole: pwsh wraps its default error
              # view to the console width.
-             f"{FAKE_POWERSHELL}\ntry {{ & '{script}' {quoted} }} "
+             f"{FAKE_POWERSHELL}\n$installer = '{script}'\n"
+             f"{TRACE_POWERSHELL if 'INSTALL_PS1_HITS' in self.env else ''}\n"
+             f"try {{ & $installer {quoted} }} "
              "catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"],
             env={**self.env, **env}, check=False, capture_output=True, text=True)
 

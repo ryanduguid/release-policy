@@ -136,6 +136,23 @@ check_arguments() {
   esac
 }
 
+# Refuses a gh older than 2.97.0, or one whose version cannot be read: older
+# ones match --signer-workflow as an unescaped regular expression
+# (GHSA-mm27-mwq9-fr5g). The floor's patch number is 0, so it is not compared.
+check_gh() {
+  gh_version=$(gh --version 2>/dev/null) || gh_version=''
+  case "$gh_version" in
+    'gh version '*) gh_version=${gh_version#gh version } ;;
+    *) gh_version='' ;;
+  esac
+  gh_version=${gh_version%%[!0-9.]*}
+  major=${gh_version%%.*} minor=${gh_version#*.}
+  minor=${minor%%.*}
+  if [ "${major:-0}" -lt 2 ] || { [ "${major:-0}" -eq 2 ] && [ "${minor:-0}" -lt 97 ]; }; then
+    refuse "the GitHub CLI (gh) must be 2.97.0 or later to verify the signer, not ${gh_version:-an unknown version}: https://cli.github.com/"
+  fi
+}
+
 fetch() {
   curl --proto '=https' --tlsv1.2 -fsSL --retry 2 -o "$work/$1" "$base/$1" \
     || refuse "could not download $1 from $base"
@@ -231,6 +248,7 @@ main() {
   command -v curl >/dev/null 2>&1 || refuse "curl is required to download the release"
   command -v gh >/dev/null 2>&1 \
     || refuse "the GitHub CLI (gh) is required to verify build provenance: https://cli.github.com/"
+  check_gh
   command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
     || refuse "sha256sum or shasum is required to check the archive"
   stage=
