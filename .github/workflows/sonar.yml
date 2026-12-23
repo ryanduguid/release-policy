@@ -23,6 +23,6 @@ jobs:
       contents: read
       pull-requests: read
       id-token: write
-    uses: ryanduguid/.github/.github/workflows/import-coverage.yml@f158488b4494f59e912445d1087981c2be2d7b26
+    uses: ryanduguid/.github/.github/workflows/import-coverage.yml@b7d75f2d70baf9c5ec746f1d3117452b13c2df6e
     with:
       run_id: ${{ inputs.run_id || format('{0}', github.event.workflow_run.id) }}
