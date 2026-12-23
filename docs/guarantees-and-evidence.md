@@ -148,7 +148,9 @@ other pin off `main` still fails.
 The freshness rule differs by family, because the consumers differ. An
 archive, binary, Python or skills release runs on a tag, so a success newer than the
 recorded evidence means a release happened that nobody wrote down, and the
-audit fails. The scheduled run on `main` makes 1 exception. When newer releases
+audit fails. The scheduled run on `main` makes 1 exception, which starts once the
+release-record GitHub App is set up; [CONTRIBUTING.md](../CONTRIBUTING.md) has
+the steps. Until then a verified newer release still fails the run. When newer releases
 are the only finding, it writes a manifest that records them and runs the whole
 live audit on that manifest. It then audits any newer binary release against
 RustSec. If everything passes, the run stays green and opens a draft pull

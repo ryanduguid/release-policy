@@ -2881,7 +2881,7 @@ fn a_newer_release_is_not_recorded_unless_its_own_evidence_verifies() {
         assert!(
             errors
                 .iter()
-                .all(|e| e.starts_with("newer release not recorded: "))
+                .all(|e| e.starts_with("refreshed record refused: "))
         );
     }
 
@@ -2904,7 +2904,7 @@ fn a_newer_release_is_not_recorded_unless_its_own_evidence_verifies() {
     assert_eq!(
         errors,
         [
-            "newer release not recorded: python (ryanduguid/example): release provenance not verified: no verified attestation"
+            "refreshed record refused: python (ryanduguid/example): release provenance not verified: no verified attestation"
         ]
     );
 }
@@ -2971,7 +2971,7 @@ fn an_unreadable_run_listing_refuses_the_refresh() {
     assert_eq!(
         refused.unwrap_err(),
         [
-            "newer release not recorded: python (ryanduguid/example): could not read latest successes: HTTP 502"
+            "refreshed record refused: python (ryanduguid/example): could not read latest successes: HTTP 502"
         ]
     );
 }
@@ -3067,7 +3067,7 @@ fn refresh_on_the_command_line_writes_only_a_verified_record() {
     assert_eq!(refused.code, 1, "{}", refused.stderr);
     for expected in [
         "FAIL python (ryanduguid/python-example): NEWER_RELEASE_REVIEW_REQUIRED",
-        "FAIL newer release not recorded: python (ryanduguid/python-example): release provenance not verified: no attestations found\n",
+        "FAIL refreshed record refused: python (ryanduguid/python-example): release provenance not verified: no attestations found\n",
     ] {
         assert!(refused.stdout.contains(expected), "{}", refused.stdout);
     }

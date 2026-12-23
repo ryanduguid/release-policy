@@ -1263,7 +1263,7 @@ pub fn refresh(
     if found.overtaken.is_empty() || found.errors.len() != found.overtaken.len() {
         return Ok(Err(Vec::new()));
     }
-    let refused = |reason: &String| format!("newer release not recorded: {reason}");
+    let refused = |reason: &String| format!("refreshed record refused: {reason}");
     let mut canaries = recorded.to_vec();
     let mut changes = Vec::new();
     for canary in &mut canaries {
