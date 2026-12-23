@@ -65,14 +65,18 @@ fn binary_release_calls() -> Vec<String> {
 }
 
 fn python_release_calls() -> Vec<String> {
-    vec![
-        r#"main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY""#.to_owned(),
-        format!("{SOURCE_DIRECTORY_INPUTS} source"),
-        PYTHON_RELEASE.to_owned(),
-        format!("{SOURCE_DIRECTORY_INPUTS} source"),
-        PYTHON_RELEASE.to_owned(),
-        format!("{SOURCE_DIRECTORY_INPUTS} source"),
-        PYTHON_RELEASE.to_owned(),
+    let mut calls = vec![r#"main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY""#.to_owned()];
+    for _ in 0..3 {
+        calls.extend([
+            format!("{SOURCE_DIRECTORY_INPUTS} source"),
+            r#"main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory""#.to_owned(),
+            "clean-tree".to_owned(),
+            r#"notes-header "v$version" "$source_directory""#.to_owned(),
+            r#"component-identity "$source_directory" "$tag_prefix" "$identity" "distribution identity""#.to_owned(),
+            PYTHON_RELEASE.to_owned(),
+        ]);
+    }
+    calls.extend([
         format!("{SOURCE_DIRECTORY_INPUTS} source"),
         concat!(
             r#"main-contains "$expected_commit" "$GITHUB_REPOSITORY""#,
@@ -80,7 +84,8 @@ fn python_release_calls() -> Vec<String> {
         )
         .to_owned(),
         r#"no-existing-release "$tag" "$GITHUB_REPOSITORY""#.to_owned(),
-    ]
+    ]);
+    calls
 }
 
 fn expected_calls() -> BTreeMap<&'static str, Vec<String>> {
@@ -112,6 +117,14 @@ fn expected_calls() -> BTreeMap<&'static str, Vec<String>> {
             vec![
                 r#"main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY""#.to_owned(),
                 format!("{SOURCE_DIRECTORY_INPUTS} consumer"),
+                format!("{SOURCE_DIRECTORY_INPUTS} consumer"),
+                r#"main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory""#
+                    .to_owned(),
+                "clean-tree".to_owned(),
+                r#"archive-metadata "$ARTIFACT_STEM" VERSION "$source_directory""#.to_owned(),
+                r#"notes-header "v$version" "$source_directory""#.to_owned(),
+                r#"component-identity "$source_directory" "$tag_prefix" "$stem" "artifact-stem""#
+                    .to_owned(),
             ],
         ),
         (

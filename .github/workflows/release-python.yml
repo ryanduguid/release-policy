@@ -30,6 +30,14 @@ on:
         required: false
         type: boolean
         default: false
+      dry-run:
+        description: >-
+          Rehearse checks, tests, dependency audits, builds, candidate checks
+          and verification without requiring a release tag or publishing a
+          release.
+        required: false
+        type: boolean
+        default: false
       required-checks:
         description: >-
           Mandatory consumer checks, one per line as "<workflow path>: <job name>",
@@ -181,6 +189,7 @@ jobs:
 
       - name: Require a release-ready tag and repository
         env:
+          DRY_RUN: ${{ inputs.dry-run }}
           GH_TOKEN: ${{ github.token }}
           SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
           TAG_PREFIX: ${{ steps.inputs.outputs.tag-prefix }}
@@ -193,14 +202,34 @@ jobs:
           unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           rp="$(release_policy_bin)"
-          "$rp" gates release \
-            "$GITHUB_REF_NAME" \
-            "$GITHUB_SHA" \
-            "$GITHUB_REPOSITORY" \
-            "$VERSION_PARSER" \
-            "$VERSION_FILE" \
-            "$SOURCE_DIRECTORY" \
-            "$TAG_PREFIX"
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            { read -r source_directory; read -r tag_prefix; } < <(
+              validate_release_inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX"
+            )
+            [[ "$VERSION_FILE" != -* ]] \
+              || { echo "version-file must not begin with '-'" >&2; exit 1; }
+            "$rp" gates main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory"
+            "$rp" gates clean-tree
+            { read -r stem; read -r version; } < <(
+              "$rp" python-release metadata \
+                --root "$source_directory" \
+                --version-parser "$VERSION_PARSER" \
+                --version-file "$VERSION_FILE" \
+                --format lines | tr -d '\r'
+            )
+            identity="${stem//_/-}"
+            "$rp" gates notes-header "v$version" "$source_directory"
+            "$rp" gates component-identity "$source_directory" "$tag_prefix" "$identity" "distribution identity"
+          else
+            "$rp" gates release \
+              "$GITHUB_REF_NAME" \
+              "$GITHUB_SHA" \
+              "$GITHUB_REPOSITORY" \
+              "$VERSION_PARSER" \
+              "$VERSION_FILE" \
+              "$SOURCE_DIRECTORY" \
+              "$TAG_PREFIX"
+          fi
 
       - name: Install the pinned OSV-Scanner
         shell: bash
@@ -292,6 +321,7 @@ jobs:
       - name: Require a release-ready tag and repository
         id: release
         env:
+          DRY_RUN: ${{ inputs.dry-run }}
           GH_TOKEN: ${{ github.token }}
           SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
           TAG_PREFIX: ${{ steps.inputs.outputs.tag-prefix }}
@@ -304,14 +334,51 @@ jobs:
           unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           rp="$(release_policy_bin)"
-          "$rp" gates release \
-            "$GITHUB_REF_NAME" \
-            "$GITHUB_SHA" \
-            "$GITHUB_REPOSITORY" \
-            "$VERSION_PARSER" \
-            "$VERSION_FILE" \
-            "$SOURCE_DIRECTORY" \
-            "$TAG_PREFIX"
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            { read -r source_directory; read -r tag_prefix; } < <(
+              validate_release_inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX"
+            )
+            [[ "$VERSION_FILE" != -* ]] \
+              || { echo "version-file must not begin with '-'" >&2; exit 1; }
+            "$rp" gates main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory"
+            "$rp" gates clean-tree
+            { read -r stem; read -r version; } < <(
+              "$rp" python-release metadata \
+                --root "$source_directory" \
+                --version-parser "$VERSION_PARSER" \
+                --version-file "$VERSION_FILE" \
+                --format lines | tr -d '\r'
+            )
+            identity="${stem//_/-}"
+            "$rp" gates notes-header "v$version" "$source_directory"
+            "$rp" gates component-identity "$source_directory" "$tag_prefix" "$identity" "distribution identity"
+            if [ -n "$tag_prefix" ]; then
+              tag="$tag_prefix/v$version"
+              artifact_tag="$tag_prefix-v$version"
+            else
+              tag="v$version"
+              artifact_tag="v$version"
+            fi
+            {
+              echo "tag=$tag"
+              echo "version-tag=v$version"
+              echo "artifact-tag=$artifact_tag"
+              echo "source-directory=$source_directory"
+              echo "tag-prefix=$tag_prefix"
+              echo "version=$version"
+              echo "stem=$stem"
+              echo "commit=$GITHUB_SHA"
+            } >> "$GITHUB_OUTPUT"
+          else
+            "$rp" gates release \
+              "$GITHUB_REF_NAME" \
+              "$GITHUB_SHA" \
+              "$GITHUB_REPOSITORY" \
+              "$VERSION_PARSER" \
+              "$VERSION_FILE" \
+              "$SOURCE_DIRECTORY" \
+              "$TAG_PREFIX"
+          fi
 
       - name: Build wheel and source distribution
         env:
@@ -431,6 +498,7 @@ jobs:
       - name: Require a release-ready tag and repository
         id: release
         env:
+          DRY_RUN: ${{ inputs.dry-run }}
           GH_TOKEN: ${{ github.token }}
           SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
           TAG_PREFIX: ${{ steps.inputs.outputs.tag-prefix }}
@@ -443,14 +511,51 @@ jobs:
           unset RELEASE_POLICY_BIN
           . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
           rp="$(release_policy_bin)"
-          "$rp" gates release \
-            "$GITHUB_REF_NAME" \
-            "$GITHUB_SHA" \
-            "$GITHUB_REPOSITORY" \
-            "$VERSION_PARSER" \
-            "$VERSION_FILE" \
-            "$SOURCE_DIRECTORY" \
-            "$TAG_PREFIX"
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            { read -r source_directory; read -r tag_prefix; } < <(
+              validate_release_inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX"
+            )
+            [[ "$VERSION_FILE" != -* ]] \
+              || { echo "version-file must not begin with '-'" >&2; exit 1; }
+            "$rp" gates main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory"
+            "$rp" gates clean-tree
+            { read -r stem; read -r version; } < <(
+              "$rp" python-release metadata \
+                --root "$source_directory" \
+                --version-parser "$VERSION_PARSER" \
+                --version-file "$VERSION_FILE" \
+                --format lines | tr -d '\r'
+            )
+            identity="${stem//_/-}"
+            "$rp" gates notes-header "v$version" "$source_directory"
+            "$rp" gates component-identity "$source_directory" "$tag_prefix" "$identity" "distribution identity"
+            if [ -n "$tag_prefix" ]; then
+              tag="$tag_prefix/v$version"
+              artifact_tag="$tag_prefix-v$version"
+            else
+              tag="v$version"
+              artifact_tag="v$version"
+            fi
+            {
+              echo "tag=$tag"
+              echo "version-tag=v$version"
+              echo "artifact-tag=$artifact_tag"
+              echo "source-directory=$source_directory"
+              echo "tag-prefix=$tag_prefix"
+              echo "version=$version"
+              echo "stem=$stem"
+              echo "commit=$GITHUB_SHA"
+            } >> "$GITHUB_OUTPUT"
+          else
+            "$rp" gates release \
+              "$GITHUB_REF_NAME" \
+              "$GITHUB_SHA" \
+              "$GITHUB_REPOSITORY" \
+              "$VERSION_PARSER" \
+              "$VERSION_FILE" \
+              "$SOURCE_DIRECTORY" \
+              "$TAG_PREFIX"
+          fi
 
       - name: Bind the raw distribution artefact to this run and source commit
         env:
@@ -608,7 +713,7 @@ jobs:
 
       - name: Upload the distribution for a caller-side publish
         id: dist
-        if: inputs.upload-dist-artifact
+        if: inputs.upload-dist-artifact && !inputs.dry-run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}
@@ -628,6 +733,7 @@ jobs:
     timeout-minutes: 20
     name: verify, attest and publish exact candidate
     needs: candidate
+    if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read # Inspect and download only the exact candidate artefact ID.
@@ -837,3 +943,100 @@ jobs:
             "$RELEASE_VERSION" \
             "$SOURCE_PATH" \
             "$SOURCE_DIRECTORY"
+
+  dry-run:
+    timeout-minutes: 15
+    name: verify dry-run candidate without publishing
+    needs: candidate
+    if: ${{ inputs.dry-run }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read # Inspect and download only the exact candidate artefact ID.
+      contents: read
+    steps:
+      - name: Check out release-policy at the calling pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/release-policy
+          ref: ${{ job.workflow_sha }}
+          path: policy
+          persist-credentials: false
+
+      - name: Require an immutable policy pin
+        env:
+          MODULE_SHA: ${{ job.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "job.workflow_sha is not a 40-hex policy commit" >&2; exit 1; }
+          test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"
+
+      - name: Bind the candidate artefact to this run and source commit
+        env:
+          CANDIDATE_DIGEST: ${{ needs.candidate.outputs.candidate-digest }}
+          CANDIDATE_ID: ${{ needs.candidate.outputs.candidate-id }}
+          CANDIDATE_NAME: python-${{ needs.candidate.outputs.artifact-tag }}-${{ github.run_id }}-${{ github.run_attempt }}-candidate
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.candidate.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$CANDIDATE_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          gh api \
+            -H "X-GitHub-Api-Version: 2026-03-10" \
+            "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ID" \
+            > /tmp/candidate-artifact.json
+          jq -e \
+            --argjson artifact_id "$CANDIDATE_ID" \
+            --arg name "$CANDIDATE_NAME" \
+            --arg digest "sha256:$CANDIDATE_DIGEST" \
+            --argjson run_id "$GITHUB_RUN_ID" \
+            --arg source_sha "$SOURCE_SHA" \
+            '.id == $artifact_id and .name == $name and .expired == false
+             and .digest == $digest and .workflow_run.id == $run_id
+             and .workflow_run.head_sha == $source_sha' \
+            /tmp/candidate-artifact.json >/dev/null
+
+      - name: Download only the bound candidate artefact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.candidate-id }}
+          path: candidate
+
+      - name: Verify the downloaded candidate inventory
+        env:
+          MODULE_SHA: ${{ job.workflow_sha }}
+          STEM: ${{ needs.candidate.outputs.stem }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          COMMIT_SHA: ${{ needs.candidate.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          RELEASE_POLICY="$(release_policy_bin)"
+          "$RELEASE_POLICY" python-release verify-candidate \
+            --directory candidate \
+            --stem "$STEM" \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --repository "$GITHUB_REPOSITORY" \
+            --commit "$COMMIT_SHA" \
+            --policy-sha "$MODULE_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
+
+      - name: Report dry-run verification without creating a tag or release
+        env:
+          STEM: ${{ needs.candidate.outputs.stem }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+          SOURCE_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'Dry run passed for %s %s (%s); no tag, attestation or release created.\n' \
+            "$STEM" "$VERSION" "$SOURCE_REF" >> "$GITHUB_STEP_SUMMARY"
