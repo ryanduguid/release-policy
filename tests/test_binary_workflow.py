@@ -595,7 +595,8 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
             '"$rp" audit-binary-canaries canaries.json \\\n'
             '            "$RUNNER_TEMP/binary-canaries" "$RUNNER_TEMP/advisory-db"\n',
             audit)
-        self.assertEqual(1, ci.count("audit-binary-canaries"))
+        # canary-audit repeats the audit on a newer release (test_release_record.py).
+        self.assertEqual(2, ci.count("audit-binary-canaries"))
         self.assertNotIn("audit_binary_canaries.sh", ci)
         self.assertNotIn("audit_binaries.sh", ci)
         self.assertNotIn("audit-binaries", ci)

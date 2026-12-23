@@ -67,6 +67,20 @@ titled 'Repin the attribution action'. It refreshes its own open issue rather
 than opening another. Apply the patch from a checkout whose credentials may
 push workflow changes.
 
+The scheduled CI run records newer releases in `canaries.json` through a draft
+pull request from `automation/release-record`. GitHub holds the checks of a pull
+request opened with `GITHUB_TOKEN` for approval, so the `release-record` job uses
+a GitHub App. Until the owner sets it up, a run that finds a verified newer
+release fails and says so. Set up in this order:
+
+1. Install a GitHub App on this repository with read and write access to
+   contents and pull requests, and no other write access.
+2. Create the `release-record` environment and allow deployments from `main` only.
+3. Add the App's private key to that environment as the secret
+   `RELEASE_RECORD_APP_PRIVATE_KEY`.
+4. Add the App's client ID as the repository variable
+   `RELEASE_RECORD_APP_CLIENT_ID`. Add it last, because it turns the job on.
+
 CI also runs pinned ShellCheck and actionlint over `scripts/*.sh`, `tests/*.sh`,
 the secrets scan action's scripts and the workflows, and pinned zizmor over the workflows, actions and Dependabot
 configuration. Record an accepted zizmor finding, with its reason, in

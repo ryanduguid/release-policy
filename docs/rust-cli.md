@@ -221,6 +221,10 @@ unchanged except where a difference below says otherwise.
 - `check-canaries` reads `canaries.json` in the working directory by default,
   and `pin-families` and `repin-issue` read the Git repository in the working
   directory. The scripts used their own checkout.
+- `check-canaries --live --require-current-evidence --refresh PATH` is new. When
+  newer releases are the only finding, it writes a manifest that records them to
+  `PATH` and passes if that manifest passes the same audit. It never changes a
+  current pin or the manifest it read, and writes nothing when it fails.
 - In a `check-egress --exclude` pattern, a backslash inside a bracket class is
   read as a regular expression escape, where `fnmatch` took it literally. So
   `docs/[\w]*.md` excludes every `docs/*.md` whose name starts with a word

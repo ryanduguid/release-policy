@@ -500,8 +500,8 @@ fn ci_live_audit_runs_on_schedule_or_explicit_manual_selection() {
         "workflow_dispatch:",
         "live-canary-audit:\n        description: Audit current consumer pins and live release evidence\n        type: boolean\n        default: false",
         "run: target/debug/release-policy check-canaries\n",
-        "runner.os == 'Linux' &&\n          (github.event_name == 'schedule' ||\n          (github.event_name == 'workflow_dispatch' && inputs.live-canary-audit))\n",
-        "run: target/debug/release-policy check-canaries --live --require-current-evidence\n",
+        "!cancelled() &&\n      (github.event_name == 'schedule' ||\n      (github.event_name == 'workflow_dispatch' && inputs.live-canary-audit))\n",
+        "\"$rp\" check-canaries --live --require-current-evidence \"${refresh[@]}\" \\\n",
     ] {
         assert!(workflow.contains(expected), "ci.yml lacks {expected:?}");
     }
@@ -1631,9 +1631,8 @@ fn expired_verify_run_trusts_only_the_replacement_run_record() {
 #[test]
 fn main_prints_notices_without_failing_strict_mode() {
     let result = CheckResult {
-        errors: vec![],
-        warnings: vec![],
         notices: vec!["expired".into()],
+        ..CheckResult::default()
     };
     let (text, code) = cc::render(&result, 4, true);
     assert_eq!(code, 0);
@@ -2030,17 +2029,15 @@ fn offline_validation_of_the_recorded_manifest() {
 fn live_audit_reports_and_fails_on_errors_or_required_warnings() {
     let failing = CheckResult {
         errors: vec!["pin drift".into()],
-        warnings: vec![],
-        notices: vec![],
+        ..CheckResult::default()
     };
     assert_eq!(
         cc::render(&failing, 4, false),
         ("FAIL pin drift\n".into(), 1)
     );
     let stale = CheckResult {
-        errors: vec![],
         warnings: vec!["stale run".into()],
-        notices: vec![],
+        ..CheckResult::default()
     };
     assert_eq!(cc::render(&stale, 4, true), ("WARN stale run\n".into(), 1));
 }
@@ -2709,6 +2706,375 @@ fn require_current_evidence_on_the_command_line_fails_a_warning() {
         "{}",
         strict.stderr
     );
+}
+
+/// The python audit once run 456 has released v1.2.4, then its refresh.
+///
+/// `listed` is run 456 in the run listing and `detail` its own record.
+fn refreshed(
+    document: &Value,
+    listed: Option<&Value>,
+    detail: Result<&Value, &'static str>,
+    declared: &str,
+    verifier: Verifier,
+    now: Timestamp,
+) -> Result<cc::Refresh, Vec<String>> {
+    // The recorded tag, v1.2.3 in the family's namespace.
+    let recorded = document["families"][0]["evidence"]["ref"].as_str().unwrap();
+    let (recorded, released) = (recorded.to_owned(), recorded.replace("1.2.3", "1.2.4"));
+    let runs = listed.into_iter().cloned().chain([run(&recorded)]);
+    let runs = runs.collect::<Vec<_>>();
+    let detail = detail.cloned();
+    let mut fake = Fake {
+        json: move |endpoint: &str| {
+            if endpoint.contains("/rulesets?") {
+                body(json!([{"id": 7, "enforcement": "active"}]))
+            } else if endpoint.contains("/rulesets/") {
+                body(ruleset(json!({"include": ["~ALL"], "exclude": []})))
+            } else if endpoint.contains("/compare/") {
+                body(json!({"status": "identical"}))
+            } else if endpoint.contains("/releases?") {
+                body(json!([
+                    {"tag_name": recorded, "draft": false, "published_at": RECORDED},
+                    {"tag_name": released, "draft": false, "published_at": LATER},
+                ]))
+            } else if endpoint.ends_with("/actions/runs/123") {
+                if now > before_expiry() {
+                    Reply::Fail("HTTP 404", Some(404))
+                } else {
+                    body(run(&recorded))
+                }
+            } else if endpoint.ends_with("/actions/runs/456") {
+                detail
+                    .clone()
+                    .map_or_else(|e| Reply::Fail(e, Some(502)), body)
+            } else {
+                listing(runs.clone())
+            }
+        },
+        pin: declared.into(),
+        verifier: Some(verifier),
+        requests: Vec::new(),
+    };
+    let canaries = parse(document).unwrap();
+    let found = cc::check_live(&canaries, &mut fake, true, now).unwrap();
+    cc::refresh(&canaries, &found, &mut fake, now).unwrap()
+}
+
+const LATER: &str = "2026-09-27T00:00:00Z";
+const NEWER_HEAD: &str = "4444444444444444444444444444444444444444";
+
+/// Run 456, which released v1.2.4 from another commit on the current pin.
+fn newer_run(fields: Value) -> Value {
+    let mut run = run_payload(SHA, 456, "python", json!("v1.2.4"));
+    run["head_sha"] = json!(NEWER_HEAD);
+    run["run_started_at"] = json!(LATER);
+    for (key, value) in fields.as_object().unwrap() {
+        run[key] = value.clone();
+    }
+    run
+}
+
+#[test]
+fn a_newer_release_that_passes_every_check_is_recorded() {
+    // An expired record is overtaken by the published release alone.
+    for (namespace, fields, now) in [
+        ("", json!({}), before_expiry()),
+        ("", json!({}), after_expiry()),
+        ("mcp/", json!({"tag_prefix": "mcp"}), before_expiry()),
+    ] {
+        let (old, new) = (format!("{namespace}v1.2.3"), format!("{namespace}v1.2.4"));
+        let document = manifest("python", &old, fields);
+        let mut expected = document.clone();
+        expected["families"][0]["evidence"] = json!({
+            "run_id": 456, "head_sha": NEWER_HEAD, "ref": new, "policy_sha": SHA, "started_at": LATER,
+        });
+        let newer = newer_run(json!({"head_branch": new}));
+        let refresh = refreshed(
+            &document,
+            Some(&newer),
+            Ok(&newer),
+            &pin("python"),
+            accept().unwrap(),
+            now,
+        )
+        .unwrap();
+        let written = std::str::from_utf8(&refresh.manifest).unwrap();
+        assert!(pyjson::loads(written).unwrap().py_eq(&to_json(&expected)));
+        assert_eq!(
+            refresh.changes,
+            [format!(
+                "python (ryanduguid/example): {old} to {new}, run https://github.com/ryanduguid/example/actions/runs/456, source commit {NEWER_HEAD}, policy pin {SHA}"
+            )]
+        );
+        assert!(refresh.audit.errors.is_empty() && refresh.audit.warnings.is_empty());
+    }
+}
+
+#[test]
+fn a_newer_release_is_not_recorded_unless_its_own_evidence_verifies() {
+    let newer = newer_run(json!({}));
+    let older_pin = run_payload(OLDER_SHA, 456, "python", json!("v1.2.4"));
+    let older_pin = newer_run(json!({"referenced_workflows": older_pin["referenced_workflows"]}));
+    let cases: [(Option<Value>, Result<Value, &str>, &str); 9] = [
+        // The run's own record disagrees with the listing, or cannot be read.
+        (
+            Some(newer.clone()),
+            Ok(newer_run(json!({"conclusion": "failure"}))),
+            "evidence run conclusion 'failure' != 'success'",
+        ),
+        (
+            Some(newer.clone()),
+            Ok(newer_run(json!({"head_sha": HEAD}))),
+            "evidence run head_sha",
+        ),
+        (
+            Some(newer.clone()),
+            Err("HTTP 502"),
+            "could not read evidence run: HTTP 502",
+        ),
+        (
+            Some(newer.clone()),
+            Ok(older_pin.clone()),
+            "evidence policy pin",
+        ),
+        // The release did not run the pin the consumer declares today.
+        (
+            Some(older_pin.clone()),
+            Ok(older_pin),
+            "current pin lacks release evidence",
+        ),
+        // The listing gives no usable evidence.
+        (
+            Some(newer_run(json!({"referenced_workflows": []}))),
+            Ok(newer.clone()),
+            "python.evidence.policy_sha must be",
+        ),
+        (
+            Some(newer_run(json!({"head_sha": null}))),
+            Ok(newer.clone()),
+            "python.evidence.head_sha must be",
+        ),
+        (
+            Some(newer_run(json!({"head_branch": "v1.2.5"}))),
+            Ok(newer_run(json!({"head_branch": "v1.2.5"}))),
+            "is overtaken by release 'v1.2.4'",
+        ),
+        // A release was published without a successful run to show for it.
+        (
+            None,
+            Ok(newer.clone()),
+            "latest successful run 123 did not start after the recorded run",
+        ),
+    ];
+    for (listed, detail, reason) in cases {
+        let errors = refreshed(
+            &python(),
+            listed.as_ref(),
+            detail.as_ref().map_err(|e| *e),
+            &pin("python"),
+            accept().unwrap(),
+            before_expiry(),
+        )
+        .unwrap_err();
+        assert!(has(&errors, reason), "{errors:?} lacks {reason:?}");
+        assert!(
+            errors
+                .iter()
+                .all(|e| e.starts_with("refreshed record refused: "))
+        );
+    }
+
+    let unsigned: Verifier = Box::new(|canary| {
+        if canary.evidence.reference == "v1.2.4" {
+            Err("no verified attestation".into())
+        } else {
+            Ok(())
+        }
+    });
+    let errors = refreshed(
+        &python(),
+        Some(&newer),
+        Ok(&newer),
+        &pin("python"),
+        unsigned,
+        before_expiry(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        errors,
+        [
+            "refreshed record refused: python (ryanduguid/example): release provenance not verified: no verified attestation"
+        ]
+    );
+}
+
+#[test]
+fn any_other_finding_refuses_the_refresh() {
+    let newer = newer_run(json!({}));
+    let mut wrong_head = python();
+    wrong_head["families"][0]["evidence"]["head_sha"] = json!(NEWER_HEAD);
+    let unsigned: Verifier = Box::new(|canary| {
+        if canary.evidence.reference == "v1.2.3" {
+            Err("no verified attestation".into())
+        } else {
+            Ok(())
+        }
+    });
+    for (document, declared, verifier) in [
+        // A drifted pin, a recorded run that no longer matches and recorded
+        // provenance that no longer verifies.
+        (
+            python(),
+            pin("python").replace(SHA, OLDER_SHA),
+            accept().unwrap(),
+        ),
+        (wrong_head, pin("python"), accept().unwrap()),
+        (python(), pin("python"), unsigned),
+    ] {
+        let refused = refreshed(
+            &document,
+            Some(&newer),
+            Ok(&newer),
+            &declared,
+            verifier,
+            before_expiry(),
+        );
+        assert!(refused.unwrap_err().is_empty());
+    }
+    // With nothing overtaken there is nothing to record.
+    let mut fake = UnexpectedLive;
+    let nothing = cc::refresh(
+        &parse(&python()).unwrap(),
+        &CheckResult::default(),
+        &mut fake,
+        before_expiry(),
+    );
+    assert!(nothing.unwrap().unwrap_err().is_empty());
+}
+
+#[test]
+fn an_unreadable_run_listing_refuses_the_refresh() {
+    let found = CheckResult {
+        errors: vec!["overtaken".into()],
+        overtaken: vec!["python".into()],
+        ..CheckResult::default()
+    };
+    let canaries = parse(&python()).unwrap();
+    let mut fake = Fake {
+        json: |_: &str| Reply::Fail("HTTP 502", Some(502)),
+        pin: pin("python"),
+        verifier: accept(),
+        requests: Vec::new(),
+    };
+    let refused = cc::refresh(&canaries, &found, &mut fake, before_expiry()).unwrap();
+    assert_eq!(
+        refused.unwrap_err(),
+        [
+            "refreshed record refused: python (ryanduguid/example): could not read latest successes: HTTP 502"
+        ]
+    );
+}
+
+/// `one_warning_audit` once python has released v1.2.4 from run 456 on its
+/// current pin. The first rule that matches answers, so the newer release's
+/// listings hide the recorded one's.
+fn overtaken_audit() -> (Value, Vec<Value>) {
+    let (document, rules) = one_warning_audit();
+    let rules = rules.as_array().unwrap().clone();
+    let newer = rules
+        .iter()
+        .map(Value::to_string)
+        .filter(|rule| rule.contains("python-example"))
+        .map(|rule| {
+            let rule = rule
+                .replace("1.2.3", "1.2.4")
+                .replace("runs/123", "runs/456")
+                .replace(":123,", ":456,")
+                .replace(OLDER_SHA, SHA)
+                .replace(RECORDED, LATER);
+            serde_json::from_str(&rule).unwrap()
+        })
+        .collect::<Vec<_>>();
+    (document, newer.into_iter().chain(rules).collect())
+}
+
+#[test]
+fn refresh_on_the_command_line_writes_only_a_verified_record() {
+    let (document, rules) = overtaken_audit();
+    let dir = tempfile::tempdir().unwrap();
+    let options = pyjson::Dump {
+        indent: Some(2),
+        sort_keys: true,
+        ensure_ascii: true,
+    };
+    let canonical = |document: &Value| format!("{}\n", pyjson::dumps(&to_json(document), options));
+    let manifest = dir.path().join("canaries.json");
+    std::fs::write(&manifest, canonical(&document)).unwrap();
+    let fake = FakeGh::new(json!(rules));
+    let audit = ["check-canaries", "--live", "--require-current-evidence"];
+    let refresh = [&audit[..], &["--refresh", "refreshed.json"]].concat();
+    let written = dir.path().join("refreshed.json");
+
+    // Without the option, as on every other ref, a newer release still fails.
+    let plain = fake.run(dir.path(), &audit, "");
+    assert_eq!(plain.code, 1, "{}", plain.stderr);
+    assert!(plain.stdout.contains("NEWER_RELEASE_REVIEW_REQUIRED"));
+
+    let passed = fake.run(dir.path(), &refresh, "");
+    assert_eq!(
+        (passed.code, passed.stdout.as_str()),
+        (
+            0,
+            format!("REFRESH python (ryanduguid/python-example): v1.2.3 to v1.2.4, run https://github.com/ryanduguid/python-example/actions/runs/456, source commit {HEAD}, policy pin {SHA}\ncanary audit passed: 5 families\n").as_str()
+        ),
+        "{}",
+        passed.stderr
+    );
+    let mut expected = document.clone();
+    expected["families"][2]["evidence"] = json!({
+        "run_id": 456, "head_sha": HEAD, "ref": "v1.2.4", "policy_sha": SHA, "started_at": LATER,
+    });
+    assert_eq!(
+        std::fs::read_to_string(&written).unwrap(),
+        canonical(&expected)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&manifest).unwrap(),
+        canonical(&document)
+    );
+
+    let unwritable = [&audit[..], &["--refresh", "."]].concat();
+    let failed = fake.run(dir.path(), &unwritable, "");
+    assert_eq!((failed.code, failed.stdout.as_str()), (1, ""));
+    assert!(
+        failed
+            .stderr
+            .starts_with("check_canaries: unexpected error: ")
+    );
+
+    // The newer release's attestation does not verify.
+    std::fs::remove_file(&written).unwrap();
+    let mut spoiled = rules;
+    for rule in &mut spoiled {
+        if rule["args"][0] == "attestation" && rule["args"].to_string().contains("v1.2.4") {
+            rule["code"] = json!(1);
+            rule["stderr"] = json!("no attestations found");
+        }
+    }
+    fake.set_rules(json!(spoiled));
+    let refused = fake.run(dir.path(), &refresh, "");
+    assert_eq!(refused.code, 1, "{}", refused.stderr);
+    for expected in [
+        "FAIL python (ryanduguid/python-example): NEWER_RELEASE_REVIEW_REQUIRED",
+        "FAIL refreshed record refused: python (ryanduguid/python-example): release provenance not verified: no attestations found\n",
+    ] {
+        assert!(refused.stdout.contains(expected), "{}", refused.stdout);
+    }
+    assert!(!refused.stdout.contains("REFRESH") && !written.exists());
+
+    let offline = fake.run(dir.path(), &["check-canaries", "--refresh", "x"], "");
+    assert_eq!(offline.code, 2, "{}", offline.stderr);
 }
 
 // LockedTagAdmissionTests

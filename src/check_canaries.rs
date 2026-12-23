@@ -164,6 +164,9 @@ pub struct CheckResult {
     pub warnings: Vec<String>,
     // Verified conditions a reviewer should know about; never fail the audit.
     pub notices: Vec<String>,
+    // The family of each error that says only that a newer release overtook the
+    // record, so a longer `errors` holds another finding.
+    pub overtaken: Vec<String>,
 }
 
 /// The integer value of a JSON int or bool.
@@ -561,9 +564,11 @@ fn python_datetime(
     Ok(date.at(hour as i8, minute as i8, second as i8, 0))
 }
 
+const OVERTAKEN: &str = "NEWER_RELEASE_REVIEW_REQUIRED";
+
 fn review_instruction(canary: &Canary, newer: &str) -> String {
     format!(
-        "NEWER_RELEASE_REVIEW_REQUIRED: recorded run {} ({}) is overtaken by {newer}. Review the newer release's run, source SHA and policy pin, record it in canaries.json in canonical form, then rerun the live audit.",
+        "{OVERTAKEN}: recorded run {} ({}) is overtaken by {newer}. Review the newer release's run, source SHA and policy pin, record it in canaries.json in canonical form, then rerun the live audit.",
         canary.evidence.run_id.py_str(),
         canary.evidence.reference
     )
@@ -959,6 +964,41 @@ fn expired_verify_errors(
     Ok(errors)
 }
 
+/// The newest relevant success in the workflow's run listing, or why none was read.
+///
+/// Pages through the successes until the relevant run appears or the pages run
+/// out. Reading one page let a namespaced release run hide behind newer
+/// successes from other namespaces.
+fn latest_success(canary: &Canary, live: &mut dyn Live) -> Result<Result<Json, String>, String> {
+    let workflow_name = canary.workflow_path.rsplit('/').next().unwrap();
+    for page in 1..=MAX_RUN_PAGES {
+        let endpoint = format!(
+            "repos/{}/actions/workflows/{workflow_name}/runs?status=success&per_page=100&page={page}",
+            canary.repository
+        );
+        let payload = match handled(live.fetch_json(&endpoint))? {
+            Ok(payload) => payload,
+            Err(error) => {
+                return Ok(Err(format!(
+                    "could not read latest successes: {}",
+                    error.message
+                )));
+            }
+        };
+        if let Some(latest) = latest_relevant_run(&payload, canary) {
+            return Ok(Ok(latest));
+        }
+        if !matches!(payload.get("workflow_runs"), Some(Json::Array(runs)) if runs.len() >= 100) {
+            return Ok(Err(
+                "no relevant successful workflow run was returned".into()
+            ));
+        }
+    }
+    Ok(Err(format!(
+        "more than {MAX_RUN_PAGES} pages of successful runs were searched without finding the relevant one"
+    )))
+}
+
 /// Audit each canary against GitHub.
 ///
 /// `release_evidence` selects release evidence mode, which `main` always uses:
@@ -1124,6 +1164,10 @@ pub fn check_live(
         // so release evidence mode reads the published releases on every audit.
         if release_family && (run_expired || release_evidence) {
             let freshness = release_freshness_errors(canary, live, &prefix)?;
+            let overtaken = format!("{prefix}: {OVERTAKEN}: ");
+            if freshness.iter().any(|e| e.starts_with(&overtaken)) {
+                result.overtaken.push(canary.family.clone());
+            }
             errors.extend(freshness);
         }
         if release_family && release_evidence {
@@ -1140,55 +1184,11 @@ pub fn check_live(
                 ));
             }
         } else {
-            let workflow_name = canary.workflow_path.rsplit('/').next().unwrap();
-            // Page through the successes until the relevant run appears or the
-            // pages run out. Reading one page let a namespaced release run hide
-            // behind newer successes from other namespaces.
-            let mut latest = None;
-            let mut partial_page_seen = false;
-            let mut failed = false;
-            for page in 1..=MAX_RUN_PAGES {
-                let endpoint = format!(
-                    "repos/{}/actions/workflows/{workflow_name}/runs?status=success&per_page=100&page={page}",
-                    canary.repository
-                );
-                let payload = match handled(live.fetch_json(&endpoint))? {
-                    Ok(payload) => payload,
-                    Err(error) => {
-                        errors.push(format!(
-                            "{prefix}: could not read latest successes: {}",
-                            error.message
-                        ));
-                        failed = true;
-                        break;
-                    }
-                };
-                latest = latest_relevant_run(&payload, canary);
-                if latest.is_some() {
-                    break;
-                }
-                match payload.get("workflow_runs") {
-                    Some(Json::Array(runs)) if runs.len() >= 100 => {}
-                    _ => {
-                        partial_page_seen = true;
-                        break;
-                    }
-                }
-            }
-            if latest.is_none() && !partial_page_seen && !failed {
-                errors.push(format!(
-                    "{prefix}: more than {MAX_RUN_PAGES} pages of successful runs were searched without finding the relevant one"
-                ));
-            }
-            match latest {
-                None if partial_page_seen => errors.push(format!(
-                    "{prefix}: no relevant successful workflow run was returned"
-                )),
-                // The pagination-exceeded error above already names this condition;
-                // nothing more can be compared without a run.
-                None => {}
-                Some(latest) if release_family => {
+            match latest_success(canary, live)? {
+                Err(reason) => errors.push(format!("{prefix}: {reason}")),
+                Ok(latest) if release_family => {
                     if !eq(latest.get("id"), &canary.evidence.run_id) {
+                        result.overtaken.push(canary.family.clone());
                         let newer = format!(
                             "run {} ({})",
                             repr(latest.get("id")),
@@ -1202,7 +1202,7 @@ pub fn check_live(
                         ));
                     }
                 }
-                Some(latest) => {
+                Ok(latest) => {
                     // The recorded run stays the reviewed example, checked above like any
                     // other. Freshness comes from the live listing instead: the newest
                     // success has to be running the pin the consumer declares today.
@@ -1237,6 +1237,131 @@ pub fn check_live(
         }
     }
     Ok(result)
+}
+
+/// A manifest that records each newer release, and the live audit it passed.
+#[derive(Debug)]
+pub struct Refresh {
+    pub manifest: Vec<u8>,
+    pub changes: Vec<String>,
+    pub audit: CheckResult,
+}
+
+/// Record the newer release of each overtaken family, or say why not.
+///
+/// `found` is the audit of `recorded`. Any finding in it other than an overtaken
+/// record refuses the refresh. Only evidence changes, never a current pin. The
+/// refreshed manifest has to pass the whole live audit without a warning, so
+/// each new run, source commit, policy pin and provenance meets the checks that
+/// recorded evidence meets.
+pub fn refresh(
+    recorded: &[Canary],
+    found: &CheckResult,
+    live: &mut dyn Live,
+    now: Timestamp,
+) -> Result<Result<Refresh, Vec<String>>, String> {
+    if found.overtaken.is_empty() || found.errors.len() != found.overtaken.len() {
+        return Ok(Err(Vec::new()));
+    }
+    let refused = |reason: &String| format!("refreshed record refused: {reason}");
+    let mut canaries = recorded.to_vec();
+    let mut changes = Vec::new();
+    for canary in &mut canaries {
+        if !found.overtaken.contains(&canary.family) {
+            continue;
+        }
+        let prefix = format!("{} ({})", canary.family, canary.repository);
+        let evidence = match newer_evidence(canary, live)? {
+            Ok(evidence) => evidence,
+            Err(reason) => return Ok(Err(vec![refused(&format!("{prefix}: {reason}"))])),
+        };
+        changes.push(format!(
+            "{prefix}: {} to {}, run https://github.com/{}/actions/runs/{}, source commit {}, policy pin {}",
+            canary.evidence.reference,
+            evidence.reference,
+            canary.repository,
+            evidence.run_id.py_str(),
+            evidence.head_sha,
+            evidence.policy_sha
+        ));
+        canary.evidence = evidence;
+    }
+    let manifest = document(&canaries);
+    // The listing supplied these values, so they meet the manifest's own rules first.
+    if let Err(reason) = parse_manifest(&manifest) {
+        return Ok(Err(vec![refused(&reason)]));
+    }
+    let audit = check_live(&canaries, live, true, now)?;
+    if !audit.errors.is_empty() || !audit.warnings.is_empty() {
+        let failures = audit.errors.iter().chain(&audit.warnings);
+        return Ok(Err(failures.map(refused).collect()));
+    }
+    Ok(Ok(Refresh {
+        manifest: canonical_bytes(&manifest),
+        changes,
+        audit,
+    }))
+}
+
+/// What the listing says of the latest success, unchecked, if it is later than
+/// the recorded run.
+fn newer_evidence(
+    canary: &Canary,
+    live: &mut dyn Live,
+) -> Result<Result<Evidence, String>, String> {
+    let latest = match latest_success(canary, live)? {
+        Ok(latest) => latest,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let started_at = str_or_empty(latest.get("run_started_at"));
+    if started_at <= canary.evidence.started_at {
+        return Ok(Err(format!(
+            "latest successful run {} did not start after the recorded run",
+            repr(latest.get("id"))
+        )));
+    }
+    Ok(Ok(Evidence {
+        run_id: latest.get("id").cloned().unwrap_or(Json::Null),
+        head_sha: str_or_empty(latest.get("head_sha")),
+        reference: str_or_empty(latest.get("head_branch")),
+        policy_sha: referenced_policy_sha(&latest, canary).unwrap_or_default(),
+        started_at,
+    }))
+}
+
+/// The manifest document that `parse_manifest` reads as these canaries.
+fn document(canaries: &[Canary]) -> Json {
+    let object = |pairs: Vec<(&str, Json)>| {
+        Json::Object(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+    };
+    let families = canaries.iter().map(|canary| {
+        let evidence = object(vec![
+            ("head_sha", Json::str_obj(&canary.evidence.head_sha)),
+            ("policy_sha", Json::str_obj(&canary.evidence.policy_sha)),
+            ("ref", Json::str_obj(&canary.evidence.reference)),
+            ("run_id", canary.evidence.run_id.clone()),
+            ("started_at", Json::str_obj(&canary.evidence.started_at)),
+        ]);
+        let mut entry = vec![
+            (
+                "current_policy_sha",
+                Json::str_obj(&canary.current_policy_sha),
+            ),
+            ("evidence", evidence),
+            ("family", Json::str_obj(&canary.family)),
+            ("policy_workflow", Json::str_obj(&canary.policy_workflow)),
+            ("repository", Json::str_obj(&canary.repository)),
+            ("workflow_path", Json::str_obj(&canary.workflow_path)),
+        ];
+        if !canary.tag_prefix.is_empty() {
+            entry.push(("tag_prefix", Json::str_obj(&canary.tag_prefix)));
+        }
+        object(entry)
+    });
+    object(vec![
+        ("families", Json::Array(families.collect())),
+        ("schema", Json::Int(1.into())),
+    ])
 }
 
 /// `gh` output as Python's text mode reads it.
