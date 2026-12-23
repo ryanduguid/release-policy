@@ -303,6 +303,12 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertIn(unless_live, publish)
         self.assertIn("CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}\n", publish)
         self.assertEqual(1, self.workflow.count("steps.auth.outputs.token"))
+        # Inside the source tree, its Cargo configuration could name a program to run.
+        for step in (self.step(upload, "Package the crate again and report its digest"), publish):
+            self.assertIn("working-directory: ${{ runner.temp }}\n", step)
+        # The first digest must come from source that no test has run in.
+        self.assert_in_order(self.job("build"), "Package the crate and report its digest",
+                             "Test, build, package and check the executables")
         self.assertEqual(2, upload.count("        if: "))
         self.assertEqual({"actions/checkout", "rust-lang/crates-io-auth-action"},
                          set(re.findall(r"uses: ([^@\s]+)@", upload)))

@@ -244,11 +244,14 @@ In a release, `crate-publish` waits for approval after the GitHub release is
 published. GitHub allows 30 days. Compare the summary with the release you
 expect before approving. The job then packages the tagged source again without
 building it, reports that SHA-256 too, uploads the crate and requires the
-crates.io index to list the same digest. If the job fails, re-run only the
-failed job: it needs approval again, and uploads nothing when that exact crate
-is already live. If you decline the upload, the GitHub release stays published.
+crates.io index to list the same digest. `checks` reads the environment only
+once, so do not change or delete it whilst a release is running or waiting. If
+the job fails, re-run only the failed job: it needs approval again, and uploads
+nothing when that exact crate is already live. If you decline the upload, the
+GitHub release stays published.
 
-A job in your workflow that `needs` the release job waits for the approval too.
+A job in your workflow that `needs` the release job waits for the approval too,
+and is skipped if the upload is declined or fails.
 
 ## Verifying a crates.io release
 
