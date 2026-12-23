@@ -61,8 +61,12 @@ function Test-Argument {
         Deny-Install 'the GitHub CLI (gh) is required to verify build provenance: https://cli.github.com/'
     }
     # Older ones match --signer-workflow as an unescaped regular expression
-    # (GHSA-mm27-mwq9-fr5g). A version that cannot be read is refused too.
-    $found = [regex]::Match([string]@(& gh --version)[0], '\Agh version ([0-9]+\.[0-9]+\.[0-9]+)')
+    # (GHSA-mm27-mwq9-fr5g). A version that cannot be read is refused too, as
+    # is any that a failing gh prints.
+    $global:LASTEXITCODE = 0
+    $banner = [string]@(& gh --version)[0]
+    if ($LASTEXITCODE -ne 0) { $banner = '' }
+    $found = [regex]::Match($banner, '\Agh version ([0-9]+\.[0-9]+\.[0-9]+)')
     if (-not $found.Success -or [version]$found.Groups[1].Value -lt [version]'2.97.0') {
         $actual = if ($found.Success) { $found.Groups[1].Value } else { 'an unknown version' }
         Deny-Install "the GitHub CLI (gh) must be 2.97.0 or later to verify the signer, not ${actual}: https://cli.github.com/"

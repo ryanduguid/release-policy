@@ -141,7 +141,10 @@ check_arguments() {
 # (GHSA-mm27-mwq9-fr5g). The floor's patch number is 0, so it is not compared.
 check_gh() {
   gh_version=$(gh --version 2>/dev/null) || gh_version=''
-  gh_version=${gh_version#gh version }
+  case "$gh_version" in
+    'gh version '*) gh_version=${gh_version#gh version } ;;
+    *) gh_version='' ;;
+  esac
   gh_version=${gh_version%%[!0-9.]*}
   major=${gh_version%%.*} minor=${gh_version#*.}
   minor=${minor%%.*}
