@@ -252,6 +252,10 @@ pub struct CanariesArgs {
     live: bool,
     #[arg(long)]
     require_current_evidence: bool,
+    /// Where newer verified releases are the only finding, write a manifest that
+    /// records them here and pass
+    #[arg(long, value_name = "PATH", requires_all = ["live", "require_current_evidence"])]
+    refresh: Option<PathBuf>,
 }
 impl CanariesArgs {
     pub fn execute(self) -> i32 {
@@ -273,8 +277,24 @@ impl CanariesArgs {
             );
             return 0;
         }
-        let result = match cc::check_live(&canaries, &mut cc::GhCli, true, jiff::Timestamp::now()) {
-            Ok(result) => result,
+        let now = jiff::Timestamp::now();
+        let audited = cc::check_live(&canaries, &mut cc::GhCli, true, now).and_then(|mut found| {
+            let Some(path) = &self.refresh else {
+                return Ok((found, Vec::new()));
+            };
+            match cc::refresh(&canaries, &found, &mut cc::GhCli, now)? {
+                Ok(refresh) => {
+                    std::fs::write(path, refresh.manifest).map_err(|e| e.to_string())?;
+                    Ok((refresh.audit, refresh.changes))
+                }
+                Err(reasons) => {
+                    found.errors.extend(reasons);
+                    Ok((found, Vec::new()))
+                }
+            }
+        });
+        let (result, changes) = match audited {
+            Ok(audited) => audited,
             Err(error) => {
                 print(
                     &format!("check_canaries: unexpected error: {error}\n"),
@@ -283,6 +303,9 @@ impl CanariesArgs {
                 return 1;
             }
         };
+        for change in changes {
+            print(&format!("REFRESH {change}\n"), false);
+        }
         let (text, code) = cc::render(&result, canaries.len(), self.require_current_evidence);
         print(&text, false);
         code

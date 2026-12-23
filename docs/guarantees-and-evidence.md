@@ -148,7 +148,14 @@ other pin off `main` still fails.
 The freshness rule differs by family, because the consumers differ. An
 archive, binary, Python or skills release runs on a tag, so a success newer than the
 recorded evidence means a release happened that nobody wrote down, and the
-audit fails until a person records it. The verification consumer runs on every
+audit fails. The scheduled run on `main` makes 1 exception. When newer releases
+are the only finding, it writes a manifest that records them and runs the whole
+live audit on that manifest. It then audits any newer binary release against
+RustSec. If everything passes, the run stays green and opens a draft pull
+request, or updates its open one, for a person to review and merge. A drifted
+pin, recorded evidence that no longer verifies, a missing or failed run, an
+advisory or a newer release that does not verify still fails the run, and
+nothing is proposed. The verification consumer runs on every
 push to its default branch, so a newer success is the ordinary state; the
 audit instead requires the newest success to be running the pin the consumer
 declares today. The recorded run stays the reviewed example either way, and is
