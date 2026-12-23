@@ -2719,7 +2719,10 @@ fn refreshed(
     verifier: Verifier,
     now: Timestamp,
 ) -> Result<cc::Refresh, Vec<String>> {
-    let runs = listed.into_iter().cloned().chain([run("v1.2.3")]);
+    // The recorded tag, v1.2.3 in the family's namespace.
+    let recorded = document["families"][0]["evidence"]["ref"].as_str().unwrap();
+    let (recorded, released) = (recorded.to_owned(), recorded.replace("1.2.3", "1.2.4"));
+    let runs = listed.into_iter().cloned().chain([run(&recorded)]);
     let runs = runs.collect::<Vec<_>>();
     let detail = detail.cloned();
     let mut fake = Fake {
@@ -2732,14 +2735,14 @@ fn refreshed(
                 body(json!({"status": "identical"}))
             } else if endpoint.contains("/releases?") {
                 body(json!([
-                    {"tag_name": "v1.2.3", "draft": false, "published_at": RECORDED},
-                    {"tag_name": "v1.2.4", "draft": false, "published_at": LATER},
+                    {"tag_name": recorded, "draft": false, "published_at": RECORDED},
+                    {"tag_name": released, "draft": false, "published_at": LATER},
                 ]))
             } else if endpoint.ends_with("/actions/runs/123") {
                 if now > before_expiry() {
                     Reply::Fail("HTTP 404", Some(404))
                 } else {
-                    body(run("v1.2.3"))
+                    body(run(&recorded))
                 }
             } else if endpoint.ends_with("/actions/runs/456") {
                 detail
@@ -2774,14 +2777,19 @@ fn newer_run(fields: Value) -> Value {
 
 #[test]
 fn a_newer_release_that_passes_every_check_is_recorded() {
-    let document = manifest("python", "v1.2.3", json!({}));
-    let mut expected = document.clone();
-    expected["families"][0]["evidence"] = json!({
-        "run_id": 456, "head_sha": NEWER_HEAD, "ref": "v1.2.4", "policy_sha": SHA, "started_at": LATER,
-    });
-    let newer = newer_run(json!({}));
     // An expired record is overtaken by the published release alone.
-    for now in [before_expiry(), after_expiry()] {
+    for (namespace, fields, now) in [
+        ("", json!({}), before_expiry()),
+        ("", json!({}), after_expiry()),
+        ("mcp/", json!({"tag_prefix": "mcp"}), before_expiry()),
+    ] {
+        let (old, new) = (format!("{namespace}v1.2.3"), format!("{namespace}v1.2.4"));
+        let document = manifest("python", &old, fields);
+        let mut expected = document.clone();
+        expected["families"][0]["evidence"] = json!({
+            "run_id": 456, "head_sha": NEWER_HEAD, "ref": new, "policy_sha": SHA, "started_at": LATER,
+        });
+        let newer = newer_run(json!({"head_branch": new}));
         let refresh = refreshed(
             &document,
             Some(&newer),
@@ -2796,7 +2804,7 @@ fn a_newer_release_that_passes_every_check_is_recorded() {
         assert_eq!(
             refresh.changes,
             [format!(
-                "python (ryanduguid/example): v1.2.3 to v1.2.4, run https://github.com/ryanduguid/example/actions/runs/456, source commit {NEWER_HEAD}, policy pin {SHA}"
+                "python (ryanduguid/example): {old} to {new}, run https://github.com/ryanduguid/example/actions/runs/456, source commit {NEWER_HEAD}, policy pin {SHA}"
             )]
         );
         assert!(refresh.audit.errors.is_empty() && refresh.audit.warnings.is_empty());

@@ -1271,23 +1271,9 @@ pub fn refresh(
             continue;
         }
         let prefix = format!("{} ({})", canary.family, canary.repository);
-        let latest = match latest_success(canary, live)? {
-            Ok(latest) => latest,
+        let evidence = match newer_evidence(canary, live)? {
+            Ok(evidence) => evidence,
             Err(reason) => return Ok(Err(vec![refused(&format!("{prefix}: {reason}"))])),
-        };
-        let started_at = str_or_empty(latest.get("run_started_at"));
-        if started_at <= canary.evidence.started_at {
-            return Ok(Err(vec![refused(&format!(
-                "{prefix}: latest successful run {} did not start after the recorded run",
-                repr(latest.get("id"))
-            ))]));
-        }
-        let evidence = Evidence {
-            run_id: latest.get("id").cloned().unwrap_or(Json::Null),
-            head_sha: str_or_empty(latest.get("head_sha")),
-            reference: str_or_empty(latest.get("head_branch")),
-            policy_sha: referenced_policy_sha(&latest, canary).unwrap_or_default(),
-            started_at,
         };
         changes.push(format!(
             "{prefix}: {} to {}, run https://github.com/{}/actions/runs/{}, source commit {}, policy pin {}",
@@ -1314,6 +1300,32 @@ pub fn refresh(
         manifest: canonical_bytes(&manifest),
         changes,
         audit,
+    }))
+}
+
+/// What the listing says of the latest success, unchecked, if it is later than
+/// the recorded run.
+fn newer_evidence(
+    canary: &Canary,
+    live: &mut dyn Live,
+) -> Result<Result<Evidence, String>, String> {
+    let latest = match latest_success(canary, live)? {
+        Ok(latest) => latest,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let started_at = str_or_empty(latest.get("run_started_at"));
+    if started_at <= canary.evidence.started_at {
+        return Ok(Err(format!(
+            "latest successful run {} did not start after the recorded run",
+            repr(latest.get("id"))
+        )));
+    }
+    Ok(Ok(Evidence {
+        run_id: latest.get("id").cloned().unwrap_or(Json::Null),
+        head_sha: str_or_empty(latest.get("head_sha")),
+        reference: str_or_empty(latest.get("head_branch")),
+        policy_sha: referenced_policy_sha(&latest, canary).unwrap_or_default(),
+        started_at,
     }))
 }
 
