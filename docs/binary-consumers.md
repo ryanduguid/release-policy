@@ -135,7 +135,7 @@ and keeps `contents: read`.
 | `actions` | `read` | `read` | Check required `main` workflow runs in `checks` |
 | `attestations` | `write` | `write` | Create provenance and SBOM attestations |
 | `contents` | `write` | `read` | Publish the release in `publish` only; `dry-run` creates no tag or release |
-| `id-token` | `write` | `write` | Mint the OIDC token used to sign attestations |
+| `id-token` | `write` | `write` | Mint the OIDC token used to sign attestations and, with `upload-crate`, to upload the crate |
 
 Minimal caller for `dry-run: true` (omitting `contents: write`):
 
@@ -166,6 +166,7 @@ Per-job grants inside `release-binary.yml`:
 | `build` | Release and dry run | `contents: read` | Build and test all 6 targets natively |
 | `admit` | Release and dry run | `contents: read` | Check linkage, generate SBOMs and run `cargo-audit` without write or OIDC scopes |
 | `publish` | Release (`!inputs.dry-run`) | `attestations: write`, `contents: write`, `id-token: write` | Re-admit archives, sign and verify attestations and publish the immutable release |
+| `crate-publish` | Release with `upload-crate: true`, after approval | `contents: read`, `id-token: write` | Upload the crate to crates.io with a temporary token |
 | `dry-run` | Dry run (`inputs.dry-run`) | `attestations: write`, `contents: read`, `id-token: write` | Re-admit archives and sign and verify attestations without creating a tag or release |
 
 ## What the component must provide
@@ -176,7 +177,9 @@ Per-job grants inside `release-binary.yml`:
 - `publish = false` in `[package]` for the default `crate-registry: none`.
   For a crate released separately on crates.io, set `crate-registry: crates-io`
   in the workflow and `publish = ["crates-io"]` in the manifest. In both modes,
-  the workflow publishes the binaries to GitHub Releases.
+  the workflow publishes the binaries to GitHub Releases. It uploads the crate
+  only when `upload-crate` is also set
+  ([Uploading the crate to crates.io](#uploading-the-crate-to-cratesio)).
 - Code and tests that build and pass on each target below, and an
   executable that answers `--version` with a first line ending in the
   version, for each binary shipped.
@@ -207,14 +210,55 @@ that same check with no tag, build or release. Call it from pull request and
           artifact-stem: example-tool
           crate-registry: none
 
+## Uploading the crate to crates.io
+
+Set `upload-crate: true` with `crate-registry: crates-io` and the release also
+uploads the crate through
+[crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing), with
+no stored token. It is `false` by default, which leaves the release unchanged.
+Before setting it:
+
+1. Upload the crate's first version by hand with a crates.io API token. Trusted
+   Publishing cannot create a crate.
+2. Create an environment named `crates-io` in your repository with at least 1
+   required reviewer and administrator bypass turned off. Limit it to your
+   release tags. If the person who pushes the tag is the only reviewer, leave
+   'Prevent self-review' off.
+3. In the crate's crates.io settings, add a GitHub publisher with your
+   repository, the environment `crates-io` and the file name of your own
+   workflow that calls `release-binary.yml`, such as `release.yml`. Do not
+   enter `release-binary.yml`: crates.io checks the calling workflow's name.
+   Renaming your file stops uploads until you change this setting.
+
+Give each crate its own calling workflow. The temporary token covers every
+crate registered with the same repository, file name and environment.
+
+In a release and a dry run, `checks` reads the environment before anything is
+built. It stops if it cannot read the environment, no reviewer is required or
+administrators can bypass the rules, because GitHub creates a missing
+environment without protection. The Linux x86_64 `build` job then runs
+`cargo package --locked` and writes the crate's name, version, commit and
+SHA-256 to the run summary.
+
+In a release, `crate-publish` waits for approval after the GitHub release is
+published. GitHub allows 30 days. Compare the summary with the release you
+expect before approving. The job then packages the tagged source again without
+building it, reports that SHA-256 too, uploads the crate and requires the
+crates.io index to list the same digest. `checks` reads the environment only
+once, so do not change or delete it whilst a release is running or waiting. If
+the job fails, re-run only the failed job: it needs approval again, and uploads
+nothing when that exact crate is already live. If you decline the upload, the
+GitHub release stays published.
+
+A job in your workflow that `needs` the release job waits for the approval too,
+and is skipped if the upload is declined or fails.
+
 ## Verifying a crates.io release
 
-From the approved release commit, inspect `cargo package --locked --list` and
-run `cargo publish --dry-run --locked --registry crates-io`. Record the SHA-256
-of the resulting `.crate` for the exact release toolchain and checkout. The
-first approved upload requires a registry API token. Configure Trusted
-Publishing against the consumer's repository and release workflow after the
-crate exists. See [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing).
+To upload by hand instead, start from the approved release commit, inspect
+`cargo package --locked --list` and run
+`cargo publish --dry-run --locked --registry crates-io`. Record the SHA-256
+of the resulting `.crate` for the exact release toolchain and checkout.
 
 After publishing, use a release of the policy CLI with `verify-crate` to compare
 the approved package digest with the Cargo index. Use a clean Cargo
@@ -317,6 +361,11 @@ before this change, leave it unset.
    binary SBOM to list the package. Without those tools it cannot make the
    SBOMs or repeat the linkage check and the audit, so for these it relies on
    the admit job.
+5. `crate-publish` runs only with `upload-crate: true`, after `publish` and an
+   approval in the `crates-io` environment. It holds `contents: read` and
+   `id-token: write`. It runs Cargo with `--no-verify`, from outside the
+   consumer tree, so it neither compiles consumer code nor reads the tree's
+   Cargo configuration. Only the upload step receives the crates.io token.
 
 The release holds 17 assets, for `<stem>-<version>`, and any extra assets:
 

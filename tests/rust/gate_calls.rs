@@ -53,6 +53,8 @@ fn binary_release_calls() -> Vec<String> {
         r#"main-contains "$EXPECTED_COMMIT" "$GITHUB_REPOSITORY" "$SOURCE_DIRECTORY""#.to_owned(),
         r#"no-existing-release "$TAG" "$GITHUB_REPOSITORY""#.to_owned(),
         format!("{SOURCE_DIRECTORY_INPUTS} consumer"),
+        r#"archive-metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY""#.to_owned(),
+        format!("{SOURCE_DIRECTORY_INPUTS} consumer"),
         r#"main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory""#.to_owned(),
         "clean-tree".to_owned(),
         r#"archive-metadata "$ARTIFACT_STEM" VERSION "$source_directory""#.to_owned(),
@@ -322,7 +324,7 @@ fn printed_metadata_drops_windows_carriage_returns() {
         .into_iter()
         .filter(|line| line.contains("gates archive-metadata "))
         .collect();
-    assert_eq!(calls.len(), 3);
+    assert_eq!(calls.len(), 4);
     for call in calls {
         assert!(call.ends_with(" | tr -d '\\r'"), "{call}");
     }

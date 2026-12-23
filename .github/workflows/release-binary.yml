@@ -7,7 +7,9 @@ name: Reusable Rust binary release
 # the read-only admit job. The publisher holds the write, OIDC and attestation
 # scopes. It runs no consumer code, no Cargo and none of those tools, and it
 # treats every build artefact and everything the admit job hands over as
-# untrusted input.
+# untrusted input. With upload-crate, a further job uploads the crate to
+# crates.io through trusted publishing once a reviewer approves it. It runs
+# Cargo, but builds nothing.
 
 on:
   workflow_call:
@@ -21,6 +23,14 @@ on:
         required: false
         type: string
         default: none
+      upload-crate:
+        description: >-
+          Upload the crate to crates.io through trusted publishing after the
+          GitHub release, once a reviewer approves the crates-io environment.
+          Needs crate-registry crates-io and a crate that already exists there.
+        required: false
+        type: boolean
+        default: false
       binary:
         description: >-
           Cargo binary targets to ship, separated by spaces: each the package's
@@ -123,6 +133,27 @@ jobs:
           . policy/scripts/gates.sh
           rp="$(release_policy_bin)"
           "$rp" gates main-matches "$GITHUB_SHA" "$GITHUB_REPOSITORY"
+
+      - name: Require a protected crates-io environment for a crate upload
+        if: ${{ inputs.upload-crate }}
+        env:
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CRATE_REGISTRY" == crates-io ]] \
+            || { echo "upload-crate needs crate-registry: crates-io" >&2; exit 1; }
+          # GitHub creates a missing environment without protection, so a
+          # failed read stops the release too.
+          settings="$(gh api "repos/$GITHUB_REPOSITORY/environments/crates-io")" \
+            || { echo "could not read the crates-io environment" >&2; exit 1; }
+          jq -e '.can_admins_bypass == false and any(.protection_rules[]?;
+              .type == "required_reviewers" and (.reviewers | length) > 0)' \
+            <<< "$settings" >/dev/null || {
+            echo "the crates-io environment must have a required reviewer and refuse administrator bypass" >&2
+            exit 1
+          }
 
       - name: Require the mandatory consumer checks for this exact commit
         env:
@@ -261,6 +292,32 @@ jobs:
       - name: Link the C runtime statically
         if: endsWith(matrix.target, '-windows-msvc')
         run: echo "RUSTFLAGS=-C target-feature=+crt-static -C control-flow-guard -C link-arg=/PDBALTPATH:%_PDB%" >> "$GITHUB_ENV"
+
+      # Before the tests, so nothing they write reaches the crate. Cargo builds
+      # the packaged source here, and the reviewer of the upload sees the digest.
+      - name: Package the crate and report its digest
+        if: ${{ inputs.upload-crate && matrix.target == 'x86_64-unknown-linux-musl' }}
+        env:
+          BINARY: ${{ steps.release.outputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
+          SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}
+          VERSION: ${{ steps.release.outputs.version }}
+        working-directory: ${{ steps.inputs.outputs.source-path }}
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          package="$("$rp" binary-release cargo-package \
+            --manifest "$SOURCE_PATH/Cargo.toml" --version "$VERSION" --binary "$BINARY" \
+            --crate-registry "$CRATE_REGISTRY")"
+          "$rp" binary-release toolchain --source "$SOURCE_PATH" --root "$GITHUB_WORKSPACE/consumer"
+          # rustup reads the toolchain file the check above accepted.
+          rustup toolchain install
+          cargo package --locked --package "$package" --target-dir "$RUNNER_TEMP/crate"
+          digest="$(sha256sum "$RUNNER_TEMP/crate/package/$package-$VERSION.crate" | cut -d ' ' -f 1)"
+          printf 'Crate %s %s from commit %s has SHA-256 %s.\n' \
+            "$package" "$VERSION" "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Test, build, package and check the executables
         env:
@@ -1170,6 +1227,168 @@ jobs:
             "$SOURCE_PATH" \
             "$SOURCE_DIRECTORY" \
             "${extra[@]}"
+
+  # Approval can take 30 days and the run's artefacts last 3, so this job
+  # packages the tagged source again. It never compiles or runs consumer code:
+  # its OIDC token is exchanged for one that can upload the crate.
+  crate-publish:
+    needs: publish
+    if: ${{ inputs.upload-crate && !inputs.dry-run }}
+    timeout-minutes: 20
+    name: upload the ${{ github.ref_name }} crate to crates.io
+    runs-on: ubuntu-24.04
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the tagged consumer source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: consumer
+          persist-credentials: false
+
+      - name: Check out release-policy at the calling pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/release-policy
+          ref: ${{ job.workflow_sha }}
+          path: policy
+          persist-credentials: false
+
+      - name: Require an immutable policy pin
+        env:
+          MODULE_SHA: ${{ job.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "job.workflow_sha is not a 40-hex policy commit" >&2; exit 1; }
+          test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"
+
+      - name: Validate the component release inputs
+        id: inputs
+        env:
+          SOURCE_DIRECTORY: ${{ inputs.source-directory }}
+          TAG_PREFIX: ${{ inputs.tag-prefix }}
+        shell: bash
+        working-directory: consumer
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+
+      - name: Read the release version, binary and package
+        id: release
+        working-directory: consumer
+        env:
+          ARTIFACT_STEM: ${{ inputs.artifact-stem }}
+          BINARY: ${{ inputs.binary }}
+          CRATE_REGISTRY: ${{ inputs.crate-registry }}
+          SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          { read -r stem; read -r version; } < <(
+            "$rp" gates archive-metadata "$ARTIFACT_STEM" VERSION "$SOURCE_DIRECTORY" | tr -d '\r'
+          )
+          binary="${BINARY:-$stem}"
+          package="$("$rp" binary-release cargo-package \
+            --manifest "$SOURCE_DIRECTORY/Cargo.toml" --version "$version" --binary "$binary" \
+            --crate-registry "$CRATE_REGISTRY")"
+          {
+            echo "stem=$stem"
+            echo "version=$version"
+            echo "binary=$binary"
+            echo "package=$package"
+          } >> "$GITHUB_OUTPUT"
+
+      # Outside the consumer tree, so none of its Cargo configuration, which
+      # could name a program to run, applies here or to the upload.
+      - name: Package the crate again and report its digest
+        id: crate
+        env:
+          PACKAGE: ${{ steps.release.outputs.package }}
+          SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          channel="$("$rp" binary-release toolchain \
+            --source "$SOURCE_PATH" --root "$GITHUB_WORKSPACE/consumer")"
+          rustup toolchain install "$channel" --profile minimal
+          cargo "+$channel" package --locked --no-verify \
+            --manifest-path "$SOURCE_PATH/Cargo.toml" --package "$PACKAGE" \
+            --target-dir "$RUNNER_TEMP/crate"
+          digest="$(sha256sum "$RUNNER_TEMP/crate/package/$PACKAGE-$VERSION.crate" | cut -d ' ' -f 1)"
+          printf 'Crate %s %s from commit %s has SHA-256 %s.\n' \
+            "$PACKAGE" "$VERSION" "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "channel=$channel"
+            echo "digest=$digest"
+          } >> "$GITHUB_OUTPUT"
+
+      # A re-run after an upload that succeeded has nothing left to upload.
+      - name: Look for this exact crate on crates.io
+        id: live
+        env:
+          DIGEST: ${{ steps.crate.outputs.digest }}
+          PACKAGE: ${{ steps.release.outputs.package }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          live=false
+          if "$rp" verify-crate --name "$PACKAGE" --version "$VERSION" --sha256 "$DIGEST"; then
+            live=true
+          fi
+          echo "live=$live" >> "$GITHUB_OUTPUT"
+
+      - name: Get a temporary crates.io token
+        id: auth
+        if: ${{ steps.live.outputs.live != 'true' }}
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Upload the crate
+        if: ${{ steps.live.outputs.live != 'true' }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          CHANNEL: ${{ steps.crate.outputs.channel }}
+          PACKAGE: ${{ steps.release.outputs.package }}
+          SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          cargo "+$CHANNEL" publish --locked --no-verify --registry crates-io \
+            --manifest-path "$SOURCE_PATH/Cargo.toml" --package "$PACKAGE" \
+            --target-dir "$RUNNER_TEMP/crate"
+
+      - name: Require crates.io to list this exact crate
+        env:
+          DIGEST: ${{ steps.crate.outputs.digest }}
+          PACKAGE: ${{ steps.release.outputs.package }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" verify-crate --name "$PACKAGE" --version "$VERSION" --sha256 "$DIGEST"
 
   dry-run:
     needs: [checks, build, admit]

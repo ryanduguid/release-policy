@@ -61,8 +61,10 @@ HANDOFF = {
 RUSTSEC_AUDIT = ROOT / "src" / "audit" / "rustsec.rs"
 CANARY_AUDIT = ROOT / "src" / "audit" / "canaries.rs"
 CARGO_AUDIT = "0.23.0"
-INPUTS = ("artifact-stem", "crate-registry", "binary", "data-files", "extra-assets-artifact",
-          "extra-assets", "source-directory", "tag-prefix", "required-checks", "dry-run")
+INPUTS = ("artifact-stem", "crate-registry", "upload-crate", "binary", "data-files",
+          "extra-assets-artifact", "extra-assets", "source-directory", "tag-prefix",
+          "required-checks", "dry-run")
+ENVIRONMENT_STEP = "Require a protected crates-io environment for a crate upload"
 # The fixed assets `binary-release assets` lists for stem tool at 1.2.3.
 FIXED_ASSETS = tuple(f"tool-1.2.3{suffix}" for suffix in HANDOFF.values())
 EXTRA_STEPS = (
@@ -102,13 +104,16 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         self.assertEqual("false", self.mapping_value(registry, "required", indent=8))
         self.assertEqual("string", self.mapping_value(registry, "type", indent=8))
         self.assertEqual("none", self.mapping_value(registry, "default", indent=8))
-        dry_run = self.mapping_block(inputs, "dry-run", indent=6)
-        self.assertEqual("false", self.mapping_value(dry_run, "required", indent=8))
-        self.assertEqual("boolean", self.mapping_value(dry_run, "type", indent=8))
-        self.assertEqual("false", self.mapping_value(dry_run, "default", indent=8))
+        for name in ("dry-run", "upload-crate"):
+            with self.subTest(input=name):
+                switch = self.mapping_block(inputs, name, indent=6)
+                self.assertEqual("false", self.mapping_value(switch, "required", indent=8))
+                self.assertEqual("boolean", self.mapping_value(switch, "type", indent=8))
+                self.assertEqual("false", self.mapping_value(switch, "default", indent=8))
         self.assertEqual({"contents": "read"}, self.permission_map(self.workflow, indent=0))
         jobs = self.mapping_block(self.workflow, "jobs", indent=0)
-        self.assertEqual(("checks", "build", "admit", "publish", "dry-run"), self.mapping_keys(jobs, indent=2))
+        self.assertEqual(("checks", "build", "admit", "publish", "crate-publish", "dry-run"),
+                         self.mapping_keys(jobs, indent=2))
         for forbidden in ("secrets:", "secrets.", "pull_request_target", "continue-on-error"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, self.workflow)
@@ -122,6 +127,8 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                          self.permission_map(self.job("publish"), indent=4))
         self.assertEqual({"attestations": "write", "contents": "read", "id-token": "write"},
                          self.permission_map(self.job("dry-run"), indent=4))
+        self.assertEqual({"contents": "read", "id-token": "write"},
+                         self.permission_map(self.job("crate-publish"), indent=4))
         self.assertEqual("${{ !inputs.dry-run }}", self.mapping_value(self.job("publish"), "if", indent=4))
         self.assertEqual("${{ inputs.dry-run }}", self.mapping_value(self.job("dry-run"), "if", indent=4))
         self.assertEqual("checks", self.mapping_value(self.job("build"), "needs", indent=4))
@@ -148,7 +155,7 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
                         merged[scope] = level
             return merged
 
-        release_caller = union(("checks", "build", "admit", "publish"))
+        release_caller = union(("checks", "build", "admit", "publish", "crate-publish"))
         dry_run_caller = union(("checks", "build", "admit", "dry-run"))
         caller_rows = re.findall(
             r"^\| `([a-z-]+)` \| `(read|write)` \| `(read|write)` \|", caller_part, re.M
@@ -174,7 +181,153 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
     def test_consumer_checks_gate_matches_the_archive_family(self) -> None:
         archive = (WORKFLOWS / "release-archive.yml").read_text(encoding="utf-8")
         archive_jobs = self.mapping_block(archive, "jobs", indent=0)
-        self.assertEqual(self.mapping_block(archive_jobs, "checks", indent=2), self.job("checks"))
+        checks = self.job("checks")
+        # Only the binary family uploads a crate, so only it checks that environment.
+        upload_only = self.step(checks, ENVIRONMENT_STEP) + "\n"
+        self.assertEqual(self.mapping_block(archive_jobs, "checks", indent=2),
+                         checks.replace(upload_only, ""))
+
+    def test_without_upload_crate_nothing_new_runs(self) -> None:
+        self.assertIn("        if: ${{ inputs.upload-crate }}\n",
+                      self.step(self.job("checks"), ENVIRONMENT_STEP))
+        self.assertIn("        if: ${{ inputs.upload-crate && matrix.target == 'x86_64-unknown-linux-musl' }}\n",
+                      self.step(self.job("build"), "Package the crate and report its digest"))
+        upload = self.job("crate-publish")
+        self.assertEqual("${{ inputs.upload-crate && !inputs.dry-run }}",
+                         self.mapping_value(upload, "if", indent=4))
+        self.assertEqual("publish", self.mapping_value(upload, "needs", indent=4))
+        # Those 3 conditions are the only readers, and no job waits for the upload.
+        self.assertEqual(3, self.workflow.count("inputs.upload-crate"))
+        self.assertEqual(1, self.workflow.count("crate-publish"))
+
+    def test_only_a_protected_environment_allows_a_crate_upload(self) -> None:
+        if shutil.which("jq") is None:
+            self.skipTest("jq required")
+        root, env = self.extra_workspace()
+        (root / "bin" / "gh").write_text(
+            '#!/usr/bin/env bash\n[ "$*" = "api repos/owner/tool/environments/crates-io" ] || exit 9\n'
+            'printf "%s" "$SETTINGS"\n[ "$SETTINGS" != missing ]\n', encoding="utf-8")
+        reviewers = {"type": "required_reviewers", "reviewers": [{"type": "User"}]}
+        safe = {"can_admins_bypass": False, "protection_rules": [{"type": "branch_policy"}, reviewers]}
+        unprotected = "must have a required reviewer and refuse administrator bypass"
+        for label, registry, settings, refusal in (
+            ("protected", "crates-io", safe, None),
+            ("no crates.io manifest", "none", safe, "upload-crate needs crate-registry: crates-io"),
+            ("missing", "crates-io", "missing", "could not read the crates-io environment"),
+            ("no rules", "crates-io", {**safe, "protection_rules": []}, unprotected),
+            ("no reviewer rule", "crates-io",
+             {**safe, "protection_rules": [{"type": "branch_policy"}]}, unprotected),
+            ("no reviewer", "crates-io",
+             {**safe, "protection_rules": [{**reviewers, "reviewers": []}]}, unprotected),
+            ("administrator bypass", "crates-io", {**safe, "can_admins_bypass": True}, unprotected),
+            ("bypass not reported", "crates-io", {"protection_rules": [reviewers]}, unprotected),
+        ):
+            with self.subTest(label):
+                result = self.run_step("checks", ENVIRONMENT_STEP, {
+                    **env, "CRATE_REGISTRY": registry,
+                    "SETTINGS": settings if isinstance(settings, str) else json.dumps(settings)}, root)
+                self.assertEqual(refusal is None, result.returncode == 0, result.stderr)
+                self.assertIn(refusal or "", result.stderr)
+
+    def test_the_crate_is_packaged_the_same_way_before_and_after_approval(self) -> None:
+        root, env = self.extra_workspace()
+        consumer, temp = root / "consumer", root / "temp"
+        for name, body in (
+            ("rp", 'case "$1 $2" in\n'
+                   '"binary-release cargo-package") echo tool ;;\n'
+                   '"binary-release toolchain") echo 1.100.1 ;;\n'
+                   '*) exit 9 ;;\nesac\n'),
+            ("rustup", 'echo "rustup $*" >> "$CALLS"\n'),
+            ("cargo", 'echo "${PWD##*/}: cargo $*" >> "$CALLS"\nmkdir -p "$RUNNER_TEMP/crate/package"\n'
+                      'printf crate > "$RUNNER_TEMP/crate/package/tool-1.2.3.crate"\n'),
+        ):
+            (root / "bin" / name).write_text(f"#!/usr/bin/env bash\n{body}", encoding="utf-8")
+            (root / "bin" / name).chmod(0o755)
+        env |= {"CALLS": (root / "calls").as_posix(), "GITHUB_SHA": "a" * 40, "BINARY": "tool",
+                "GITHUB_STEP_SUMMARY": (root / "summary").as_posix(), "PACKAGE": "tool",
+                "CRATE_REGISTRY": "crates-io", "CHANNEL": "1.100.1"}
+        for job, name, cwd in (
+            ("build", "Package the crate and report its digest", consumer),
+            ("crate-publish", "Package the crate again and report its digest", temp),
+            ("crate-publish", "Upload the crate", temp),
+        ):
+            result = self.run_step(job, name, env, cwd)
+            self.assertEqual(0, result.returncode, result.stderr)
+        target = f"--target-dir {env['RUNNER_TEMP']}/crate"
+        manifest = f"--manifest-path {env['SOURCE_PATH']}/Cargo.toml --package tool {target}"
+        # The upload job builds nothing and starts Cargo outside the consumer
+        # tree, whose configuration could name a program to run.
+        self.assertEqual([
+            "rustup toolchain install",
+            f"consumer: cargo package --locked --package tool {target}",
+            "rustup toolchain install 1.100.1 --profile minimal",
+            f"temp: cargo +1.100.1 package --locked --no-verify {manifest}",
+            f"temp: cargo +1.100.1 publish --locked --no-verify --registry crates-io {manifest}",
+        ], (root / "calls").read_text(encoding="utf-8").splitlines())
+        digest = hashlib.sha256(b"crate").hexdigest()
+        self.assertEqual(
+            [f"Crate tool 1.2.3 from commit {'a' * 40} has SHA-256 {digest}."] * 2,
+            (root / "summary").read_text(encoding="utf-8").splitlines())
+        self.assertEqual(f"channel=1.100.1\ndigest={digest}\n",
+                         (root / "output").read_text(encoding="utf-8"))
+
+    def test_a_crate_already_live_is_not_uploaded_again(self) -> None:
+        root, env = self.extra_workspace()
+        (root / "bin" / "rp").write_text(
+            '#!/usr/bin/env bash\n'
+            f'[ "$*" = "verify-crate --name tool --version 1.2.3 --sha256 {"c" * 64}" ] || exit 9\n'
+            'exit "$VERIFY"\n', encoding="utf-8")
+        for code, live in (("0", "true"), ("1", "false")):
+            with self.subTest(live=live):
+                (root / "output").unlink(missing_ok=True)
+                crate = {**env, "PACKAGE": "tool", "DIGEST": "c" * 64, "VERIFY": code}
+                look = self.run_step("crate-publish", "Look for this exact crate on crates.io", crate, root)
+                self.assertEqual(0, look.returncode, look.stderr)
+                self.assertEqual(f"live={live}\n", (root / "output").read_text(encoding="utf-8"))
+                # The last step has no condition, so it decides the result either way.
+                require = self.run_step(
+                    "crate-publish", "Require crates.io to list this exact crate", crate, root)
+                self.assertEqual(int(code), require.returncode, require.stderr)
+
+    def test_the_crates_io_token_reaches_only_the_upload(self) -> None:
+        upload = self.job("crate-publish")
+        self.assertEqual("crates-io", self.mapping_value(upload, "environment", indent=4))
+        self.assertEqual("ubuntu-24.04", self.mapping_value(upload, "runs-on", indent=4))
+        self.assertEqual("upload the ${{ github.ref_name }} crate to crates.io",
+                         self.mapping_value(upload, "name", indent=4))
+        unless_live = "        if: ${{ steps.live.outputs.live != 'true' }}\n"
+        token = self.step(upload, "Get a temporary crates.io token")
+        self.assertIn(unless_live, token)
+        self.assertRegex(token, r"uses: rust-lang/crates-io-auth-action@[0-9a-f]{40} # v1\.\d+\.\d+\n")
+        publish = self.step(upload, "Upload the crate")
+        self.assertIn(unless_live, publish)
+        self.assertIn("CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}\n", publish)
+        self.assertEqual(1, self.workflow.count("steps.auth.outputs.token"))
+        # Inside the source tree, its Cargo configuration could name a program to run.
+        for step in (self.step(upload, "Package the crate again and report its digest"), publish):
+            self.assertIn("working-directory: ${{ runner.temp }}\n", step)
+        # The first digest must come from source that no test has run in.
+        self.assert_in_order(self.job("build"), "Package the crate and report its digest",
+                             "Test, build, package and check the executables")
+        self.assertEqual(2, upload.count("        if: "))
+        self.assertEqual({"actions/checkout", "rust-lang/crates-io-auth-action"},
+                         set(re.findall(r"uses: ([^@\s]+)@", upload)))
+        self.assert_in_order(
+            upload,
+            "Package the crate again and report its digest",
+            "Look for this exact crate on crates.io",
+            "Get a temporary crates.io token",
+            "Upload the crate",
+            "Require crates.io to list this exact crate",
+        )
+        # The same source, policy pin and manifest checks as the admit job's.
+        for name in ("Check out the tagged consumer source",
+                     "Check out release-policy at the calling pin",
+                     "Require an immutable policy pin",
+                     "Validate the component release inputs",
+                     "Read the release version, binary and package"):
+            with self.subTest(step=name):
+                self.assertEqual(self.step_body(self.job("admit"), name), self.step_body(upload, name))
 
     def test_each_job_that_checks_the_manifest_uses_the_registry_input(self) -> None:
         for job_name, step_name in (
@@ -709,7 +862,11 @@ class BinaryReleaseWorkflowTests(YamlContractAssertions, unittest.TestCase):
         return root, env
 
     def run_publish_step(self, name: str, env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
-        script = self.step(self.job("publish"), name).split("        run: |\n", 1)[1]
+        return self.run_step("publish", name, env, cwd)
+
+    def run_step(self, job: str, name: str, env: dict[str, str],
+                 cwd: Path) -> subprocess.CompletedProcess[str]:
+        script = self.step(self.job(job), name).split("        run: |\n", 1)[1]
         return subprocess.run(  # nosec B603 B607  # nosemgrep
             [self.bash, "-c", re.sub(r"(?m)^ {10}", "", script)],
             cwd=cwd, env=env, check=False, capture_output=True, text=True)
