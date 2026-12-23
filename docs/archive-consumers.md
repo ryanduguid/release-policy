@@ -45,6 +45,20 @@ component uses:
           required-checks: |
             .github/workflows/standard-library-components.yml: verify (adapters/accounting-excel-toolkit, 3.14)
 
+Optional `dry-run` (`false` by default) rehearses the release of `main`'s head:
+the required checks, consumer tests, archive builds, SBOM and asset inventory.
+It needs no release tag and creates no tag, attestation or release. `main` must
+already hold the version and its `RELEASE_NOTES.md` heading, as for a tag. To
+start one by hand, add `workflow_dispatch:` to the caller's `on:` and pass:
+
+        with:
+          dry-run: ${{ github.event_name == 'workflow_dispatch' }}
+
+Keep the caller's `permissions` as they are for a release. GitHub compares them
+with every job in this workflow, including skipped ones, and refuses the call if
+a scope is missing. Only the `release` job holds a write scope and a dry run skips
+it; every job that runs in a dry run is read-only.
+
 `required-checks` has the same meaning as for the
 [packaged-Python workflow](python-consumers.md): the named consumer checks must
 have succeeded in a `push` or `workflow_dispatch` run of `main` for the exact

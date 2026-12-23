@@ -126,18 +126,20 @@ assets are validated, before anything is hashed, attested or uploaded.
 ## Permissions by mode and job
 
 `release-binary.yml` declares `contents: read` at the workflow level and grants
-each job only the scopes it needs. A release caller needs `contents: write` to
-publish the GitHub release; a `dry-run: true` caller omits `contents: write`
-and keeps `contents: read`.
+each job only the scopes it needs. A caller grants the same scopes for a
+release and a dry run, including `contents: write`: GitHub compares them with
+every job in this workflow, including skipped ones, and refuses the call if a
+scope is missing. A dry run skips `publish`, the only job that holds
+`contents: write`.
 
-| Scope | Release (`dry-run: false`) | Dry run (`dry-run: true`) | Why |
+| Scope | Caller grants (either mode) | Dry-run jobs hold at most | Why |
 | --- | --- | --- | --- |
 | `actions` | `read` | `read` | Check required `main` workflow runs in `checks` |
 | `attestations` | `write` | `write` | Create provenance and SBOM attestations |
 | `contents` | `write` | `read` | Publish the release in `publish` only; `dry-run` creates no tag or release |
 | `id-token` | `write` | `write` | Mint the OIDC token used to sign attestations and, with `upload-crate`, to upload the crate |
 
-Minimal caller for `dry-run: true` (omitting `contents: write`):
+Minimal caller for `dry-run: true`:
 
     name: Release dry run
     on:
@@ -149,7 +151,7 @@ Minimal caller for `dry-run: true` (omitting `contents: write`):
         permissions:
           actions: read
           attestations: write
-          contents: read
+          contents: write
           id-token: write
         uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@<full-40-char-commit-sha>
         with:

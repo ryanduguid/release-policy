@@ -30,6 +30,26 @@ Root callers need no other inputs: `source-directory` defaults to `.` and
 `tag-prefix` defaults to an empty string, so their package paths and `vX.Y.Z`
 tags are unchanged.
 
+Optional `dry-run` (`false` by default) rehearses the release of `main`'s head:
+the required checks, tests, dependency audits, build and candidate checks. It
+needs no release tag and creates no tag, attestation or release. `main` must
+already hold the version and its `RELEASE_NOTES.md` heading, as for a tag. To
+start one by hand, add `workflow_dispatch:` to the caller's `on:` and pass:
+
+        with:
+          dry-run: ${{ github.event_name == 'workflow_dispatch' }}
+
+Keep the caller's `permissions` as they are for a release. GitHub compares them
+with every job in this workflow, including skipped ones, and refuses the call if
+a scope is missing. Only the `publish` job holds a write scope and a dry run skips
+it; every job that runs in a dry run is read-only.
+
+A dry run ignores `upload-dist-artifact` and leaves `dist-id` empty. A caller
+with its own [PyPI job](pypi-publishing.md) must have
+`if: ${{ needs.release.outputs.dist-id != '' }}` on that job, as that guide's
+example does, before its first dry run. Without the condition, the job starts
+after the dry run and requests its environment and OIDC token.
+
 `required-checks` names the consumer checks that must have succeeded for the
 exact release commit, one per line as `<workflow path>: <job name>`, where the
 job name is the check name GitHub shows (`lint`, `test (3.14)`,

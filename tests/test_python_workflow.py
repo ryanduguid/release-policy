@@ -18,6 +18,10 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from tests.test_skill_workflows import YamlContractAssertions  # noqa: E402
+
 WORKFLOW = ROOT / ".github" / "workflows" / "release-python.yml"
 
 
@@ -42,7 +46,7 @@ def job_block(workflow: str, name: str) -> str:
     return match.group(0)
 
 
-class PythonWorkflowBoundaryTests(unittest.TestCase):
+class PythonWorkflowBoundaryTests(YamlContractAssertions, unittest.TestCase):
     def setUp(self) -> None:
         self.workflow = WORKFLOW.read_text(encoding="utf-8")
 
@@ -79,6 +83,8 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("gh attestation verify", guide)
         pypi_permissions = guide.split("\n      pypi:", 1)[1].split("        steps:", 1)[0]
         self.assertIn("attestations: read", pypi_permissions)
+        # A dry run leaves dist-id empty, so this job and its read-back are skipped.
+        self.assertIn("\n        if: ${{ needs.release.outputs.dist-id != '' }}", pypi_permissions)
 
     def test_pypi_guide_reads_the_publication_back_without_publishing_authority(self) -> None:
         guide = (ROOT / "docs/pypi-publishing.md").read_text(encoding="utf-8")
@@ -111,6 +117,186 @@ class PythonWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("default: pyproject", self.workflow)
         self.assertIn("version-file:", self.workflow)
         self.assertIn("default: pyproject.toml", self.workflow)
+        self.assertIn("dry-run:", self.workflow)
+        self.assertRegex(
+            self.workflow,
+            r"(?ms)^      dry-run:\n.*?^        required: false\n"
+            r"^        type: boolean\n^        default: false$",
+        )
+
+    def test_a_dry_run_runs_every_step_but_publication_with_read_scopes(self) -> None:
+        self.assert_dry_run_skips_only(
+            self.workflow,
+            "publish",
+            step_conditions=("inputs.upload-dist-artifact && !inputs.dry-run",),
+            gate_steps=3,
+        )
+        # Each tag gate sets DRY_RUN and tests it once; no other step names it.
+        self.assertEqual(6, self.workflow.count("DRY_RUN"))
+
+    def test_dry_run_guide_keeps_the_caller_side_publisher_out(self) -> None:
+        guide = (ROOT / "docs" / "python-consumers.md").read_text(encoding="utf-8")
+        self.assertIn("if: ${{ needs.release.outputs.dist-id != '' }}", guide)
+        self.assertIn("dry-run: ${{ github.event_name == 'workflow_dispatch' }}", guide)
+        self.assertIn("including skipped ones", guide)
+
+    def test_dry_run_cannot_reach_publish_dist_upload_or_write_scopes(self) -> None:
+        publish = job_block(self.workflow, "publish")
+        dry_run = job_block(self.workflow, "dry-run")
+        candidate = job_block(self.workflow, "candidate")
+        test_job = job_block(self.workflow, "test")
+        build = job_block(self.workflow, "build")
+
+        self.assertIn("    needs: candidate\n", dry_run)
+        self.assertRegex(
+            dry_run, r"(?m)^    permissions:\n      actions: read # .+\n      contents: read\n    steps:$"
+        )
+        for forbidden in (
+            "contents: write",
+            "attestations: write",
+            "id-token: write",
+            "actions/attest",
+            "actions/upload-artifact",
+            "publish-python",
+            "no-existing-release",
+            "git ls-remote",
+            "uv run",
+            "python -m build",
+            "pytest",
+            "secrets: inherit",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, dry_run)
+
+        dist_step = candidate.split(
+            "- name: Upload the distribution for a caller-side publish", 1
+        )[1].split("\n  publish:", 1)[0]
+        self.assertIn("if: inputs.upload-dist-artifact && !inputs.dry-run\n", dist_step)
+        self.assertNotIn("if: inputs.upload-dist-artifact\n", candidate)
+
+        for name, body in (("test", test_job), ("build", build), ("candidate", candidate)):
+            with self.subTest(job=name):
+                self.assertIn("DRY_RUN: ${{ inputs.dry-run }}\n", body)
+                self.assertIn('if [ "${DRY_RUN:-false}" = "true" ]; then', body)
+                self.assertIn('"$rp" gates main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory"', body)
+                self.assertIn('"$rp" gates clean-tree', body)
+                self.assertIn('"$rp" python-release metadata', body)
+                self.assertIn('"$rp" gates notes-header "v$version" "$source_directory"', body)
+                self.assertIn('"$rp" gates component-identity "$source_directory" "$tag_prefix" "$identity" "distribution identity"', body)
+                self.assertIn('"$rp" gates release', body)
+
+        # Each job repeats the gate, so hold the copies together.
+        gates = [
+            step_run_script(body, "Require a release-ready tag and repository")
+            for body in (test_job, build, candidate)
+        ]
+        self.assertEqual(gates[1], gates[2])
+        outputs = gates[1][gates[1].index('  if [ -n "$tag_prefix" ]; then'):gates[1].index("\nelse\n") + 1]
+        self.assertEqual(gates[0], gates[1].replace(outputs, ""))
+        for step in (
+            "Require an immutable policy pin",
+            "Bind the candidate artefact to this run and source commit",
+        ):
+            with self.subTest(step=step):
+                self.assertEqual(step_run_script(publish, step), step_run_script(dry_run, step))
+
+        self.assertIn("repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ID", dry_run)
+        self.assertIn("artifact-ids: ${{ needs.candidate.outputs.candidate-id }}", dry_run)
+        self.assertIn("python-release verify-candidate", dry_run)
+        self.assertIn("no tag, attestation or release created", dry_run)
+
+    @unittest.skipUnless(
+        sys.platform != "win32" and shutil.which("bash"),
+        "POSIX bash is required",
+    )
+    def test_dry_run_gate_rehearses_main_without_a_tag_and_non_dry_run_requires_one(self) -> None:
+        build = job_block(self.workflow, "build")
+        script = step_run_script(build, "Require a release-ready tag and repository")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            (ws / "policy" / "scripts").mkdir(parents=True)
+            source = ws / "source"
+            source.mkdir(parents=True)
+            calls = root / "calls"
+            out_file = root / "output"
+            sha = "a" * 40
+            (ws / "policy" / "scripts" / "gates.sh").write_text(
+                'release_policy_bin() { echo "$FAKE_RP"; }\n'
+                'validate_release_inputs() { printf "%s\\n%s\\n" "$1" "$2"; }\n',
+                encoding="utf-8",
+            )
+            fake_rp = root / "rp"
+            fake_rp.write_text(
+                "#!/usr/bin/env bash\n"
+                'echo "$*" >> "$CALLS"\n'
+                'case "$1 $2" in\n'
+                '  "python-release metadata") printf "demo_pkg\\n1.2.3\\n" ;;\n'
+                '  "gates release") echo "refusing non-tag" >&2; exit 1 ;;\n'
+                '  "gates main-contains"|"gates clean-tree"|"gates notes-header"|"gates component-identity") exit 0 ;;\n'
+                '  *) echo "unexpected: $*" >&2; exit 9 ;;\n'
+                'esac\n',
+                encoding="utf-8",
+            )
+            fake_rp.chmod(0o755)
+            base_env = {
+                **os.environ,
+                "FAKE_RP": str(fake_rp),
+                "CALLS": str(calls),
+                "GITHUB_WORKSPACE": str(ws),
+                "GITHUB_OUTPUT": str(out_file),
+                "GITHUB_REF_NAME": "main",
+                "GITHUB_SHA": sha,
+                "GITHUB_REPOSITORY": "owner/repo",
+                "SOURCE_DIRECTORY": "packages/demo-pkg",
+                "TAG_PREFIX": "demo-pkg",
+                "VERSION_FILE": "pyproject.toml",
+                "VERSION_PARSER": "pyproject",
+            }
+            dry = subprocess.run(
+                ["bash", "-c", script],
+                cwd=source,
+                env={**base_env, "DRY_RUN": "true"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(0, dry.returncode, dry.stderr)
+            recorded = calls.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(
+                [
+                    f"gates main-contains {sha} owner/repo packages/demo-pkg",
+                    "gates clean-tree",
+                    "python-release metadata --root packages/demo-pkg --version-parser pyproject --version-file pyproject.toml --format lines",
+                    "gates notes-header v1.2.3 packages/demo-pkg",
+                    "gates component-identity packages/demo-pkg demo-pkg demo-pkg distribution identity",
+                ],
+                recorded,
+            )
+            outputs = dict(line.split("=", 1) for line in out_file.read_text(encoding="utf-8").splitlines())
+            self.assertEqual("demo-pkg/v1.2.3", outputs["tag"])
+            self.assertEqual("demo-pkg-v1.2.3", outputs["artifact-tag"])
+            self.assertEqual("demo_pkg", outputs["stem"])
+            self.assertEqual("1.2.3", outputs["version"])
+            self.assertEqual(sha, outputs["commit"])
+
+            for flag in ("false", "", "TRUE"):
+                with self.subTest(dry_run=flag):
+                    calls.write_text("", encoding="utf-8")
+                    out_file.unlink(missing_ok=True)
+                    non_dry = subprocess.run(
+                        ["bash", "-c", script],
+                        cwd=source,
+                        env={**base_env, "DRY_RUN": flag},
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(0, non_dry.returncode)
+                    self.assertEqual(
+                        [f"gates release main {sha} owner/repo pyproject pyproject.toml packages/demo-pkg demo-pkg"],
+                        calls.read_text(encoding="utf-8").splitlines(),
+                    )
 
     def test_component_inputs_are_validated_before_package_local_use(self) -> None:
         test = job_block(self.workflow, "test")

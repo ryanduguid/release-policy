@@ -131,6 +131,48 @@ class YamlContractAssertions:
             for key, value, _ in entries
         }
 
+    def assert_dry_run_skips_only(
+        self,
+        workflow: str,
+        publisher: str,
+        *,
+        step_conditions: tuple[str, ...] = (),
+        gate_steps: int = 0,
+    ) -> None:
+        """A dry run skips `publisher` and holds read scopes; no other step is conditional."""
+        self.assertNotIn("continue-on-error", workflow)
+        jobs = self.mapping_block(workflow, "jobs", indent=0)
+        job_conditions: dict[str, str] = {}
+        conditions: list[str] = []
+        for name in self.mapping_keys(jobs, indent=2):
+            job = self.mapping_block(jobs, name, indent=2)
+            keys = self.mapping_keys(job, indent=4)
+            if "if" in keys:
+                job_conditions[name] = self.mapping_value(job, "if", indent=4)
+            if name == publisher:
+                continue
+            self.assertEqual({"read"}, set(self.permission_map(job, indent=4).values()), name)
+            for key in ("environment", "secrets", "uses"):
+                self.assertNotIn(key, keys, name)
+            self.assertNotIn("secrets.", job, name)
+            steps = self.mapping_block(job, "steps", indent=4)
+            # A step that starts with another key could hold its condition there.
+            self.assertNotRegex(steps, r"(?m)^ {6}-(?! name: )", name)
+            conditions += [
+                value for key, value, _ in self.mapping_entries(steps, indent=8) if key == "if"
+            ]
+        self.assertEqual(
+            {publisher: "${{ !inputs.dry-run }}", "dry-run": "${{ inputs.dry-run }}"},
+            job_conditions,
+        )
+        self.assertEqual(step_conditions, tuple(conditions))
+        # Only the 2 job conditions and the tag gates read the input, so no other
+        # step's script can cut itself short in one mode.
+        self.assertEqual(
+            sorted(["${{ !inputs.dry-run }}"] + ["${{ inputs.dry-run }}"] * (1 + gate_steps)),
+            sorted(re.findall(r"\$\{\{[^}]*dry-run[^}]*\}\}", workflow)),
+        )
+
     def read_workflow(self, name: str) -> str:
         path = WORKFLOWS / name
         self.assertTrue(path.is_file(), f"required workflow is missing: {name}")

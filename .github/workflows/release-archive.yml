@@ -24,6 +24,13 @@ on:
           release commit before anything is built. Fails closed when empty.
         required: true
         type: string
+      dry-run:
+        description: >-
+          Rehearse checks, tests, archive builds, SBOM and inventory checks
+          without requiring a release tag or publishing a release.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -161,6 +168,7 @@ jobs:
 
   release:
     needs: consumer-tests
+    if: ${{ !inputs.dry-run }}
     permissions:
       actions: read
       attestations: write
@@ -172,3 +180,157 @@ jobs:
       artifact-stem: ${{ inputs.artifact-stem }}
       source-directory: ${{ needs.consumer-tests.outputs.source-directory }}
       tag-prefix: ${{ needs.consumer-tests.outputs.tag-prefix }}
+
+  dry-run:
+    needs: consumer-tests
+    if: ${{ inputs.dry-run }}
+    timeout-minutes: 15
+    name: gate, build and verify dry-run source archives
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: consumer
+          persist-credentials: false
+
+      - name: Check out release-policy at the calling pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/release-policy
+          ref: ${{ job.workflow_sha }}
+          path: policy
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Require an immutable policy pin
+        env:
+          MODULE_SHA: ${{ job.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MODULE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "job.workflow_sha is not a 40-hex policy commit" >&2; exit 1; }
+          test "$(git -C policy rev-parse HEAD)" = "$MODULE_SHA"
+
+      - name: Validate the component release inputs
+        id: inputs
+        env:
+          SOURCE_DIRECTORY: ${{ inputs.source-directory }}
+          TAG_PREFIX: ${{ inputs.tag-prefix }}
+        shell: bash
+        working-directory: consumer
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" gates release-inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX" consumer
+
+      - name: Rehearse the archive release contract without a tag
+        id: release
+        working-directory: consumer
+        env:
+          ARTIFACT_STEM: ${{ inputs.artifact-stem }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
+          TAG_PREFIX: ${{ steps.inputs.outputs.tag-prefix }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          { read -r source_directory; read -r tag_prefix; } < <(
+            validate_release_inputs "$SOURCE_DIRECTORY" "$TAG_PREFIX"
+          )
+          "$rp" gates main-contains "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$source_directory"
+          "$rp" gates clean-tree
+          { read -r stem; read -r version; } < <(
+            "$rp" gates archive-metadata "$ARTIFACT_STEM" VERSION "$source_directory" | tr -d '\r'
+          )
+          "$rp" gates notes-header "v$version" "$source_directory"
+          "$rp" gates component-identity "$source_directory" "$tag_prefix" "$stem" "artifact-stem"
+          {
+            echo "source-directory=$source_directory"
+            echo "tag-prefix=$tag_prefix"
+            echo "version=$version"
+            echo "stem=$stem"
+            echo "prefix=$stem-$version/"
+            echo "commit=$GITHUB_SHA"
+            echo "source-ref=$GITHUB_REF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build deterministic source archives
+        working-directory: consumer
+        env:
+          TZ: UTC
+          COMMIT: ${{ steps.release.outputs.commit }}
+          PREFIX: ${{ steps.release.outputs.prefix }}
+          SOURCE_DIRECTORY: ${{ steps.inputs.outputs.source-directory }}
+          SOURCE_PATH: ${{ steps.inputs.outputs.source-path }}
+          STEM: ${{ steps.release.outputs.stem }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RELEASE_POLICY_BIN
+          . "$GITHUB_WORKSPACE/policy/scripts/gates.sh"
+          rp="$(release_policy_bin)"
+          "$rp" build-release-archives \
+            --commit "$COMMIT" \
+            --prefix "$PREFIX" \
+            --source-directory "$SOURCE_DIRECTORY" \
+            --output-base "$SOURCE_PATH/dist/$STEM-$VERSION"
+
+      - name: Generate an SPDX SBOM for the ZIP archive
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.zip
+          format: spdx-json
+          syft-version: v1.51.0
+          output-file: ${{ steps.inputs.outputs.source-root }}/dist/${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Write and verify the exact release asset inventory
+        working-directory: ${{ steps.inputs.outputs.source-path }}
+        env:
+          STEM: ${{ steps.release.outputs.stem }}
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$STEM-$VERSION"
+          assets=("$base.zip" "$base.tar.gz" "$base.spdx.json")
+          expected_before="$(printf '%s\n' "${assets[@]}" | LC_ALL=C sort)"
+          actual_before="$(find dist -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)"
+          test "$actual_before" = "$expected_before"
+          # A release refuses any unlisted entry of this name, so the rehearsal does too.
+          test -z "$(find dist -maxdepth 1 -name "$base-*.zip" ! -type f)"
+          (
+            cd dist
+            sha256sum -- "${assets[@]}" > SHA256SUMS
+            sha256sum --check SHA256SUMS
+          )
+          expected_after="$(printf '%s\n' SHA256SUMS "${assets[@]}" | LC_ALL=C sort)"
+          actual_after="$(find dist -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)"
+          test "$actual_after" = "$expected_after"
+
+      - name: Report dry-run verification without creating a tag or release
+        env:
+          STEM: ${{ steps.release.outputs.stem }}
+          VERSION: ${{ steps.release.outputs.version }}
+          SOURCE_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'Dry run passed for %s %s (%s); no tag, attestation or release created.\n' \
+            "$STEM" "$VERSION" "$SOURCE_REF" >> "$GITHUB_STEP_SUMMARY"

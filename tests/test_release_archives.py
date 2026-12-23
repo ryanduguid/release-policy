@@ -21,7 +21,7 @@ from tests.test_skill_workflows import YAML_KEY, YamlContractAssertions  # noqa:
 
 # The consumer-facing adapter takes no version-file input; the privileged core
 # it calls keeps its own, defaulted to VERSION.
-ADAPTER_INPUTS = ("artifact-stem", "source-directory", "tag-prefix", "required-checks")
+ADAPTER_INPUTS = ("artifact-stem", "source-directory", "tag-prefix", "required-checks", "dry-run")
 CORE_INPUTS = (
     "required-checks",
     "artifact-stem",
@@ -170,16 +170,20 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         jobs = self.mapping_block(adapter, "jobs", indent=0)
         self.assertEqual(
             self.mapping_keys(jobs, indent=2),
-            ("checks", "consumer-tests", "release"),
+            ("checks", "consumer-tests", "release", "dry-run"),
         )
         release_job = self.mapping_block(jobs, "release", indent=2)
         self.assertEqual(
             self.mapping_keys(release_job, indent=4),
-            ("needs", "permissions", "uses", "with"),
+            ("needs", "if", "permissions", "uses", "with"),
         )
         self.assertEqual(
             self.mapping_value(release_job, "needs", indent=4),
             "consumer-tests",
+        )
+        self.assertEqual(
+            self.mapping_value(release_job, "if", indent=4),
+            "${{ !inputs.dry-run }}",
         )
         self.assertEqual(
             self.permission_map(release_job, indent=4),
@@ -211,6 +215,37 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
             self.mapping_value(inputs, "tag-prefix", indent=6),
             "${{ needs.consumer-tests.outputs.tag-prefix }}",
         )
+        dry_run_job = self.mapping_block(jobs, "dry-run", indent=2)
+        self.assertEqual(
+            self.mapping_value(dry_run_job, "needs", indent=4),
+            "consumer-tests",
+        )
+        self.assertEqual(
+            self.mapping_value(dry_run_job, "if", indent=4),
+            "${{ inputs.dry-run }}",
+        )
+        self.assertEqual(
+            {"contents": "read"},
+            self.permission_map(dry_run_job, indent=4),
+        )
+        for forbidden in (
+            "contents: write",
+            "attestations: write",
+            "id-token: write",
+            "publish-archives.yml",
+            "actions/attest",
+            "actions/upload-artifact",
+            "no-existing-release",
+            "git ls-remote",
+            "secrets: inherit",
+            "gh release upload",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, dry_run_job)
+        self.assertIn("build-release-archives", dry_run_job)
+        self.assertIn("anchore/sbom-action", dry_run_job)
+        self.assertIn("sha256sum --check SHA256SUMS", dry_run_job)
+        self.assertIn("no tag, attestation or release created", dry_run_job)
 
     def assert_publication_core_permission_contract(self, core: str) -> None:
         jobs = self.mapping_block(core, "jobs", indent=0)
@@ -245,7 +280,134 @@ class ReleaseArchiveWorkflowTests(YamlContractAssertions, unittest.TestCase):
         adapter = self.read_workflow("release-archive.yml")
 
         self.assert_workflow_call_input_contract(adapter, ADAPTER_INPUTS)
+        dry_run = self.mapping_block(
+            self.mapping_block(
+                self.mapping_block(
+                    self.mapping_block(adapter, "on", indent=0),
+                    "workflow_call",
+                    indent=2,
+                ),
+                "inputs",
+                indent=4,
+            ),
+            "dry-run",
+            indent=6,
+        )
+        self.assertEqual("false", self.mapping_value(dry_run, "required", indent=8))
+        self.assertEqual("boolean", self.mapping_value(dry_run, "type", indent=8))
+        self.assertEqual("false", self.mapping_value(dry_run, "default", indent=8))
         self.assert_source_consumer_contract(adapter)
+
+    def test_an_archive_dry_run_runs_every_step_but_publication_with_read_scopes(self) -> None:
+        self.assert_dry_run_skips_only(self.read_workflow("release-archive.yml"), "release")
+
+    def test_archive_dry_run_shares_the_publication_core_steps(self) -> None:
+        def job(workflow: str, name: str) -> str:
+            jobs = self.mapping_block(self.read_workflow(workflow), "jobs", indent=0)
+            return self.mapping_block(jobs, name, indent=2)
+
+        core, dry_run = job("publish-archives.yml", "publish"), job("release-archive.yml", "dry-run")
+        for name in (
+            "Check out release-policy at the calling pin",
+            "Set up Python",
+            "Require an immutable policy pin",
+            "Validate the component release inputs",
+            "Generate an SPDX SBOM for the ZIP archive",
+        ):
+            with self.subTest(step=name):
+                self.assertEqual(
+                    self.named_step(core, name).rstrip(), self.named_step(dry_run, name).rstrip()
+                )
+
+        # The dry run's inventory is the core's without the skill archives this family never builds.
+        inventory = "Write and verify the exact release asset inventory"
+        core_script, dry_script = (
+            re.sub(r"(?m)^ +#.*\n", "", self.named_step(text, inventory).split("        run: |\n", 1)[1])
+            for text in (core, dry_run)
+        )
+        core_script, loops = re.subn(
+            r"(?ms)^ {10}while IFS= read -r skill; do\n.*?^ {10}done <<<\"\$SKILL_ARCHIVES\"\n", "", core_script
+        )
+        self.assertEqual(1, loops)
+        core_script = core_script.replace(
+            'base="${{ steps.release.outputs.stem }}-${{ steps.release.outputs.version }}"',
+            'base="$STEM-$VERSION"',
+        )
+        self.assertEqual(core_script.rstrip(), dry_script.rstrip())
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "POSIX bash required")
+    def test_archive_dry_run_gate_rehearses_main_without_a_tag(self) -> None:
+        adapter = self.read_workflow("release-archive.yml")
+        dry_run = self.mapping_block(
+            self.mapping_block(adapter, "jobs", indent=0), "dry-run", indent=2
+        )
+        step = self.named_step(dry_run, "Rehearse the archive release contract without a tag")
+        script = re.search(r"(?s)\n        run: \|\n((?:          .*\n)+)", step)
+        assert script is not None
+        code = re.sub(r"(?m)^ {10}", "", script.group(1))
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            (ws / "policy" / "scripts").mkdir(parents=True)
+            consumer = ws / "consumer"
+            consumer.mkdir(parents=True)
+            calls = root / "calls"
+            out_file = root / "output"
+            sha = "b" * 40
+            (ws / "policy" / "scripts" / "gates.sh").write_text(
+                'release_policy_bin() { echo "$FAKE_RP"; }\n'
+                'validate_release_inputs() { printf "%s\\n%s\\n" "$1" "$2"; }\n',
+                encoding="utf-8",
+            )
+            fake_rp = root / "rp"
+            fake_rp.write_text(
+                "#!/usr/bin/env bash\n"
+                'echo "$*" >> "$CALLS"\n'
+                'case "$1 $2" in\n'
+                '  "gates archive-metadata") printf "example-archive\\n2.0.0\\n" ;;\n'
+                '  "gates main-contains"|"gates clean-tree"|"gates notes-header"|"gates component-identity") exit 0 ;;\n'
+                '  *) echo "unexpected: $*" >&2; exit 9 ;;\n'
+                'esac\n',
+                encoding="utf-8",
+            )
+            fake_rp.chmod(0o755)
+            res = subprocess.run(
+                ["bash", "-c", code],
+                cwd=consumer,
+                env={
+                    **os.environ,
+                    "FAKE_RP": str(fake_rp),
+                    "CALLS": str(calls),
+                    "GITHUB_WORKSPACE": str(ws),
+                    "GITHUB_OUTPUT": str(out_file),
+                    "GITHUB_REF": "refs/heads/main",
+                    "GITHUB_SHA": sha,
+                    "GITHUB_REPOSITORY": "owner/repo",
+                    "ARTIFACT_STEM": "example-archive",
+                    "SOURCE_DIRECTORY": "adapters/example-archive",
+                    "TAG_PREFIX": "example-archive",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(0, res.returncode, res.stderr)
+            self.assertEqual(
+                [
+                    f"gates main-contains {sha} owner/repo adapters/example-archive",
+                    "gates clean-tree",
+                    "gates archive-metadata example-archive VERSION adapters/example-archive",
+                    "gates notes-header v2.0.0 adapters/example-archive",
+                    "gates component-identity adapters/example-archive example-archive example-archive artifact-stem",
+                ],
+                calls.read_text(encoding="utf-8").splitlines(),
+            )
+            outputs = dict(line.split("=", 1) for line in out_file.read_text(encoding="utf-8").splitlines())
+            self.assertEqual("refs/heads/main", outputs["source-ref"])
+            self.assertEqual("example-archive-2.0.0/", outputs["prefix"])
+            self.assertEqual("example-archive", outputs["stem"])
+            self.assertEqual("2.0.0", outputs["version"])
+            self.assertEqual(sha, outputs["commit"])
 
     def test_component_inputs_are_validated_before_archive_test_or_publication_use(
         self,
