@@ -252,8 +252,8 @@ pub struct CanariesArgs {
     live: bool,
     #[arg(long)]
     require_current_evidence: bool,
-    /// Where newer verified releases are the only finding, write a manifest that
-    /// records them here and pass
+    /// Where newer verified releases are the only errors, write a manifest that
+    /// records them here; a warning on an unchanged family still fails the check
     #[arg(long, value_name = "PATH", requires_all = ["live", "require_current_evidence"])]
     refresh: Option<PathBuf>,
 }

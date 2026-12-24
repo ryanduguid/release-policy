@@ -2976,6 +2976,194 @@ fn an_unreadable_run_listing_refuses_the_refresh() {
     );
 }
 
+#[test]
+fn refresh_allows_unchanged_warnings_on_unmodified_families_only() {
+    let (mut document, mut rules) = overtaken_audit();
+    // Make archive (families[0]) carry a pre-existing pin-evidence warning whilst python is overtaken.
+    document["families"][0]["evidence"]["policy_sha"] = json!(OLDER_SHA);
+    for rule in &mut rules {
+        let raw = rule.to_string();
+        if raw.contains("archive-example")
+            && raw.contains(SHA)
+            && (rule["args"][0] == "attestation"
+                || rule["stdout"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("referenced_workflows")))
+        {
+            *rule = serde_json::from_str(&raw.replace(SHA, OLDER_SHA)).unwrap();
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let options = pyjson::Dump {
+        indent: Some(2),
+        sort_keys: true,
+        ensure_ascii: true,
+    };
+    let canonical = |doc: &Value| format!("{}\n", pyjson::dumps(&to_json(doc), options));
+    std::fs::write(dir.path().join("canaries.json"), canonical(&document)).unwrap();
+    let fake = FakeGh::new(json!(rules));
+    let written = dir.path().join("refreshed.json");
+    let res = fake.run(
+        dir.path(),
+        &[
+            "check-canaries",
+            "--live",
+            "--require-current-evidence",
+            "--refresh",
+            "refreshed.json",
+        ],
+        "",
+    );
+    assert_eq!(res.code, 1, "{}", res.stderr);
+    assert!(
+        res.stdout
+            .contains("REFRESH python (ryanduguid/python-example): v1.2.3 to v1.2.4"),
+        "{}",
+        res.stdout
+    );
+    assert!(
+        res.stdout.contains(
+            "WARN archive (ryanduguid/archive-example): current pin lacks release evidence"
+        ),
+        "{}",
+        res.stdout
+    );
+    assert!(
+        !res.stdout.contains("refreshed record refused"),
+        "{}",
+        res.stdout
+    );
+    let mut expected = document.clone();
+    expected["families"][2]["evidence"] = json!({
+        "run_id": 456, "head_sha": HEAD, "ref": "v1.2.4", "policy_sha": SHA, "started_at": LATER,
+    });
+    assert_eq!(
+        std::fs::read_to_string(&written).unwrap(),
+        canonical(&expected)
+    );
+
+    // A warning on a refreshed family refuses the refresh, even one already found.
+    let mut warn_doc = python();
+    warn_doc["families"][0]["current_policy_sha"] = json!(SHA);
+    warn_doc["families"][0]["evidence"]["policy_sha"] = json!(OLDER_SHA);
+    let single = parse(&warn_doc).unwrap();
+    let found_new = CheckResult {
+        errors: vec!["overtaken".into()],
+        overtaken: vec!["python".into()],
+        warnings: vec![format!(
+            "python (ryanduguid/example): current pin lacks release evidence; latest success used {OLDER_SHA}"
+        )],
+        notices: vec![],
+    };
+    let mut mismatched = newer_run(json!({}));
+    mismatched["referenced_workflows"] =
+        run_payload(OLDER_SHA, 456, "python", json!("v1.2.4"))["referenced_workflows"].clone();
+    let mut fake_new = Fake {
+        json: move |endpoint: &str| {
+            if endpoint.contains("/rulesets?") {
+                body(json!([{"id": 7, "enforcement": "active"}]))
+            } else if endpoint.contains("/rulesets/") {
+                body(ruleset(json!({"include": ["~ALL"], "exclude": []})))
+            } else if endpoint.contains("/compare/") {
+                body(json!({"status": "identical"}))
+            } else if endpoint.contains("/releases?") {
+                body(json!([
+                    {"tag_name": "v1.2.3", "draft": false, "published_at": RECORDED},
+                    {"tag_name": "v1.2.4", "draft": false, "published_at": LATER},
+                ]))
+            } else if endpoint.ends_with("/actions/runs/456") {
+                body(mismatched.clone())
+            } else {
+                listing(vec![mismatched.clone(), run("v1.2.3")])
+            }
+        },
+        pin: pin("python"),
+        verifier: accept(),
+        requests: Vec::new(),
+    };
+    let refused_on_refreshed = cc::refresh(&single, &found_new, &mut fake_new, before_expiry())
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        refused_on_refreshed,
+        [format!(
+            "refreshed record refused: python (ryanduguid/example): current pin lacks release evidence; latest success used {OLDER_SHA}"
+        )]
+    );
+
+    // A warning on an unchanged family that was NOT in found.warnings refuses refresh too.
+    let mut archive_doc = manifest_with(
+        SHA,
+        OLDER_SHA,
+        "archive",
+        "v1.2.3",
+        json!({"repository": "ryanduguid/archive-example"}),
+    );
+    let python_doc = manifest(
+        "python",
+        "v1.2.3",
+        json!({"repository": "ryanduguid/python-example"}),
+    );
+    archive_doc["families"]
+        .as_array_mut()
+        .unwrap()
+        .push(python_doc["families"][0].clone());
+    let two = parse(&archive_doc).unwrap();
+    let newer = newer_run(json!({}));
+    let archive_run = run_payload(OLDER_SHA, 123, "archive", json!("v1.2.3"));
+    let mut fake_unseen_warn = Fake {
+        json: move |endpoint: &str| {
+            if endpoint.contains("/rulesets?") {
+                body(json!([{"id": 7, "enforcement": "active"}]))
+            } else if endpoint.contains("/rulesets/") {
+                body(ruleset(json!({"include": ["~ALL"], "exclude": []})))
+            } else if endpoint.contains("/compare/") {
+                body(json!({"status": "identical"}))
+            } else if endpoint.contains("/archive-example/releases?") {
+                body(json!([
+                    {"tag_name": "v1.2.3", "draft": false, "published_at": RECORDED},
+                ]))
+            } else if endpoint.contains("/releases?") {
+                body(json!([
+                    {"tag_name": "v1.2.3", "draft": false, "published_at": RECORDED},
+                    {"tag_name": "v1.2.4", "draft": false, "published_at": LATER},
+                ]))
+            } else if endpoint.ends_with("/actions/runs/456") {
+                body(newer.clone())
+            } else if endpoint.ends_with("/actions/runs/123") {
+                body(archive_run.clone())
+            } else if endpoint.contains("/archive-example/") {
+                listing(vec![archive_run.clone()])
+            } else {
+                listing(vec![newer.clone(), run("v1.2.3")])
+            }
+        },
+        pin: pin("archive") + &pin("python"),
+        verifier: accept(),
+        requests: Vec::new(),
+    };
+    let found_without_archive_warn = CheckResult {
+        errors: vec!["overtaken".into()],
+        overtaken: vec!["python".into()],
+        warnings: vec![],
+        notices: vec![],
+    };
+    let refused_unseen = cc::refresh(
+        &two,
+        &found_without_archive_warn,
+        &mut fake_unseen_warn,
+        before_expiry(),
+    )
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(
+        refused_unseen,
+        [format!(
+            "refreshed record refused: archive (ryanduguid/archive-example): current pin lacks release evidence; latest success used {OLDER_SHA}"
+        )]
+    );
+}
+
 /// `one_warning_audit` once python has released v1.2.4 from run 456 on its
 /// current pin. The first rule that matches answers, so the newer release's
 /// listings hide the recorded one's.

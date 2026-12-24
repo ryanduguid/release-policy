@@ -105,8 +105,10 @@ jobs:
     # Every finding fails this job except one: a release newer than the recorded
     # one. On main the audit then writes a record of the newer releases, which
     # passes only if the same live audit and the RustSec audit accept it, and
-    # release-record proposes that record. It needs the CLI that rust builds, not
-    # the rest of that job, so a failure there cannot skip the audit.
+    # release-record proposes that record. A warning already found on a family the
+    # record leaves alone does not stop the handover, but still fails this job
+    # afterwards. It needs the CLI that rust builds, not the rest of that job, so a
+    # failure there cannot skip the audit.
     needs: rust
     if: >-
       !cancelled() &&
@@ -147,8 +149,11 @@ jobs:
             > "$record/audit.txt" || status=$?
           cat "$record/audit.txt"
           { echo '```text'; cat "$record/audit.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          if [ -f "$record/canaries.json" ]; then
+          echo "audit_status=$status" >> "$GITHUB_OUTPUT"
+          # The CLI prints REFRESH only once the whole record is written.
+          if [ -f "$record/canaries.json" ] && grep -q '^REFRESH ' "$record/audit.txt"; then
             echo "refreshed=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           exit "$status"
 
@@ -169,6 +174,15 @@ jobs:
             "$RUNNER_TEMP/release-record/canaries.json" \
             "$RUNNER_TEMP/binary-canaries" "$RUNNER_TEMP/advisory-db"
 
+      - name: Keep the refreshed record for the pull request
+        if: steps.audit.outputs.refreshed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-record
+          path: ${{ runner.temp }}/release-record
+          if-no-files-found: error
+          retention-days: 7
+
       # The variable is checked before any job names the release-record
       # environment, because GitHub creates a missing environment unprotected.
       - name: Hand over the refreshed record
@@ -186,26 +200,28 @@ jobs:
           digest="$(sha256sum canaries.json audit.txt | sha256sum | cut -d ' ' -f 1)"
           echo "sha256=$digest" >> "$GITHUB_OUTPUT"
 
-      - name: Keep the refreshed record for the pull request
-        if: steps.audit.outputs.refreshed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-record
-          path: ${{ runner.temp }}/release-record
-          if-no-files-found: error
-          retention-days: 7
+      - name: Fail when the live audit reported warnings or errors
+        if: steps.audit.outputs.audit_status != '0'
+        env:
+          AUDIT_STATUS: ${{ steps.audit.outputs.audit_status }}
+        run: exit "${AUDIT_STATUS:-1}"
 
   release-record:
     name: propose the refreshed canary record
     # The only job here that can write. It runs from main alone, on the schedule
-    # or by hand, after both audits pass; it builds and runs no repository code
-    # and opens a draft that a person reviews and merges. GitHub holds the checks
-    # of a pull request opened with GITHUB_TOKEN for approval, so a GitHub App
-    # token, limited to this repository and 2 permissions, opens it.
+    # or by hand, after the build and binary audit pass and canary-audit hands
+    # over a verified record (even if an unrelated family kept a pre-existing
+    # warning); it builds and runs no repository code and opens a draft that a
+    # person reviews and merges. GitHub holds the checks of a pull request
+    # opened with GITHUB_TOKEN for approval, so a GitHub App token, limited to
+    # this repository and 2 permissions, opens it.
     needs: [rust, release-audit, canary-audit]
     if: >-
+      !cancelled() &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      needs.rust.result == 'success' &&
+      needs.release-audit.result == 'success' &&
       needs.canary-audit.outputs.record-sha256 != ''
     concurrency:
       group: release-record
@@ -269,7 +285,7 @@ jobs:
 
           body="$RUNNER_TEMP/release-record.md"
           {
-            echo "$RUN_URL found releases newer than the ones \`canaries.json\` records. The refreshed record passed the same live audit as recorded evidence (run, source commit, policy pin, signed provenance and tag protection), and the recorded binary releases passed the RustSec audit."
+            echo "$RUN_URL found releases newer than the ones \`canaries.json\` records. The refreshed record passed the same live audit as recorded evidence (run, source commit, policy pin, signed provenance and tag protection), and the recorded binary releases passed the RustSec audit. Any WARN line below predates this record and concerns a family it leaves alone."
             printf '\n```text\n'
             cat "$record/audit.txt"
             printf '```\n\n'

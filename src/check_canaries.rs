@@ -1249,11 +1249,11 @@ pub struct Refresh {
 
 /// Record the newer release of each overtaken family, or say why not.
 ///
-/// `found` is the audit of `recorded`. Any finding in it other than an overtaken
+/// `found` is the audit of `recorded`. Any error in it other than an overtaken
 /// record refuses the refresh. Only evidence changes, never a current pin. The
-/// refreshed manifest has to pass the whole live audit without a warning, so
-/// each new run, source commit, policy pin and provenance meets the checks that
-/// recorded evidence meets.
+/// refreshed manifest has to pass the whole live audit with no errors and no
+/// new warnings (or warnings on any refreshed family), whilst pre-existing
+/// warnings on unchanged families stay intact in the returned audit.
 pub fn refresh(
     recorded: &[Canary],
     found: &CheckResult,
@@ -1292,9 +1292,20 @@ pub fn refresh(
         return Ok(Err(vec![refused(&reason)]));
     }
     let audit = check_live(&canaries, live, true, now)?;
-    if !audit.errors.is_empty() || !audit.warnings.is_empty() {
-        let failures = audit.errors.iter().chain(&audit.warnings);
-        return Ok(Err(failures.map(refused).collect()));
+    let blocking_warnings = audit.warnings.iter().filter(|w| {
+        let on_refreshed = found
+            .overtaken
+            .iter()
+            .any(|fam| w.starts_with(&format!("{fam} (")));
+        on_refreshed || !found.warnings.contains(*w)
+    });
+    let failures = audit
+        .errors
+        .iter()
+        .chain(blocking_warnings)
+        .collect::<Vec<_>>();
+    if !failures.is_empty() {
+        return Ok(Err(failures.into_iter().map(refused).collect()));
     }
     Ok(Ok(Refresh {
         manifest: canonical_bytes(&manifest),
