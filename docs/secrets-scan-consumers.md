@@ -143,15 +143,15 @@ betterleaks 2 narrowed, under a `-v1` id beside the new rule (`cohere-api-token`
 `dropbox-api-token`, `mailchimp-api-key`, `mapbox-api-token` and `plaid-client-id`). Recopy
 or drop them in the pull request that changes the version.
 
-A change reaches a caller when its pin moves. Callers pin the commit of a release tag, with
-the version in a trailing comment, so Dependabot proposes the next release's commit and
-rewrites the comment, at its first weekly run after the caller's cooldown for that release
-has passed. When that release changed `rules.toml`, a `pull_request` caller copies the new
-file to `.github/secrets-rules.toml` in the same pull request. On `pull_request_target` the
-base's pin checks that pull request and fails a new copy, so merge the pin first and copy the
-file in a second pull request; the push that merges the first fails the mirror check until
-the second lands. So do scheduled runs and every other pull request; land the second
-straight after the first, then update open branches from the base.
+A change reaches a caller when its pin moves. Callers pin the commit of a release tag,
+with the version in a trailing comment. They tell Dependabot to ignore the action, so a
+person moves the pin and its comment. When the new release changed `rules.toml`, a
+`pull_request` caller copies the new file to `.github/secrets-rules.toml` in the same pull
+request. On `pull_request_target` the base's pin checks that pull request and fails a new
+copy, so merge the pin first and copy the file in a second pull request; the push that
+merges the first fails the mirror check until the second lands. So do scheduled runs and
+every other pull request; land the second straight after the first, then update open
+branches from the base.
 
 ### Moving from betterleaks 1 to 2
 
