@@ -41,7 +41,7 @@ STUB_RELEASE_POLICY = """\
 printf '%s\\n' "$*" >> "$CALLS"
 echo "audit output"
 while [ $# -gt 0 ]; do
-  if [ "$1" = --refresh ] && [ -n "$STUB_REFRESH" ]; then echo refreshed > "$2"; fi
+  if [ "$1" = --refresh ] && [ -n "$STUB_REFRESH" ]; then echo refreshed > "$2"; [ "$STUB_REFRESH" = partial ] || echo "REFRESH python"; fi
   shift
 done
 exit "$STUB_STATUS"
@@ -78,8 +78,11 @@ class ReleaseRecordContractTests(ReleaseRecordCase):
         self.assertIn(
             "    needs: [rust, release-audit, canary-audit]\n"
             "    if: >-\n"
+            "      !cancelled() &&\n"
             "      github.ref == 'refs/heads/main' &&\n"
             "      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&\n"
+            "      needs.rust.result == 'success' &&\n"
+            "      needs.release-audit.result == 'success' &&\n"
             "      needs.canary-audit.outputs.record-sha256 != ''\n",
             self.propose)
         self.assertIn("    environment: release-record\n", self.propose)
@@ -162,18 +165,43 @@ class ReleaseRecordStepTests(ReleaseRecordCase):
         self.assertEqual(self.run_audit("refs/heads/main").returncode, 0)
         self.assertRegex(self.calls.read_text(encoding="utf-8"),
                          rf"^{strict} --refresh \S+/release-record/canaries\.json\n$")
-        self.assertEqual(self.output.read_text(encoding="utf-8"), "")
+        self.assertEqual(self.output.read_text(encoding="utf-8"), "audit_status=0\n")
 
     def test_a_refused_audit_fails_and_hands_nothing_over(self) -> None:
         result = self.run_audit("refs/heads/main", status=1)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("audit output", result.stdout)
         self.assertIn("audit output", self.summary.read_text(encoding="utf-8"))
-        self.assertEqual(self.output.read_text(encoding="utf-8"), "")
+        self.assertEqual(self.output.read_text(encoding="utf-8"), "audit_status=1\n")
+
+    def test_a_verified_refresh_with_an_unrelated_warning_hands_over_then_fails(self) -> None:
+        result = self.run_audit("refs/heads/main", refresh="1", status=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.output.read_text(encoding="utf-8"),
+            "audit_status=1\nrefreshed=true\n",
+        )
+        gate = self.step(self.audit, "Fail when the live audit reported warnings or errors")
+        self.assertIn("if: steps.audit.outputs.audit_status != '0'\n", gate)
+        self.assertIn("AUDIT_STATUS: ${{ steps.audit.outputs.audit_status }}\n", gate)
+        self.assertIn('run: exit "${AUDIT_STATUS:-1}"\n', gate)
+        order = [self.audit.index(f"- name: {name}\n") for name in (
+            "Keep the refreshed record for the pull request",
+            HAND_OVER_STEP,
+            "Fail when the live audit reported warnings or errors",
+        )]
+        self.assertEqual(order, sorted(order))
+
+    def test_a_record_the_cli_failed_to_finish_is_not_handed_over(self) -> None:
+        self.assertEqual(self.run_audit("refs/heads/main", refresh="partial", status=1).returncode, 1)
+        self.assertEqual(self.output.read_text(encoding="utf-8"), "audit_status=1\n")
 
     def test_a_verified_refresh_is_handed_over_only_once_the_app_is_set_up(self) -> None:
         self.assertEqual(self.run_audit("refs/heads/main", refresh="1").returncode, 0)
-        self.assertEqual(self.output.read_text(encoding="utf-8"), "refreshed=true\n")
+        self.assertEqual(
+            self.output.read_text(encoding="utf-8"),
+            "audit_status=0\nrefreshed=true\n",
+        )
         script = self.script(self.audit, HAND_OVER_STEP)
         missing = self.run_step(script, self.work, APP_CLIENT_ID="")
         self.assertEqual(missing.returncode, 1)

@@ -151,10 +151,12 @@ recorded evidence means a release happened that nobody wrote down, and the
 audit fails. The scheduled run on `main` makes 1 exception, which starts once the
 release-record GitHub App is set up; [CONTRIBUTING.md](../CONTRIBUTING.md) has
 the steps. Until then a verified newer release still fails the run. When newer releases
-are the only finding, it writes a manifest that records them and runs the whole
+are the only errors, it writes a manifest that records them and runs the whole
 live audit on that manifest. It then audits any newer binary release against
-RustSec. If everything passes, the run stays green and opens a draft pull
-request, or updates its open one, for a person to review and merge. A drifted
+RustSec. If everything passes, the run opens a draft pull request, or updates
+its open one, for a person to review and merge. A warning the first audit
+already gave on a family the record leaves alone does not stop that, but still
+fails the run; a new warning, or one on a refreshed family, refuses the record. A drifted
 pin, recorded evidence that no longer verifies, a missing or failed run, an
 advisory or a newer release that does not verify still fails the run, and
 nothing is proposed. The verification consumer runs on every

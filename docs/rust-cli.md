@@ -222,9 +222,11 @@ unchanged except where a difference below says otherwise.
   and `pin-families` and `repin-issue` read the Git repository in the working
   directory. The scripts used their own checkout.
 - `check-canaries --live --require-current-evidence --refresh PATH` is new. When
-  newer releases are the only finding, it writes a manifest that records them to
-  `PATH` and passes if that manifest passes the same audit. It never changes a
-  current pin or the manifest it read, and writes nothing when it fails.
+  newer releases are the only errors, it writes a manifest that records them to
+  `PATH` if that manifest passes the same audit with no error, no new warning
+  and no warning on a family it refreshed. A warning already found on an
+  unchanged family does not stop the write, but still fails the check. It never
+  changes a current pin or the manifest it read.
 - In a `check-egress --exclude` pattern, a backslash inside a bracket class is
   read as a regular expression escape, where `fnmatch` took it literally. So
   `docs/[\w]*.md` excludes every `docs/*.md` whose name starts with a word
