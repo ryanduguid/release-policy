@@ -18,11 +18,11 @@
     {
       "current_policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
       "evidence": {
-        "head_sha": "f40ba525c5ae5a50ef048f42ab1717109fd99e99",
+        "head_sha": "932df0be224c36926c7d64c4308380f1be76194d",
         "policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
-        "ref": "v0.17.0",
-        "run_id": 50576557121,
-        "started_at": "2026-12-20T03:37:24Z"
+        "ref": "v0.19.0",
+        "run_id": 50919061672,
+        "started_at": "2026-12-21T23:04:25Z"
       },
       "family": "binary",
       "policy_workflow": ".github/workflows/release-binary.yml",
@@ -32,11 +32,11 @@
     {
       "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
       "evidence": {
-        "head_sha": "393c758a3afa5d666b163df87fc614cac611194b",
+        "head_sha": "585d50b5f64f718b267b02536ef0ac4cd51e5bcb",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
-        "ref": "aus-accounting-mcp/v0.16.0",
-        "run_id": 50533499591,
-        "started_at": "2026-12-19T20:04:32Z"
+        "ref": "aus-accounting-mcp/v0.17.2",
+        "run_id": 51300396327,
+        "started_at": "2026-12-23T09:40:45Z"
       },
       "family": "python",
       "policy_workflow": ".github/workflows/release-python.yml",
@@ -47,11 +47,11 @@
     {
       "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
       "evidence": {
-        "head_sha": "ec4c1fb48bd52c13128443f8426b9eb6b9db7125",
+        "head_sha": "42fafbb29ed18520f0d84dbc7fb8b990062b68fa",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
-        "ref": "v0.15.0",
-        "run_id": 50332042431,
-        "started_at": "2026-12-18T15:55:43Z"
+        "ref": "v0.17.0",
+        "run_id": 50996990013,
+        "started_at": "2026-12-22T07:07:51Z"
       },
       "family": "skills",
       "policy_workflow": ".github/workflows/release-skills.yml",
