@@ -1,7 +1,7 @@
 {
   "families": [
     {
-      "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "8be279b65f8577b36865279cea4aaf330dc2acf9",
         "policy_sha": "e645c9aec7653b7d01ced6a3745d4ec4452565f2",
@@ -30,19 +30,19 @@
       "workflow_path": ".github/workflows/release.yml"
     },
     {
-      "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
-        "head_sha": "585d50b5f64f718b267b02536ef0ac4cd51e5bcb",
+        "head_sha": "da22a9961ce531bdf37202e7a6546c56a1c868ef",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
-        "ref": "aus-accounting-mcp/v0.17.2",
-        "run_id": 51300396327,
-        "started_at": "2026-12-23T09:40:45Z"
+        "ref": "lodgment-calendar/v1.0.3",
+        "run_id": 51316709564,
+        "started_at": "2026-12-23T11:06:00Z"
       },
       "family": "python",
       "policy_workflow": ".github/workflows/release-python.yml",
       "repository": "ryanduguid/australian-accounting",
-      "tag_prefix": "aus-accounting-mcp",
-      "workflow_path": ".github/workflows/release-aus-accounting-mcp.yml"
+      "tag_prefix": "lodgment-calendar",
+      "workflow_path": ".github/workflows/release-lodgment-calendar.yml"
     },
     {
       "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
