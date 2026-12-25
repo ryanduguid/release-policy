@@ -129,7 +129,9 @@ Release Policy's `rust` and `ci-gates` CI steps run the source-built Rust binary
 
 `release-policy check-gates` replaces `.github/ci/check_gates.py`. It takes the retired script's arguments and environment (`WORKFLOW GATE [--exempt JOB ...] [--no-results]`, `RESULTS` set to `toJSON(needs)`, `GITHUB_EVENT_NAME`) and prints the same lines with the same exit codes: 0 when the gate holds, 1 with one line on standard error for every failure, including a missing file, unreadable `RESULTS`, an unknown gate or a missing merge parent. The arguments a consumer passes are its only per-repository settings, so the command reads no configuration file.
 
-`tests/rust/data/check_gates.json` freezes the retired script's `202` test answers, and `tests/rust/check_gates.rs` holds the binary to them across every reader and command-line case.
+A reusable workflow can report the caller's name when skipped and `caller / child` when a child job runs. For a reusable caller, a matrix lookup can also appear as `matrix.<key>` (for example `matrix.package`) before expansion. When a skipped caller shares a moved gate's name, the checker keeps the job-removal obligations of both workflows.
+
+`tests/rust/data/check_gates.json` holds `214` test cases (the retired script's parity corpus, updated and extended for skipped reusable callers), and `tests/rust/check_gates.rs` holds the binary to them across every reader and command-line case.
 
 A consumer calls a released binary with no build step. Pin the release and the
 SHA-256 of its `x86_64-unknown-linux-musl` archive from that release's
