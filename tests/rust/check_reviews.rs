@@ -1125,7 +1125,7 @@ fn undecodable_git_output_fails_each_subject_check_closed() {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nif [ \"$FAKE_GIT_SHOW_REF_FAIL\" = 1 ]; then\n  case \"$*\" in \"show-ref --tags -d\"*) exit 128 ;; esac\nfi\nif [ \"$FAKE_GIT_REV_LIST_FAIL\" = 1 ]; then\n  case \"$*\" in \"rev-list HEAD\"*) exit 128 ;; esac\nfi\ncase \"$*\" in\n  \"$FAKE_GIT_UNDECODABLE\"*) printf '\\377'; exit 0 ;;\nesac\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nif [ \"$FAKE_GIT_SHOW_REF_FAIL\" = 1 ]; then\n  case \"$*\" in \"show-ref --tags -d\"*) exit 128 ;; esac\nfi\nif [ \"$FAKE_GIT_REV_LIST_FAIL\" = 1 ]; then\n  case \"$*\" in \"rev-list HEAD\"*) exit 128 ;; esac\nfi\nif [ -n \"$FAKE_GIT_UNDECODABLE\" ]; then\n  case \"$*\" in\n    \"$FAKE_GIT_UNDECODABLE\"*) printf '\\377'; exit 0 ;;\n  esac\nfi\nexec '{}' \"$@\"\n",
             real.display()
         ),
     )
