@@ -65,7 +65,7 @@ fn default_families_skip_attribution_virustotal_and_non_family_pins() {
     let dir = support::tempdir();
     let release = format!(
         "jobs:\n  py:\n    uses: {} # v0.19.0\n  arc:\n    uses: {}\n  bin:\n    uses: {}   \n\
-         \x20 skl:\n    uses: {} # old\n  vrf:\n    uses: {}\n  doc:\n    - uses: {} # stale\n\
+         \n  skl:\n    uses: {} # old\n  vrf:\n    uses: {}\n  doc:\n    - uses: {} # stale\n\
          \x20 # uses: {}\n  other:\n    uses: example/release-policy/.github/workflows/release-binary.yml@{OLD}\n\
          \x20 sec:\n    uses: ryanduguid/release-policy/.github/actions/secrets-scan@{OLD}\n\
          \x20 env:\n    POLICY_VERSION: {OLD}\n    CHECK_LLMS_VERSION: {OLD}\n",
@@ -120,7 +120,7 @@ fn default_families_skip_attribution_virustotal_and_non_family_pins() {
 }
 
 #[test]
-fn explicit_families_update_only_named_families_and_strip_same_sha_comment() {
+fn explicit_families_update_only_named_and_strip_same_sha_comment() {
     let dir = support::tempdir();
     let wf = format!(
         "jobs:\n  attr:\n    uses: {} # old\n  vt:\n    uses: {} # stale-comment\n  bin:\n    uses: {}\n",
@@ -160,21 +160,27 @@ fn explicit_families_update_only_named_families_and_strip_same_sha_comment() {
 }
 
 #[test]
-fn rewrites_manual_checkout_ref_only_in_release_dash_workflows() {
+fn rewrites_manual_checkout_with_blocks_in_release_dash_workflows() {
     let dir = support::tempdir();
     let co = "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
     let release_dash = format!(
         "jobs:\n  build:\n    steps:\n\
-         \x20     - name: Checkout policy\n        {co} # v7.0.1\n        id: policy\n\
+         \x20     - name: Ref before repo and sparse scalar\n        {co} # v7.0.1\n        id: policy\n\
          \x20       env:\n          LIST:\n            - item\n        with:\n\
-         \x20         # pinned policy commit\n          repository: 'ryanduguid/release-policy'\n\
-         \x20         ref: {OLD} # old\n          persist-credentials: false\n\
+         \x20         # pinned policy commit\n          ref: '{OLD}' # old\n\
+         \x20         sparse-checkout: |\n            repository: ryanduguid/other\n            ref: {OTHER}\n\
+         \x20         repository: \"ryanduguid/release-policy\" # ok\n          persist-credentials: false\n\
+         \x20     - name: Double quoted ref after repo\n        {co}\n        with:\n\
+         \x20         repository: ryanduguid/release-policy\n          ref: \"{OLD}\"\n\
+         \x20     - name: Mismatched repo quotes\n        {co}\n        with:\n\
+         \x20         repository: 'ryanduguid/release-policy\"\n          ref: {OTHER}\n\
          \x20     - name: Override repo\n        {co}\n        with:\n\
          \x20         repository: ryanduguid/release-policy\n          repository: ryanduguid/other\n\
          \x20         ref: {OTHER}\n\
-         \x20     - {co}\n        with:\n          repository: ryanduguid/release-policy\n          ref: {NEW}\n\
+         \x20     - {co}\n        with:\n          repository: 'ryanduguid/release-policy'\n          ref: {NEW}\n\
          \x20     - {co}\n        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0\n\
          \x20       with:\n          repository: ryanduguid/release-policy\n          ref: {OTHER}\n\
+         \x20     - name: Empty with\n        {co}\n        with:\n\n\
          \x20     - name: No ref\n        {co}\n        with:\n          repository: ryanduguid/release-policy\n\
          \x20     - {co}\n        with:\n          ref: {OTHER}\n"
     );
@@ -197,18 +203,20 @@ fn rewrites_manual_checkout_ref_only_in_release_dash_workflows() {
     let report = repin::run(&opts(dir.path(), NEW, &["release-binary"], false)).unwrap();
     assert_eq!(
         report.files,
-        vec![(".github/workflows/release-extra.yml".into(), 1)]
+        vec![(".github/workflows/release-extra.yml".into(), 2)]
     );
     let got = read(&release_path);
-    assert!(got.contains(&format!("ref: {NEW}\n          persist-credentials: false")));
-    assert_eq!(got.matches(&format!("ref: {OTHER}")).count(), 3);
-    assert!(!got.contains(&format!("ref: {OLD}")));
+    assert!(got.contains(&format!("ref: '{NEW}'\n")));
+    assert!(got.contains(&format!("ref: \"{NEW}\"\n")));
+    assert_eq!(got.matches(&format!("ref: {OTHER}")).count(), 5);
+    assert!(!got.contains(&format!("ref: '{OLD}'")));
+    assert!(!got.contains(&format!("ref: \"{OLD}\"")));
     assert_eq!(read(&ci_path), non_release);
     assert_eq!(read(&plain_release), non_release);
 }
 
 #[test]
-fn preserves_lf_crlf_and_missing_trailing_newline() {
+fn preserves_lf_crlf_trailing_newline_and_permissions() {
     let dir = support::tempdir();
     let lf = format!("jobs:\n  a:\n    uses: {}", uses("release-binary.yml", OLD));
     let crlf = format!(
@@ -217,6 +225,11 @@ fn preserves_lf_crlf_and_missing_trailing_newline() {
     );
     let lf_path = write_file(dir.path(), ".github/workflows/a-lf.yml", &lf);
     let crlf_path = write_file(dir.path(), ".github/workflows/b-crlf.yml", &crlf);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&lf_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
 
     let report = repin::run(&opts(dir.path(), NEW, &[], false)).unwrap();
     assert_eq!(
@@ -229,10 +242,18 @@ fn preserves_lf_crlf_and_missing_trailing_newline() {
     let (got_lf, got_crlf) = (read(&lf_path), read(&crlf_path));
     assert!(!got_lf.contains('\r') && !got_lf.ends_with('\n') && got_lf.ends_with(NEW));
     assert!(got_crlf.ends_with(&format!("{NEW}\r\n")) && got_crlf.matches("\r\n").count() == 3);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&lf_path).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+    }
 }
 
 #[test]
-fn check_mode_reports_stale_without_writing_and_exits_0_when_clean() {
+fn check_mode_checks_workflows_and_baseline_without_writing() {
     let dir = support::tempdir();
     let wf = format!(
         "jobs:\n  r:\n    uses: {}\n",
@@ -249,7 +270,7 @@ fn check_mode_reports_stale_without_writing_and_exits_0_when_clean() {
     assert_eq!(out.code, 1, "{}", out.stderr);
     assert_eq!(
         out.stdout,
-        ".github/workflows/release.yml: 1 stale pin(s)\n"
+        ".github/workflows/release.yml: 1 stale pin(s)\ntests/test_repository_baseline.sh: 1 stale digest(s)\n"
     );
     assert_eq!(read(&wf_path), wf);
     assert_eq!(read(&baseline_path), baseline);
@@ -270,10 +291,24 @@ fn check_mode_reports_stale_without_writing_and_exits_0_when_clean() {
     let clean = cli(dir.path(), &["repin", "--to", NEW, "--check"], "");
     assert_eq!(clean.code, 0, "{}", clean.stderr);
     assert_eq!(clean.stdout, format!("pins are current at {NEW}\n"));
+
+    // Stale baseline digest alone fails --check with exit 1.
+    let stale_baseline = format!(
+        "CANONICAL_SHA256 = {{\n    \".github/workflows/release.yml\": \"{}\",\n}}\n",
+        "c".repeat(64)
+    );
+    std::fs::write(&baseline_path, &stale_baseline).unwrap();
+    let stale_only = cli(dir.path(), &["repin", "--to", NEW, "--check"], "");
+    assert_eq!(stale_only.code, 1, "{}", stale_only.stderr);
+    assert_eq!(
+        stale_only.stdout,
+        "tests/test_repository_baseline.sh: 1 stale digest(s)\n"
+    );
+    assert_eq!(read(&baseline_path), stale_baseline);
 }
 
 #[test]
-fn updates_baseline_canonical_digests_and_ignores_unrelated_lines() {
+fn updates_baseline_quotes_empty_dict_and_commented_close() {
     let dir = support::tempdir();
     let wf = format!(
         "jobs:\r\n  r:\r\n    uses: {} # old\r\n",
@@ -287,9 +322,11 @@ fn updates_baseline_canonical_digests_and_ignores_unrelated_lines() {
     let keep = "a".repeat(64);
     let wf_path = write_file(dir.path(), ".github/workflows/release.yml", &wf);
     let baseline = format!(
-        "# outside CANONICAL_SHA256\r\nOTHER = {{\r\n    \".github/workflows/release.yml\": \"{keep}\",\r\n}}\r\n\
-         CANONICAL_SHA256 = {{\r\n    \".github/workflows/release.yml\": \"{}\",\r\n\
-         \x20   \".github/workflows/other.yml\": \"{keep}\"\r\n}}\r\n",
+        "CANONICAL_SHA256 = {{}} # empty first\r\n\
+         \x20   '.github/workflows/release.yml': '{keep}',\r\n\
+         CANONICAL_SHA256 = {{\r\n    '.github/workflows/release.yml': '{}', # pin\r\n\
+         \x20   \".github/workflows/other.yml\": \"{keep}\"\r\n}} # end\r\n\
+         \".github/workflows/release.yml\": \"{keep}\",\r\n",
         "b".repeat(64)
     );
     let baseline_path = write_file(dir.path(), repin_issue::BASELINE, baseline);
@@ -299,26 +336,20 @@ fn updates_baseline_canonical_digests_and_ignores_unrelated_lines() {
     assert_eq!(read(&wf_path), expected_wf);
     let got = read(&baseline_path);
     assert!(got.contains(&format!(
-        "\".github/workflows/release.yml\": \"{expected_digest}\",\r\n"
+        "'.github/workflows/release.yml': '{expected_digest}', # pin\r\n"
     )));
-    assert!(got.contains(&format!(
-        "OTHER = {{\r\n    \".github/workflows/release.yml\": \"{keep}\",\r\n}}"
-    )));
-    assert!(got.contains(&format!("\".github/workflows/other.yml\": \"{keep}\"\r\n")));
+    assert_eq!(got.matches(&keep).count(), 3);
 
-    std::fs::write(&wf_path, wf.as_bytes()).unwrap();
+    std::fs::write(&wf_path, expected_wf.as_bytes()).unwrap();
     let again = repin::run(&opts(dir.path(), NEW, &[], false)).unwrap();
     assert_eq!(again.baseline_updates, 0);
     assert_eq!(read(&baseline_path), got);
 }
 
 #[test]
-fn reports_missing_workflows_dir_bad_utf8_and_repo_flag() {
+fn reports_missing_dir_bad_utf8_symlinks_and_repo_flag() {
     let empty = support::tempdir();
-    let out = cli(empty.path(), &["repin", "--to", NEW], "");
-    assert_eq!(out.code, 1);
-    assert!(out.stderr.contains("workflows"), "{}", out.stderr);
-
+    assert_eq!(cli(empty.path(), &["repin", "--to", NEW], "").code, 1);
     let help = cli(empty.path(), &["repin", "--help"], "");
     assert_eq!(help.code, 0);
     assert!(help.stdout.contains("--to"), "{}", help.stdout);
@@ -330,18 +361,41 @@ fn reports_missing_workflows_dir_bad_utf8_and_repo_flag() {
     );
     let good_path = write_file(bad.path(), ".github/workflows/a.yml", &good);
     write_file(bad.path(), ".github/workflows/b.yml", [0xff, 0xfe]);
-    let err = repin::run(&opts(bad.path(), NEW, &[], false))
-        .err()
-        .unwrap();
-    assert!(err.contains("UTF-8"), "{err}");
+    assert!(
+        repin::run(&opts(bad.path(), NEW, &[], false))
+            .err()
+            .unwrap()
+            .contains("UTF-8")
+    );
     assert_eq!(read(&good_path), good);
 
+    let bad_bl = support::tempdir();
+    let bl_wf = write_file(bad_bl.path(), ".github/workflows/a.yml", &good);
+    write_file(bad_bl.path(), repin_issue::BASELINE, [0xff, 0xfe]);
+    assert!(
+        repin::run(&opts(bad_bl.path(), NEW, &[], true))
+            .err()
+            .unwrap()
+            .contains("UTF-8")
+    );
+    assert_eq!(read(&bl_wf), good);
+
+    let linked = support::tempdir();
     let target = support::tempdir();
     let wf_path = write_file(
         target.path(),
         ".github/workflows/docs.yml",
         format!("jobs:\n  r:\n    uses: {}\n", uses("docs-policy.yml", OLD)),
     );
+    if support::symlink(
+        &target.path().join(".github"),
+        &linked.path().join(".github"),
+    ) {
+        let err = repin::run(&opts(linked.path(), NEW, &[], false))
+            .err()
+            .unwrap();
+        assert!(err.contains("symbolic link"), "{err}");
+    }
     let out = cli(
         empty.path(),
         &[

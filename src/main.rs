@@ -291,7 +291,7 @@ fn run_repin(cwd: &std::path::Path, args: RepinArgs) -> Result<i32> {
         check: args.check,
     })?;
     print(&report.format(&args.to, args.check), false);
-    if args.check && !report.files.is_empty() {
+    if args.check && (!report.files.is_empty() || report.baseline_updates > 0) {
         return Ok(1);
     }
     Ok(0)
