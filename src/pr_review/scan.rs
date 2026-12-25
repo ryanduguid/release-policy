@@ -383,15 +383,24 @@ mod tests {
         exe
     }
 
-    #[test]
-    fn scans_each_file_independently_and_fails_closed_on_later_file_or_empty_snapshot() {
-        let dir = tempfile::tempdir().unwrap();
-        let rules = dir.path().join("rules.toml");
-        let cfg = dir.path().join("cfg.toml");
+    fn setup_configs(dir: &Path) -> (PathBuf, PathBuf, String) {
+        let rules = dir.join("rules.toml");
+        let cfg = dir.join("cfg.toml");
         std::fs::write(&rules, "rules").unwrap();
         std::fs::write(&cfg, "cfg").unwrap();
-        let rules_sha = common::sha256(b"rules");
+        (rules, cfg, common::sha256(b"rules"))
+    }
 
+    fn payload_sha(raw: &str) -> String {
+        let mut p = binary_sniff_padding();
+        p.extend_from_slice(scanned_source(raw).as_bytes());
+        common::sha256(&p)
+    }
+
+    #[test]
+    fn scans_each_file_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let (rules, cfg, rules_sha) = setup_configs(dir.path());
         let log = dir.path().join("calls.jsonl");
         let scanner = write_stub_scanner(dir.path(), &log, Some("SECOND_FILE_LEAK"));
         let snap = json!({
@@ -409,70 +418,76 @@ mod tests {
             Duration::from_secs(15),
         )
         .unwrap();
-
         let calls: Vec<Value> = std::fs::read_to_string(&log)
             .unwrap()
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
         assert_eq!(calls.len(), 4, "2 configs x 2 files");
-        let sha_for = |raw: &str| {
-            let mut p = binary_sniff_padding();
-            p.extend_from_slice(scanned_source(raw).as_bytes());
-            common::sha256(&p)
-        };
-        let sha1 = sha_for("a1\na2\np1");
-        let sha2 = sha_for("b1\nb2\np2");
+        let (sha1, sha2) = (payload_sha("a1\na2\np1"), payload_sha("b1\nb2\np2"));
         assert_eq!(calls[0]["sha"], sha1);
         assert_eq!(calls[1]["sha"], sha1);
         assert_eq!(calls[2]["sha"], sha2);
         assert_eq!(calls[3]["sha"], sha2);
+    }
 
-        // Leak in file 2 fails closed even though file 1 is clean.
+    #[test]
+    fn fails_closed_when_later_file_leaks() {
+        let dir = tempfile::tempdir().unwrap();
+        let (rules, cfg, rules_sha) = setup_configs(dir.path());
+        let log = dir.path().join("calls.jsonl");
+        let scanner = write_stub_scanner(dir.path(), &log, Some("SECOND_FILE_LEAK"));
         let leaky = json!({
             "files": [
                 {"before": "clean", "after": "clean", "patch": ""},
                 {"before": "", "after": "SECOND_FILE_LEAK", "patch": ""}
             ]
         });
-        assert!(
-            scan_context_with(
-                &leaky,
-                scanner.to_str().unwrap(),
-                &rules,
-                &cfg,
-                &rules_sha,
-                Duration::from_secs(15),
-            )
-            .is_err()
-        );
+        let err = scan_context_with(
+            &leaky,
+            scanner.to_str().unwrap(),
+            &rules,
+            &cfg,
+            &rules_sha,
+            Duration::from_secs(15),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "secret_scan_failed_or_unavailable");
+    }
 
-        // Empty snapshot still invokes both scans once to verify scanner availability.
+    #[test]
+    fn empty_snapshot_verifies_scanner_and_respects_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let (rules, cfg, rules_sha) = setup_configs(dir.path());
         let empty_log = dir.path().join("empty.jsonl");
-        let empty_scanner = write_stub_scanner(dir.path(), &empty_log, None);
+        let scanner = write_stub_scanner(dir.path(), &empty_log, None);
+        let empty = json!({"files": []});
         scan_context_with(
-            &json!({"files": []}),
-            empty_scanner.to_str().unwrap(),
+            &empty,
+            scanner.to_str().unwrap(),
             &rules,
             &cfg,
             &rules_sha,
             Duration::from_secs(15),
         )
         .unwrap();
-        let empty_calls = std::fs::read_to_string(&empty_log).unwrap().lines().count();
-        assert_eq!(empty_calls, 2);
-
-        // Exhausted deadline fails closed before spawning.
-        assert!(
-            scan_context_with(
-                &json!({"files": []}),
-                empty_scanner.to_str().unwrap(),
-                &rules,
-                &cfg,
-                &rules_sha,
-                Duration::ZERO,
-            )
-            .is_err()
+        assert_eq!(
+            std::fs::read_to_string(&empty_log).unwrap().lines().count(),
+            2
+        );
+        let err = scan_context_with(
+            &empty,
+            scanner.to_str().unwrap(),
+            &rules,
+            &cfg,
+            &rules_sha,
+            Duration::ZERO,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "secret_scan_failed_or_unavailable");
+        assert_eq!(
+            std::fs::read_to_string(&empty_log).unwrap().lines().count(),
+            2
         );
     }
 }
