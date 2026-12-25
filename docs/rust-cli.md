@@ -255,6 +255,9 @@ unchanged except where a difference below says otherwise.
 - A JSON `\u` escape for a lone UTF-16 surrogate is refused when read. In a
   double-quoted job name `check-gates` reads it as an unknown name, which can
   only make the check stricter.
+- `check-gates` refuses a workflow whose jobs block is cut short by a line at
+  column 0 that is not a workflow key, such as a quoted value continued there.
+  The script stopped reading at that line and passed without the later jobs.
 - `check-gates` words a failed Git call as Python 3.14 did, quotes and all, and
   takes `--help` as an argument, as the script did. A leading `--` is also an
   argument, as in the script, so `check-gates -- WORKFLOW GATE` exits 1 with the
