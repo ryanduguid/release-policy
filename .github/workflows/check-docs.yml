@@ -10,4 +10,4 @@ permissions:
 
 jobs:
   docs:
-    uses: ryanduguid/release-policy/.github/workflows/docs-policy.yml@dda764e326bac25e1ba2c08bfb2182e76c4156e0
+    uses: ryanduguid/release-policy/.github/workflows/docs-policy.yml@434f8fa18424aec114b7526a7e48ae410af82410
