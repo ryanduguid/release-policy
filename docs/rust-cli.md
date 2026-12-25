@@ -225,6 +225,8 @@ unchanged except where a difference below says otherwise.
   line, and refuses a file that gives the family's workflow a ref anywhere
   else, even in a comment. The script counted a full SHA wherever it appeared
   and overlooked other refs.
+- `check-canaries --require-current-evidence` without `--live` is a usage error.
+  The script exited `0` without reading any evidence.
 - `check-canaries --live --require-current-evidence --refresh PATH` is new. When
   newer releases are the only errors, it writes a manifest that records them to
   `PATH` if that manifest passes the same audit with no error, no new warning

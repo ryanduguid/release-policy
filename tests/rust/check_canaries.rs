@@ -2748,6 +2748,14 @@ fn require_current_evidence_on_the_command_line_fails_a_warning() {
         "{}",
         strict.stderr
     );
+    // Only the live audit reads evidence, so the flag alone must not pass.
+    let offline = fake.run(
+        dir.path(),
+        &["check-canaries", "--require-current-evidence"],
+        "",
+    );
+    assert_eq!((offline.code, offline.stdout.as_str()), (2, ""));
+    assert!(offline.stderr.contains("--live"), "{}", offline.stderr);
 }
 
 /// The python audit once run 456 has released v1.2.4, then its refresh.
