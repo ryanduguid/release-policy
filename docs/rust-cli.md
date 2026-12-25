@@ -221,6 +221,10 @@ unchanged except where a difference below says otherwise.
 - `check-canaries` reads `canaries.json` in the working directory by default,
   and `pin-families` and `repin-issue` read the Git repository in the working
   directory. The scripts used their own checkout.
+- `check-canaries --live` reads a consumer's current pin only from a `uses:`
+  line, and refuses a file that gives the family's workflow a ref anywhere
+  else, even in a comment. The script counted a full SHA wherever it appeared
+  and overlooked other refs.
 - `check-canaries --live --require-current-evidence --refresh PATH` is new. When
   newer releases are the only errors, it writes a manifest that records them to
   `PATH` if that manifest passes the same audit with no error, no new warning

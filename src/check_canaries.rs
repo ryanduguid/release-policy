@@ -400,26 +400,29 @@ pub fn load_manifest(path: &Path) -> Result<Vec<Canary>, String> {
     Ok(canaries)
 }
 
+/// The pin of the one live call to the family's workflow.
+///
+/// A second mention, in a comment, a script or a call at another ref, refuses
+/// the file: the audit cannot vouch for one pin whilst GitHub may run another.
 fn extract_pin(workflow: &str, canary: &Canary) -> Result<String, String> {
-    let literal = regex::escape(&format!(
-        "ryanduguid/release-policy/{}@",
-        canary.policy_workflow
-    ));
-    let pattern =
-        fancy_regex::Regex::new(&format!("{literal}([0-9a-f]{{40}})(?![0-9a-f])")).unwrap();
-    let matches = pattern
-        .captures_iter(workflow)
-        .filter_map(|c| c.ok().map(|c| c[1].to_owned()))
-        .collect::<Vec<_>>();
-    if matches.len() != 1 {
-        return Err(format!(
-            "{}: expected one literal {} pin, found {}",
+    let pattern = regex::Regex::new(&format!(
+        r#"(?m)(?P<live>^[ \t]*uses:[ \t]+["']?)?(?i:{})/{}@(?P<pin>[^\s"']*)"#,
+        POLICY_REPOSITORY,
+        regex::escape(&canary.policy_workflow)
+    ))
+    .unwrap();
+    let mentions = pattern.captures_iter(workflow).collect::<Vec<_>>();
+    match &mentions[..] {
+        [call] if call.name("live").is_some() && full(SHA, &call["pin"]) => {
+            Ok(call["pin"].to_owned())
+        }
+        _ => Err(format!(
+            "{}: expected one literal {} pin, on a live uses: line and with no other mention; mentions found: {}",
             canary.family,
             canary.policy_workflow,
-            matches.len()
-        ));
+            mentions.len()
+        )),
     }
-    Ok(matches.into_iter().next().unwrap())
 }
 
 pub fn referenced_policy_sha(run: &Json, canary: &Canary) -> Option<String> {

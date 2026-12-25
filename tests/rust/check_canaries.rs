@@ -1994,6 +1994,48 @@ fn a_workflow_without_one_literal_pin_is_an_audit_error() {
     assert!(has(&result.errors, "expected one literal"));
 }
 
+/// Only one live `uses:` line pinned to a full SHA counts: a recorded pin in a
+/// comment or a script must not stand in for the call GitHub runs.
+#[test]
+fn only_a_live_uses_line_supplies_the_current_pin() {
+    let call = "ryanduguid/release-policy/.github/workflows/release-python.yml";
+    let live_pin = format!("    uses: {call}@{SHA}");
+    let refused = [
+        format!("    # uses: {call}@{SHA}\n    uses: {call}@main\n"),
+        format!("{live_pin}\n  other:\n    uses: {call}@main\n"),
+        format!(
+            "{live_pin}\n  other:\n    uses: RyanDuguid/Release-Policy/.github/workflows/release-python.yml@v0\n"
+        ),
+        format!("{live_pin}\n    # uses: {call}@{SHA}\n"),
+        format!("    # uses: {call}@{SHA}\n"),
+        format!("      - run: echo {call}@{SHA}\n"),
+        format!("    uses: {call}@main # {SHA}\n"),
+        format!("{live_pin}a\n"),
+        format!("{live_pin}-branch\n"),
+    ];
+    for workflow in &refused {
+        let result = live(
+            &python(),
+            standard("behind", run("v1.2.3"), vec![run("v1.2.3")]),
+            workflow,
+        );
+        assert!(has(&result.errors, "expected one literal"), "{workflow}");
+    }
+    for workflow in [
+        format!("{live_pin}\r\n"),
+        format!("{live_pin} # v0.19.0\n"),
+        format!("    uses: \"{call}@{SHA}\"\n"),
+        format!("    uses:  '{call}@{SHA}'\n"),
+    ] {
+        let result = live(
+            &python(),
+            standard("behind", run("v1.2.3"), vec![run("v1.2.3")]),
+            &workflow,
+        );
+        assert_eq!(result.errors, Vec::<String>::new(), "{workflow}");
+    }
+}
+
 #[test]
 fn referenced_workflows_ignore_malformed_and_unrelated_entries() {
     let canary = parse(&python()).unwrap().remove(0);
