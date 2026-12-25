@@ -63,7 +63,7 @@ pub struct Options {
 pub struct Report {
     /// `(relative_path, changed_pin_count)` in deterministic path order.
     pub files: Vec<(String, usize)>,
-    /// Number of `CANONICAL_SHA256` digests updated or stale in `tests/test_repository_baseline.sh`.
+    /// Number of `CANONICAL_SHA256` digests updated or stale in `test_repository_baseline.sh`.
     pub baseline_updates: usize,
 }
 
