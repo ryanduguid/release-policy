@@ -329,7 +329,7 @@
   "job": "call",
   "context": "component",
   "name": "possible-35",
-  "expected": false
+  "expected": true
  },
  {
   "kind": "literal",
@@ -520,6 +520,7 @@
      "x"
     ],
     "b": [
+     "y",
      "y / ${{ called-job }}"
     ]
    },
@@ -2722,6 +2723,161 @@
     "critical",
     "replacement"
    ]
+  }
+ },
+ {
+  "kind": "base",
+  "name": "unbounded-skipped-matrix-caller-can-report-a-standalone-gate",
+  "base": {
+   ".github/workflows/new.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n  critical:\n    runs-on: linux\n",
+   ".github/workflows/matrix.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package }}\n    strategy:\n      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}\n    uses: ./.github/workflows/package.yml\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/matrix.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "name": "skipped-reusable-caller-keeps-the-original-jobs",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  call:\n    name: protected\n    if: false\n    uses: ./.github/workflows/package.yml\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "expected": {
+   "ok": ["call", "critical"]
+  }
+ },
+ {
+  "kind": "base",
+  "name": "matrix-caller-can-report-a-compound-gate",
+  "base": {
+   ".github/workflows/matrix.yml": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package }}\n    uses: ./.github/workflows/package.yml\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: component / protected\n",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/matrix.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "name": "literal-skipped-caller-with-separator-keeps-the-original-jobs",
+  "base": {
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  call:\n    name: component / protected\n    uses: ./.github/workflows/package.yml\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: component / protected\n",
+  "expected": {
+   "ok": ["call", "critical"]
+  }
+ },
+ {
+  "kind": "names",
+  "name": "matrix-lookup-when-the-reusable-call-skips-before-expansion",
+  "text": "name: fixture\n\non: pull_request\n\njobs:\n  build:\n    name: ${{ matrix.package }}\n    strategy:\n      matrix:\n        include:\n          - package: engine\n    uses: ./.github/workflows/package.yml\n",
+  "expected": {
+   "jobs": {"build": ["build", "engine", "engine / ${{ called-job }}", "matrix.package"]},
+   "unreadable": []
+  }
+ },
+ {
+  "kind": "base",
+  "name": "a-skipped-caller-and-a-moved-gate-each-keep-their-jobs",
+  "base": {
+   ".github/workflows/caller.yml": "name: fixture\n\non: pull_request\n\njobs:\n  call:\n    name: protected\n    if: false\n    uses: ./.github/workflows/package.yml\n  other:\n    runs-on: linux\n",
+   ".github/workflows/old.yml": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: previous\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "name: fixture\n\non: pull_request\n\njobs:\n  replacement:\n    name: protected\n",
+  "expected": {
+   "ok": ["call", "critical", "other", "replacement"]
+  }
+ },
+ {
+  "kind": "base",
+  "name": "unnamed-matrix-caller-can-report-its-bare-id",
+  "base": {
+   ".github/workflows/old.yml": "on: pull_request\njobs:\n  call:\n    if: false\n    strategy:\n      matrix:\n        os: [linux]\n    uses: ./.github/workflows/package.yml\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "on: pull_request\njobs:\n  replacement:\n    name: call\n",
+  "expected": {
+   "ok": ["call", "critical"]
+  }
+ },
+ {
+  "kind": "base",
+  "name": "unnamed-matrix-caller-still-refuses-a-possible-expanded-name",
+  "base": {
+   ".github/workflows/old.yml": "on: pull_request\njobs:\n  call:\n    strategy:\n      matrix:\n        os: [linux]\n    uses: ./.github/workflows/package.yml\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "on: pull_request\njobs:\n  replacement:\n    name: call (linux)\n",
+  "expected": {
+   "error": "Cannot resolve a possible gate context in .github/workflows/old.yml; update the reader"
+  }
+ },
+ {
+  "kind": "base",
+  "name": "resolved-conditional-reusable-caller-does-not-claim-its-job-id",
+  "base": {
+   ".github/workflows/other.yml": "on: pull_request\njobs:\n  protected:\n    name: ${{ matrix.os == 'linux' && 'Linux' || 'Other' }}\n    uses: ./.github/workflows/package.yml\n  unrelated:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "on: pull_request\njobs:\n  replacement:\n    name: protected\n",
+  "expected": {
+   "ok": []
+  }
+ },
+ {
+  "kind": "base",
+  "name": "prefixed-expression-reusable-caller-does-not-claim-its-job-id",
+  "base": {
+   ".github/workflows/other.yml": "on: pull_request\njobs:\n  protected:\n    name: pkg-${{ matrix.package }}\n    uses: ./.github/workflows/package.yml\n  unrelated:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "on: pull_request\njobs:\n  replacement:\n    name: protected\n",
+  "expected": {
+   "ok": []
+  }
+ },
+ {
+  "kind": "base",
+  "name": "static-matrix-reusable-caller-in-yaml-file-keeps-jobs-for-matrix-key",
+  "base": {
+   ".github/workflows/old.yaml": "on: pull_request\njobs:\n  build:\n    name: ${{ matrix.package }}\n    strategy:\n      matrix:\n        include:\n          - package: engine\n    uses: ./.github/workflows/package.yml\n  critical:\n    runs-on: linux\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "on: pull_request\njobs:\n  replacement:\n    name: matrix.package\n",
+  "expected": {
+   "ok": ["build", "critical"]
+  }
+ },
+ {
+  "kind": "base",
+  "name": "two-skipped-reusable-callers-fail-as-ambiguous",
+  "base": {
+   ".github/workflows/first.yml": "on: pull_request\njobs:\n  call:\n    name: protected\n    if: false\n    uses: ./.github/workflows/package.yml\n",
+   ".github/workflows/second.yml": "on: pull_request\njobs:\n  other:\n    name: protected\n    if: false\n    uses: ./.github/workflows/package.yml\n"
+  },
+  "workflow": ".github/workflows/new.yml",
+  "gate": "replacement",
+  "head": "on: pull_request\njobs:\n  replacement:\n    name: protected\n",
+  "expected": {
+   "error": "More than one base job can precede replacement; the gate check needs updating"
   }
  }
 ]
