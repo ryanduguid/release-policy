@@ -16,7 +16,7 @@
       "workflow_path": ".github/workflows/release-accounting-excel-toolkit.yml"
     },
     {
-      "current_policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "932df0be224c36926c7d64c4308380f1be76194d",
         "policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
