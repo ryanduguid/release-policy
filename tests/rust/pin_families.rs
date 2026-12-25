@@ -411,3 +411,224 @@ fn runs_as_a_command() {
         .collect();
     assert_eq!(out.stdout, expected);
 }
+
+#[test]
+fn caches_ls_tree_and_blob_reads_across_families() {
+    let (repo, before) = fixture();
+    repo.write("scripts/python_release.py", "print('new')\n");
+    let after = repo.commit("change shared script");
+
+    let mut calls: Vec<Vec<String>> = Vec::new();
+    let result = pin_families::changed_with(&before, &after, repo.root(), &mut |args| {
+        calls.push(args.iter().map(|a| (*a).to_owned()).collect());
+        git(repo.root(), args)
+    })
+    .unwrap();
+    let ls_tree_calls = calls.iter().filter(|a| a[0] == "ls-tree").count();
+    let show_calls = calls.iter().filter(|a| a[0] == "show").count();
+    let diff_calls = calls.iter().filter(|a| a[0] == "diff").count();
+    assert_eq!(
+        ls_tree_calls, 2,
+        "expected one ls-tree per commit: {calls:?}"
+    );
+    assert_eq!(diff_calls, 0, "expected no git diff subprocess: {calls:?}");
+    assert!(
+        show_calls <= 14,
+        "expected deduplicated blob reads, got {show_calls}"
+    );
+    let moved: BTreeSet<_> = result
+        .into_iter()
+        .filter(|(_, paths)| !paths.is_empty())
+        .map(|(family, _)| family)
+        .collect();
+    assert_eq!(moved, set(&["release-python", "release-archive"]));
+
+    let mut same_calls: Vec<Vec<String>> = Vec::new();
+    let same = pin_families::changed_with(&after, &after, repo.root(), &mut |args| {
+        same_calls.push(args.iter().map(|a| (*a).to_owned()).collect());
+        git(repo.root(), args)
+    })
+    .unwrap();
+    assert_eq!(
+        same_calls.iter().filter(|a| a[0] == "ls-tree").count(),
+        1,
+        "identical commits need one ls-tree"
+    );
+    assert!(same.iter().all(|(_, paths)| paths.is_empty()));
+}
+
+#[test]
+fn detects_mode_only_changes() {
+    let (repo, before) = fixture();
+    repo.git(&["update-index", "--chmod=+x", "scripts/verify_skills.py"]);
+    repo.git(&["commit", "-q", "-m", "chmod +x verify_skills.py"]);
+    let after = repo.git(&["rev-parse", "HEAD"]);
+    let changed = pin_families::changed(&before, &after, repo.root()).unwrap();
+    let moved: BTreeSet<_> = changed
+        .into_iter()
+        .filter(|(_, paths)| !paths.is_empty())
+        .map(|(family, paths)| {
+            assert_eq!(paths, vec!["scripts/verify_skills.py"]);
+            family
+        })
+        .collect();
+    assert_eq!(moved, set(&["release-skills", "verify-skills"]));
+}
+
+#[test]
+fn handles_empty_files_and_crlf_workflows() {
+    let (repo, before) = fixture();
+    repo.write(
+        ".github/workflows/verify-skills.yml",
+        "run: python policy/scripts/verify_skills.py verify\r\n",
+    );
+    repo.write("scripts/verify_skills.py", "");
+    let after = repo.commit("empty script and crlf workflow");
+    let changed = pin_families::changed(&before, &after, repo.root()).unwrap();
+    let verifier = changed
+        .iter()
+        .find(|(family, _)| family == "verify-skills")
+        .unwrap();
+    assert_eq!(
+        verifier.1,
+        vec![
+            ".github/workflows/verify-skills.yml",
+            "scripts/verify_skills.py"
+        ]
+    );
+}
+
+#[test]
+fn reports_both_paths_on_rename_inside_family() {
+    let (repo, before) = fixture();
+    repo.git(&[
+        "mv",
+        "scripts/publish_common.sh",
+        "scripts/publish_shared.sh",
+    ]);
+    repo.write(
+        "scripts/publish_archives.sh",
+        ". \"$(dirname \"$0\")/publish_shared.sh\"\n",
+    );
+    let after = repo.commit("rename publish_common.sh");
+    let changed = pin_families::changed(&before, &after, repo.root()).unwrap();
+    let archive = changed
+        .iter()
+        .find(|(family, _)| family == "release-archive")
+        .unwrap();
+    assert_eq!(
+        archive.1,
+        vec![
+            "scripts/publish_archives.sh",
+            "scripts/publish_common.sh",
+            "scripts/publish_shared.sh",
+        ]
+    );
+}
+
+#[test]
+fn rejects_invalid_utf8_and_missing_objects() {
+    let (repo, before) = fixture();
+    std::fs::write(repo.root().join("scripts/verify_skills.py"), [0xff, 0xfe]).unwrap();
+    repo.git(&["add", "scripts/verify_skills.py"]);
+    repo.git(&["commit", "-q", "-m", "invalid utf8"]);
+    let after = repo.git(&["rev-parse", "HEAD"]);
+    assert!(pin_families::changed(&before, &after, repo.root()).is_err());
+
+    let (repo, _) = fixture();
+    let oid = repo.git(&["rev-parse", "HEAD:scripts/verify_skills.py"]);
+    let object_path = repo
+        .root()
+        .join(".git/objects")
+        .join(&oid[..2])
+        .join(&oid[2..]);
+    #[cfg(windows)]
+    {
+        let mut perms = std::fs::metadata(&object_path).unwrap().permissions();
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "git loose objects are read-only on Windows"
+        )]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&object_path, perms).unwrap();
+    }
+    std::fs::remove_file(&object_path).unwrap();
+    let err = pin_families::inputs(".github/workflows/verify-skills.yml", "HEAD", repo.root())
+        .unwrap_err();
+    assert!(
+        err.contains("missing git object"),
+        "expected missing object error, got: {err}"
+    );
+}
+
+#[test]
+fn handles_spaces_unicode_paths_and_many_scripts() {
+    let (repo, _) = fixture();
+    let unicode_script = "scripts/caf\u{00e9}.py";
+    let spaced_action_file = ".github/actions/no-ai-attribution/sub dir/helper file.txt";
+    repo.write(unicode_script, "print('cafe')\n");
+    repo.write(
+        ".github/workflows/verify-skills.yml",
+        "run: python policy/scripts/caf\u{00e9}.py\n",
+    );
+    repo.write(spaced_action_file, "data\n");
+    let head = repo.commit("unicode and spaced paths");
+    assert_eq!(
+        pin_families::inputs(".github/workflows/verify-skills.yml", &head, repo.root()).unwrap(),
+        set(&[".github/workflows/verify-skills.yml", unicode_script])
+    );
+    assert!(
+        pin_families::inputs(
+            ".github/workflows/attribution-policy.yml",
+            &head,
+            repo.root()
+        )
+        .unwrap()
+        .contains(spaced_action_file)
+    );
+
+    let mut workflow = String::from("run: |\n");
+    let mut expected = BTreeSet::from([".github/workflows/release-binary.yml".to_owned()]);
+    for i in 0..120 {
+        let path = format!("scripts/batch_step_{i:03}.sh");
+        repo.write(&path, format!("echo {i}\n"));
+        workflow.push_str(&format!("  bash policy/{path}\n"));
+        expected.insert(path);
+    }
+    repo.write(".github/workflows/release-binary.yml", &workflow);
+    let many_head = repo.commit("120 scripts");
+    let found = pin_families::inputs(
+        ".github/workflows/release-binary.yml",
+        &many_head,
+        repo.root(),
+    )
+    .unwrap();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn real_repo_history_matches_per_family_git_diff() {
+    let root = checkout();
+    let old = git(root, &["rev-parse", "HEAD~50^{commit}"]).unwrap();
+    let old = old.trim();
+    let new = git(root, &["rev-parse", "HEAD^{commit}"]).unwrap();
+    let new = new.trim();
+    let actual = pin_families::changed(old, new, root).unwrap();
+    for (family, entry) in FAMILIES {
+        let mut paths = pin_families::inputs(entry, old, root).unwrap();
+        paths.extend(pin_families::inputs(entry, new, root).unwrap());
+        let expected: Vec<String> = if paths.is_empty() {
+            Vec::new()
+        } else {
+            let mut args = vec!["diff", "--no-renames", "--name-only", "-z", old, new, "--"];
+            args.extend(paths.iter().map(String::as_str));
+            git(root, &args)
+                .unwrap()
+                .split_terminator('\0')
+                .map(str::to_owned)
+                .collect()
+        };
+        let got = &actual.iter().find(|(f, _)| f == family).unwrap().1;
+        assert_eq!(got, &expected, "mismatch for {family}");
+    }
+}
