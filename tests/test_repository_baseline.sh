@@ -39,7 +39,7 @@ CANONICAL_SHA256 = {
     ".github/workflows/ci.yml": "c0a5af53657cce28492107f3d22a221345c577987a8c7374ca83e38f5d6e1058",
     ".github/workflows/sonar.yml": "1df5bc2b08f598935dccfbcbe49a229081ff970ace146088bad10c06937a1f25",
     ".github/workflows/mutation-score.yml": "f4c4911976ac66485312231af7e412fc5f78e399655d2bda3ccd82e5a2bae9e2",
-    ".github/workflows/codeql.yml": "17ae59ea7dfe5178aa59cea94efdb73ddbb833b7b247febd24d273fd75eac3e5",
+    ".github/workflows/codeql.yml": "7e29c029493d3a9451bd0442bf3727eefed54dfe9451eb423a9ba5c4867bac0a",
     ".github/workflows/scorecard.yml": "0cfb357dd0c38ab298a1c761f83f8c087997b05b6038a838ee27655a9199780c",
     ".github/workflows/no-ai-attribution.yml": "2c517d6f7eda8667c8a2eba186ef15d9e27b4c91d4617a39083b0a31f26f2834",
     ".github/workflows/attribution-policy.yml": "007cb9c3ab9f2da43893cdbbcf0293bf3f9935a28cf59c59256676c05c1cfdae",
