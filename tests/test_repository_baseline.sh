@@ -70,7 +70,7 @@ CANONICAL_SHA256 = {
     "docs/re-pinning.md": "4f9f9dc59365375ed01fafa0ca2c41a3ae8ded1d309c42293181463acfe03129",
     "SECURITY.md": "9f9cea868cdb60a00c98ebaa892125d83a94fba1589d55227cd239c6af7804f9",
     "docs/secrets-scan-consumers.md": "362c70486a31209d28f482b19e966775805701d269f972bfc8fbf94c3ffc85a6",
-    ".github/actions/secrets-scan/rules.toml": "9e479a167c4765eac2062553bd1957a0228ef614c7b62275e8e23ed6190c3e6f",
+    ".github/actions/secrets-scan/rules.toml": "66a77c0521764e6df069de1b32593548cbc198dda16676a4d3d326939f29be19",
     ".github/actions/secrets-scan/scan.sh": "ecdf0ad3d0f0e8418c8817564d589963edc8d152ee667a1c2d96204ca4e694f4",
     ".github/actions/secrets-scan/install.sh": "900309cd747f5fac3cbfa554c36f36014c36b4e218586eedd36ce2cf94731de4",
     ".github/actions/secrets-scan/action.yml": "203e6ea46dcdfb1057e3802fa53bc0424913ff276b56d1c4b294430c0a957227",

@@ -44,6 +44,7 @@ canary_abn="$(printf '%s %s %s %s' 98 765 432 100)"
 canary_abn_compact="${canary_abn// /}"
 canary_tfn="$(printf '%s %s %s' 123 456 782)"
 canary_tfn_compact="${canary_tfn// /}"
+canary_acct="$(printf '%s%s' 1234 5678)"
 canary_aws="AKIA$(printf 'QWERTYUIOP%s' ASDFGH)"
 # Keys of the 3 rules betterleaks 2 dropped that only rules.toml still holds.
 canary_dvc_client="dvc_client_$(printf 'Q7mX2pL9%s' vR4tKw8Zn3Bc)"
@@ -292,6 +293,26 @@ head_posthog=$(git rev-parse HEAD)
 git checkout -q -b pr-ppk "$base"
 commit_file id.ppk "$(printf '%s\n' "$canary_ppk" 'Encryption: none')" 'pr-ppk: a PuTTY key file'
 head_ppk=$(git rev-parse HEAD)
+# Expanded Australian client-identifier rules: camelCase/snake_case TFN field,
+# CSV TFN header row, dotted A.B.N., abbreviated Acct no and dot-boundary negatives.
+git checkout -q -b pr-tfn-camel "$base"
+commit_file client.json "{\"clientTfn\": \"$canary_tfn\"}" 'pr-tfn-camel: camelCase TFN field'
+head_tfn_camel=$(git rev-parse HEAD)
+git checkout -q -b pr-tfn-snake-no "$base"
+commit_file client.py "my_clientTfnNo = '$canary_tfn'" 'pr-tfn-snake-no: underscore-prefixed TfnNo field'
+head_tfn_snake_no=$(git rev-parse HEAD)
+git checkout -q -b pr-tfn-csv "$base"
+commit_file clients.csv "$(printf 'Name,TFN\nAlex,%s' "$canary_tfn")" 'pr-tfn-csv: CSV TFN header row'
+head_tfn_csv=$(git rev-parse HEAD)
+git checkout -q -b pr-abn-dotted "$base"
+commit_file supplier.txt "Supplier A.B.N. $canary_abn" 'pr-abn-dotted: dotted A.B.N.'
+head_abn_dotted=$(git rev-parse HEAD)
+git checkout -q -b pr-acct-no "$base"
+commit_file bank.txt "Acct. no. $canary_acct" 'pr-acct-no: abbreviated Acct no'
+head_acct_no=$(git rev-parse HEAD)
+git checkout -q -b pr-dot-boundary-clean "$base"
+commit_file notes.txt "A.B.N.x $canary_abn and Tax file no.x $canary_tfn" 'pr-dot-boundary-clean: dot followed by letter does not false-positive'
+head_dot_clean=$(git rev-parse HEAD)
 
 # The merge commit GitHub builds for pr-l once the base has moved to base-p,
 # whose .gitleaks.toml the pull request's own head does not hold.
@@ -328,7 +349,7 @@ has_unredacted_canary() { # <output file>
   LC_ALL=C sed "s/no allowlist for the fabricated ABN ${canary_abn}\.//g" "$1" > "$scrubbed"
   grep -aFq \
     -e "$canary_abn" -e "$canary_abn_compact" \
-    -e "$canary_tfn" -e "$canary_tfn_compact" \
+    -e "$canary_tfn" -e "$canary_tfn_compact" -e "$canary_acct" \
     -e "$canary_aws" -e "$canary_dvc_client" -e "$canary_dvc_mobile" \
     -e "$canary_posthog" -e "$canary_ppk" "$scrubbed"
 }
@@ -429,6 +450,12 @@ run devcycle-client-sdk-key "$base" "$head_dvc_client" leak
 run devcycle-mobile-sdk-key "$base" "$head_dvc_mobile" leak
 run posthog-project-api-key "$base" "$head_posthog" leak
 run putty-private-key "$base" "$head_ppk" leak
+run au-tfn-camel-field "$base" "$head_tfn_camel" leak
+run au-tfn-snake-no "$base" "$head_tfn_snake_no" leak
+run au-tfn-csv-header "$base" "$head_tfn_csv" leak
+run au-abn-dotted "$base" "$head_abn_dotted" leak
+run au-acct-no-abbrev "$base" "$head_acct_no" leak
+run au-dot-boundary-clean "$base" "$head_dot_clean" pass
 CONFIG=$merge_l run merge-commit-config "$base_p" "$head_l" pass
 run push-adds-abn "$clean_d" "$head_d" leak push
 run push-nul-byte-after-abn "$base" "$head_nul" leak push
