@@ -7,13 +7,13 @@
 //! is, and remain in Python.
 mod support;
 
+use flate2::read::{DeflateDecoder, MultiGzDecoder};
 use release_policy::archives::{
     self, build_release_archives, build_release_archives_with, preflight,
 };
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use support::{Repo, cli, cli_env};
 
 fn checkout() -> &'static Path {
@@ -50,33 +50,19 @@ fn zip_files(path: &Path) -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-/// Decompress raw deflate data through gzip -d, which every CI image has.
 fn inflate(data: &[u8]) -> Vec<u8> {
-    let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
-    gz.extend_from_slice(data);
-    gz.extend_from_slice(&[0; 8]);
-    let mut child = std::process::Command::new("gzip")
-        .args(["-dc"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    std::thread::spawn(move || std::io::Write::write_all(&mut stdin, &gz));
     let mut out = Vec::new();
-    child.stdout.take().unwrap().read_to_end(&mut out).unwrap();
-    let _ = child.wait();
+    DeflateDecoder::new(data).read_to_end(&mut out).unwrap();
     out
 }
 
 fn gunzip(path: &Path) -> Vec<u8> {
-    Command::new("gzip")
-        .args(["-dc"])
-        .arg(path)
-        .output()
-        .unwrap()
-        .stdout
+    let raw = std::fs::read(path).unwrap();
+    let mut out = Vec::new();
+    MultiGzDecoder::new(raw.as_slice())
+        .read_to_end(&mut out)
+        .unwrap();
+    out
 }
 
 /// The ZIP central directory without the fields that depend on the zlib git
