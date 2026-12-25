@@ -20,14 +20,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Run only the CodeQL languages a pull request can affect; pushes to main,
-  # scheduled runs, manual runs and any diff failure scan all 3 languages.
+  # Run only the CodeQL languages a pull request can affect, falling back to
+  # the lightweight Actions scan on docs-only pull requests so the required
+  # CodeQL check always reports; pushes to main, scheduled runs, manual runs
+  # and any diff failure scan all 3 languages.
   changes:
     name: Detect changed languages
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      run: ${{ steps.detect.outputs.run }}
       languages: ${{ steps.detect.outputs.languages }}
     steps:
       - name: Check out source for pull request diff
@@ -50,10 +51,7 @@ jobs:
           set -euo pipefail
           all='["python","actions","rust"]'
           emit_all() {
-            {
-              echo "run=true"
-              echo "languages=$all"
-            } >> "$GITHUB_OUTPUT"
+            echo "languages=$all" >> "$GITHUB_OUTPUT"
             echo "CodeQL languages: python, actions, rust ($1)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           }
@@ -88,29 +86,25 @@ jobs:
             esac
           done < "$diff_file"
           langs=()
-          if (( py )); then langs+=('"python"'); fi
-          if (( actions )); then langs+=('"actions"'); fi
-          if (( rust )); then langs+=('"rust"'); fi
+          names=()
+          if (( py )); then langs+=('"python"'); names+=("python"); fi
+          if (( actions )); then langs+=('"actions"'); names+=("actions"); fi
+          if (( rust )); then langs+=('"rust"'); names+=("rust"); fi
           if [[ "${#langs[@]}" -eq 0 ]]; then
-            {
-              echo "run=false"
-              echo "languages=[]"
-            } >> "$GITHUB_OUTPUT"
-            echo "CodeQL skipped: no Python, Actions or Rust files changed." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            # Branch protection requires the CodeQL check on every pull request;
+            # run the lightweight Actions scan when no source language changed.
+            langs+=('"actions"')
+            names+=("actions (required-check fallback)")
           fi
           joined=$(IFS=,; printf '%s' "${langs[*]}")
-          {
-            echo "run=true"
-            echo "languages=[$joined]"
-          } >> "$GITHUB_OUTPUT"
-          echo "CodeQL languages: ${langs[*]//\"/}." >> "$GITHUB_STEP_SUMMARY"
+          echo "languages=[$joined]" >> "$GITHUB_OUTPUT"
+          echo "CodeQL languages: ${names[*]}." >> "$GITHUB_STEP_SUMMARY"
 
   analyze:
     timeout-minutes: 15
     name: Analyze (${{ matrix.language }})
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.run != 'false') }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -118,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ${{ fromJSON(needs.changes.result == 'success' && needs.changes.outputs.run == 'true' && needs.changes.outputs.languages != '' && needs.changes.outputs.languages != '[]' && needs.changes.outputs.languages || '["python","actions","rust"]') }}
+        language: ${{ fromJSON(needs.changes.result == 'success' && needs.changes.outputs.languages != '' && needs.changes.outputs.languages != '[]' && needs.changes.outputs.languages || '["python","actions","rust"]') }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,10 +132,9 @@ jobs:
 
   codeql-gates:
     # The one context branch protection requires from this workflow. It fails
-    # unless every selected job succeeded (and unselected pull-request analysis
-    # skipped cleanly), when a job in this file is missing from needs, or when a
-    # pull request removes a job without adding a "# removed-jobs: <job>"
-    # comment to this file.
+    # unless every job it needs succeeded, when a job in this file is missing
+    # from needs, or when a pull request removes a job without adding a
+    # "# removed-jobs: <job>" comment to this file.
     needs: [changes, analyze]
     if: always()
     runs-on: ubuntu-latest
@@ -158,40 +151,20 @@ jobs:
             /.github/
             /scripts/gates.sh
           sparse-checkout-cone-mode: false
-      - name: Require every job to be listed, kept and completed as selected
+      - name: Require every job to be listed, kept and successful
         env:
           EVENT_NAME: ${{ github.event_name }}
           RESULTS: ${{ toJSON(needs) }}
         shell: bash
         run: |
           set -euo pipefail
-          changes_result="$(jq -r '.changes.result // ""' <<< "$RESULTS")"
-          selected="$(jq -r '.changes.outputs.run // ""' <<< "$RESULTS")"
-          if [[ "$changes_result" != "success" ]] || [[ "$selected" != "true" && "$selected" != "false" ]]; then
-            echo "Change selection did not complete cleanly (result=$changes_result, run=$selected)." >&2
-            exit 1
-          fi
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
             if ! jq -e '(.changes.outputs.languages | fromjson? | sort) == ["actions","python","rust"]' <<< "$RESULTS" >/dev/null; then
               echo "Non-pull-request runs must scan every language." >&2
               exit 1
             fi
           fi
-          expected="success"
-          if [[ "$selected" == "false" ]]; then
-            expected="skipped"
-          fi
-          if ! jq -e --arg exp "$expected" '
-            to_entries | all(
-              (.key == "changes" and .value.result == "success") or
-              (.key == "analyze" and .value.result == $exp) or
-              (.key != "changes" and .key != "analyze" and .value.result == "success")
-            )
-          ' <<< "$RESULTS" >/dev/null; then
-            echo "One or more required CodeQL jobs did not match expected results (analyze expected '$expected')." >&2
-            exit 1
-          fi
           unset RELEASE_POLICY_BIN
           . scripts/gates.sh
           rp="$(release_policy_bin)"
-          "$rp" check-gates .github/workflows/codeql.yml codeql-gates --no-results
+          "$rp" check-gates .github/workflows/codeql.yml codeql-gates
