@@ -1844,7 +1844,7 @@ fn verifier_rules(
          "stdout": "", "stderr": "", "code": 0, "files": {"pkg-1.2.3.tar.gz": String::from_utf8(asset.to_vec()).unwrap()}},
         rule(&["attestation", "verify", "pkg-1.2.3.tar.gz", "--repo", "ryanduguid/example", "--signer-workflow",
                "ryanduguid/release-policy/.github/workflows/release-python.yml", "--signer-digest", SHA,
-               "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--predicate-type",
+               "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--deny-self-hosted-runners", "--predicate-type",
                "https://slsa.dev/provenance/v1", "--format", "json"], &verified.to_string(), "", 0),
     ])
 }
@@ -2685,7 +2685,7 @@ fn one_warning_audit() -> (Value, Value) {
             rule(
                 &["attestation", "verify", asset, "--repo", &repository, "--signer-workflow",
                   &format!("ryanduguid/release-policy/.github/workflows/{signer}"), "--signer-digest", evidence,
-                  "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--predicate-type",
+                  "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--deny-self-hosted-runners", "--predicate-type",
                   cc::SLSA_PROVENANCE, "--format", "json"],
                 &verified.to_string(),
                 "",

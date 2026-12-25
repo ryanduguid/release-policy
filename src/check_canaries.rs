@@ -1618,6 +1618,7 @@ impl Live for GhCli {
                 &source_ref,
                 "--source-digest",
                 &canary.evidence.head_sha,
+                "--deny-self-hosted-runners",
                 "--predicate-type",
                 SLSA_PROVENANCE,
                 "--format",

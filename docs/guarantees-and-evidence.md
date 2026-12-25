@@ -177,7 +177,8 @@ downloads the release's `.tar.gz` asset (for a binary release, its
 `SHA256SUMS`) and compares its SHA-256 with the digest GitHub reports, then runs
 `gh attestation verify` with the signer workflow and the recorded policy pin as
 `--signer-digest`, the tag as `--source-ref` and the commit as
-`--source-digest`. The verified certificate must name exactly the recorded run.
+`--source-digest`, refusing an attestation from a self-hosted runner. The
+verified certificate must name exactly the recorded run.
 The archive and skills releases are signed by `publish-archives.yml`, binary
 releases by `release-binary.yml` and Python releases by `release-python.yml`.
 The same audit reads the published releases and requires the newest release in

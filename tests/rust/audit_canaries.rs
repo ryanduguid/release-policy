@@ -1139,7 +1139,8 @@ fn cli_audit_binary_canaries_end_to_end() {
                 "--source-ref", "refs/tags/v1.2.3",
                 "--source-digest", &sha3,
                 "--signer-workflow", SIGNER_WORKFLOW,
-                "--signer-digest", &sha2
+                "--signer-digest", &sha2,
+                "--deny-self-hosted-runners"
             ],
             "Verified checksum manifest provenance\n",
             "",
@@ -1163,7 +1164,8 @@ fn cli_audit_binary_canaries_end_to_end() {
                 "--source-ref", "refs/tags/v1.2.3",
                 "--source-digest", &sha3,
                 "--signer-workflow", SIGNER_WORKFLOW,
-                "--signer-digest", &sha2
+                "--signer-digest", &sha2,
+                "--deny-self-hosted-runners"
             ],
             "",
             "",
