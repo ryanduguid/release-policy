@@ -13,6 +13,7 @@ use crate::common::{SHA, repr_list, run, sha256};
 use crate::pyjson::{self, Dump, Json, field, text};
 use crate::{Result, git_revision, py, verify_skills};
 use regex::Regex;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -391,6 +392,114 @@ pub fn head_date(root: &Path) -> Result<String> {
     Ok(py::prefix_chars(&stdout, 10).to_owned())
 }
 
+struct SubjectHistory {
+    ancestors: HashSet<String>,
+    tags: Option<HashMap<String, String>>,
+}
+
+fn load_tags(root: &Path) -> Result<HashMap<String, String>> {
+    let out = run(root, "git", &["show-ref", "--tags", "-d"])?;
+    let stdout = py::decode_utf8(&out.stdout).map_err(|e| e.to_string())?;
+    let stdout = py::universal_newlines(&stdout);
+    let mut tags = HashMap::new();
+    if !out.status.success() {
+        if out.status.code() != Some(1) || !stdout.is_empty() {
+            return Err("failed to read tags in this checkout".into());
+        }
+        return Ok(tags);
+    }
+    for line in stdout.split('\n').map(py::strip).filter(|l| !l.is_empty()) {
+        if let Some((oid, refname)) = line.split_once(' ')
+            && let Some(name) = refname.strip_prefix("refs/tags/")
+        {
+            if let Some(base) = name.strip_suffix("^{}") {
+                tags.insert(base.to_owned(), oid.to_owned());
+            } else {
+                tags.entry(name.to_owned())
+                    .or_insert_with(|| oid.to_owned());
+            }
+        }
+    }
+    Ok(tags)
+}
+
+impl SubjectHistory {
+    fn load(root: &Path) -> Result<Self> {
+        let (ok, stdout) = git(root, &["rev-list", "HEAD"])?;
+        if !ok {
+            return Err("failed to read commit history in this checkout".into());
+        }
+        let ancestors = stdout
+            .split('\n')
+            .map(py::strip)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Ok(Self {
+            ancestors,
+            tags: None,
+        })
+    }
+
+    fn require_subject_commit(&mut self, root: &Path, review: &Review) -> Result<()> {
+        let label = format!("verdict {} subject", review.id);
+        if !self.ancestors.contains(&review.commit) {
+            if !git(
+                root,
+                &["cat-file", "-e", &format!("{}^{{commit}}", review.commit)],
+            )?
+            .0
+            {
+                return Err(format!(
+                    "{label}.commit is not present in this checkout; fetch the full history"
+                ));
+            }
+            return Err(format!(
+                "{label}.commit is not an ancestor of the checked-out commit"
+            ));
+        }
+        let Some(release) = &review.release else {
+            return Ok(());
+        };
+        let tags = match &mut self.tags {
+            Some(loaded) => loaded,
+            None => self.tags.insert(load_tags(root)?),
+        };
+        match tags.get(release) {
+            None => Err(format!(
+                "{label}.release tag {release} is not present in this checkout; fetch tags"
+            )),
+            Some(target) if target == &review.commit => Ok(()),
+            // A mismatch may be a non-commit tag (blob/tree) or another commit;
+            // fall back to `^{commit}` so the exact error message matches.
+            Some(_) => check_release_tag(root, &label, release, &review.commit),
+        }
+    }
+}
+
+fn check_release_tag(root: &Path, label: &str, release: &str, commit: &str) -> Result<()> {
+    let (ok, stdout) = git(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/tags/{release}^{{commit}}"),
+        ],
+    )?;
+    if !ok {
+        return Err(format!(
+            "{label}.release tag {release} is not present in this checkout; fetch tags"
+        ));
+    }
+    if py::strip(&stdout) != commit {
+        return Err(format!(
+            "{label}.release tag {release} points at another commit"
+        ));
+    }
+    Ok(())
+}
+
 pub fn require_subject_commit(root: &Path, review: &Review) -> Result<()> {
     let label = format!("verdict {} subject", review.id);
     if !git(
@@ -416,26 +525,7 @@ pub fn require_subject_commit(root: &Path, review: &Review) -> Result<()> {
     let Some(release) = &review.release else {
         return Ok(());
     };
-    let (ok, stdout) = git(
-        root,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("refs/tags/{release}^{{commit}}"),
-        ],
-    )?;
-    if !ok {
-        return Err(format!(
-            "{label}.release tag {release} is not present in this checkout; fetch tags"
-        ));
-    }
-    if py::strip(&stdout) != review.commit {
-        return Err(format!(
-            "{label}.release tag {release} points at another commit"
-        ));
-    }
-    Ok(())
+    check_release_tag(root, &label, release, &review.commit)
 }
 
 fn section<'a>(lines: &[&'a str], heading: &str) -> Vec<&'a str> {
@@ -938,12 +1028,17 @@ pub fn check_consumer(root: &Path, base: Option<&str>) -> Result<String> {
     let document = load_index_document(&crate::common::read_bytes(&path)?, "review index")?;
     let reviews = parse_index(&document)?;
     let mut questions = Vec::new();
+    let mut history: Option<SubjectHistory> = None;
     for review in &reviews {
         require_not_after(&review.date, &bound, &format!("review {} date", review.id))?;
         for question in check_verdict(root, review)? {
             questions.push((review.id.clone(), question));
         }
-        require_subject_commit(root, review)?;
+        let history = match &mut history {
+            Some(loaded) => loaded,
+            None => history.insert(SubjectHistory::load(root)?),
+        };
+        history.require_subject_commit(root, review)?;
     }
     let label = "known-unknowns register";
     let path = verify_skills::require_tracked_regular_file(root, KNOWN_UNKNOWNS_PATH, label)?;

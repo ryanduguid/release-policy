@@ -528,6 +528,82 @@ fn subject_commit_and_release_are_resolved_in_git() {
     c.check().unwrap();
 }
 
+#[test]
+fn preloaded_history_handles_annotated_lightweight_non_commit_and_empty_tags() {
+    let mut c = Consumer::new();
+    let head = c.head.clone();
+    let orphan = c.repo.git(&["commit-tree", "HEAD^{tree}", "-m", "orphan"]);
+    let blob = c.repo.git(&["rev-parse", "HEAD:README.md"]);
+    c.repo
+        .git(&["tag", "-a", "pkg/v1.0.0", "-m", "annotated head"]);
+    c.repo
+        .git(&["tag", "-a", "pkg/v2.0.0", "-m", "annotated orphan", &orphan]);
+    c.repo.git(&["tag", "pkg/v3.0.0", &blob]);
+    c.repo
+        .git(&["tag", "-a", "pkg/v4.0.0", "-m", "annotated blob", &blob]);
+    for release in ["v1.2.3", "pkg/v1.0.0"] {
+        c.entry_overrides =
+            json!({"subject": {"commit": head, "release": release, "repository": "o/n"}});
+        c.install();
+        c.check().unwrap();
+    }
+    for (release, fragment) in [
+        ("pkg/v2.0.0", "points at another commit"),
+        ("pkg/v3.0.0", "is not present in this checkout; fetch tags"),
+        ("pkg/v4.0.0", "is not present in this checkout; fetch tags"),
+    ] {
+        c.entry_overrides =
+            json!({"subject": {"commit": head, "release": release, "repository": "o/n"}});
+        c.install();
+        c.refused(fragment);
+    }
+    // Verify direct require_subject_commit preserves exact behaviour too.
+    let parsed = reviews::parse_index(
+        &reviews::load_index_document(
+            &std::fs::read(c.repo.path("reviews/index.json")).unwrap(),
+            "review index",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        reviews::require_subject_commit(c.repo.root(), &parsed[0])
+            .unwrap_err()
+            .contains("is not present in this checkout; fetch tags")
+    );
+    let mut matching_release = parsed[0].clone();
+    matching_release.release = Some("v1.2.3".into());
+    reviews::require_subject_commit(c.repo.root(), &matching_release).unwrap();
+    let mut no_release = parsed[0].clone();
+    no_release.release = None;
+    reviews::require_subject_commit(c.repo.root(), &no_release).unwrap();
+    no_release.commit = "1".repeat(40);
+    assert!(
+        reviews::require_subject_commit(c.repo.root(), &no_release)
+            .unwrap_err()
+            .contains("is not present in this checkout")
+    );
+    no_release.commit = orphan;
+    assert!(
+        reviews::require_subject_commit(c.repo.root(), &no_release)
+            .unwrap_err()
+            .contains("not an ancestor of the checked-out")
+    );
+
+    // Repo with zero tags: null release succeeds, named release fails cleanly.
+    let mut empty = Consumer::new();
+    empty.repo.git(&["tag", "-d", "v1.2.3"]);
+    let empty_head = empty.head.clone();
+    empty.entry_overrides =
+        json!({"subject": {"commit": empty_head, "release": null, "repository": "o/n"}});
+    empty.install();
+    empty.check().unwrap();
+    empty.entry_overrides =
+        json!({"subject": {"commit": empty_head, "release": "v1.2.3", "repository": "o/n"}});
+    empty.install();
+    empty.refused("is not present in this checkout; fetch tags");
+}
+
 fn later_entry(c: &Consumer) -> Value {
     let mut later = c.entry(LATER_ID, "ACCEPT");
     later["supersedes"] = json!(REVIEW_ID);
@@ -1036,20 +1112,20 @@ fn an_unvalidated_index_is_refused_before_the_append_only_check() {
 #[test]
 fn undecodable_git_output_fails_each_subject_check_closed() {
     use std::os::unix::fs::PermissionsExt;
-    let c = Consumer::new();
+    let mut c = Consumer::new();
     c.install();
     let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
         .map(|dir| dir.join("git"))
         .find(|candidate| candidate.is_file())
         .unwrap();
     // A git that answers the call named in FAKE_GIT_UNDECODABLE with a byte
-    // UTF-8 cannot decode, and passes every other call to the real git.
+    // UTF-8 cannot decode, or fails show-ref when FAKE_GIT_SHOW_REF_FAIL=1.
     let bin = tempfile::tempdir().unwrap();
     let script = bin.path().join("git");
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\ncase \"$*\" in\n  \"$FAKE_GIT_UNDECODABLE\"*) printf '\\377'; exit 0 ;;\nesac\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nif [ \"$FAKE_GIT_SHOW_REF_FAIL\" = 1 ]; then\n  case \"$*\" in \"show-ref --tags -d\"*) exit 128 ;; esac\nfi\nif [ \"$FAKE_GIT_REV_LIST_FAIL\" = 1 ]; then\n  case \"$*\" in \"rev-list HEAD\"*) exit 128 ;; esac\nfi\ncase \"$*\" in\n  \"$FAKE_GIT_UNDECODABLE\"*) printf '\\377'; exit 0 ;;\nesac\nexec '{}' \"$@\"\n",
             real.display()
         ),
     )
@@ -1071,11 +1147,7 @@ fn undecodable_git_output_fails_each_subject_check_closed() {
     };
     let passing = run("no such call");
     assert_eq!(passing.code, 0, "{}", passing.stderr);
-    for call in [
-        "cat-file -e",
-        "merge-base --is-ancestor",
-        "rev-parse --verify --quiet",
-    ] {
+    for call in ["rev-list HEAD", "show-ref --tags -d"] {
         let out = run(call);
         assert_eq!(out.code, 1, "{call}");
         assert_eq!(
@@ -1084,4 +1156,35 @@ fn undecodable_git_output_fails_each_subject_check_closed() {
             "{call}"
         );
     }
+    let show_ref_err = support::cli_env(
+        c.repo.root(),
+        &["check-reviews"],
+        "",
+        &[("PATH", &path), ("FAKE_GIT_SHOW_REF_FAIL", "1")],
+    );
+    assert_eq!(show_ref_err.code, 1);
+    assert_eq!(
+        show_ref_err.stderr,
+        "check_reviews: failed to read tags in this checkout\n"
+    );
+    let rev_list_err = support::cli_env(
+        c.repo.root(),
+        &["check-reviews"],
+        "",
+        &[("PATH", &path), ("FAKE_GIT_REV_LIST_FAIL", "1")],
+    );
+    assert_eq!(rev_list_err.code, 1);
+    assert_eq!(
+        rev_list_err.stderr,
+        "check_reviews: failed to read commit history in this checkout\n"
+    );
+    c.entry_overrides =
+        json!({"subject": {"commit": "1".repeat(40), "release": null, "repository": "o/n"}});
+    c.install();
+    let missing_out = run("cat-file -e");
+    assert_eq!(missing_out.code, 1);
+    assert_eq!(
+        missing_out.stderr,
+        "check_reviews: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte\n"
+    );
 }
