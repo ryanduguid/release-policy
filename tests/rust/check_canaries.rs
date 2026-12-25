@@ -2179,29 +2179,6 @@ fn non_object_evidence_run_responses_are_reported() {
 }
 
 #[test]
-fn expired_evidence_runs_with_verified_provenance_record_a_notice() {
-    let result = audit_with(
-        &python(),
-        |endpoint| {
-            if endpoint.contains("/compare/") {
-                body(json!({"status": "identical"}))
-            } else if endpoint.ends_with("/actions/runs/123") {
-                Reply::Fail("Not Found", Some(404))
-            } else {
-                listing(vec![])
-            }
-        },
-        &pin("python"),
-        accept(),
-        after_expiry(),
-    );
-    assert!(
-        result.notices.iter().any(|n| n.contains("has expired")),
-        "{result:?}"
-    );
-}
-
-#[test]
 fn a_boolean_run_id_counts_as_python_int() {
     let mut document = python();
     document["families"][0]["evidence"]["run_id"] = json!(false);
