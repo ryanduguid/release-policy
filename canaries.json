@@ -16,7 +16,7 @@
       "workflow_path": ".github/workflows/release-accounting-excel-toolkit.yml"
     },
     {
-      "current_policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "932df0be224c36926c7d64c4308380f1be76194d",
         "policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
@@ -45,7 +45,7 @@
       "workflow_path": ".github/workflows/release-aus-accounting-mcp.yml"
     },
     {
-      "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "42fafbb29ed18520f0d84dbc7fb8b990062b68fa",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
@@ -59,7 +59,7 @@
       "workflow_path": ".github/workflows/release.yml"
     },
     {
-      "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "5d625a67eac5dc33ac2b27b1b18c498e1a9e213f",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
