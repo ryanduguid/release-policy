@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use super::capture::{FetchFn, ScanFn, collect, pr_metadata};
+use super::capture::{FetchFn, ScanFn, SyncFetchFn, collect, collect_parallel, pr_metadata};
 use super::http::HttpClient;
 use super::policy::{validate_policy, verify_snapshot};
 use super::publish::{assess_report, render_summary};
@@ -178,17 +178,17 @@ pub fn public_identity(
     Ok(Value::Object(bound))
 }
 
-/// Freeze immutable public PR context with `central_public_report_v1` report-only capability.
-pub fn capture(
+fn capture_with(
     opts: &PublicCaptureOptions<'_>,
     fetch: &mut FetchFn<'_>,
     scan: &mut ScanFn<'_>,
+    collect_fn: impl FnOnce(&mut FetchFn<'_>, &str, i64, &str, &Value) -> Result<Value, ReviewError>,
 ) -> Result<Value, ReviewError> {
     let caller = caller_context()?;
     let (repo, number) = parse_url(opts.url)?;
     let initial = public_identity(fetch, &repo, number)?;
     let canonical = field_str(&initial, "repository")?;
-    let mut snap = collect(fetch, canonical, number, opts.policy_sha, opts.policy)?;
+    let mut snap = collect_fn(fetch, canonical, number, opts.policy_sha, opts.policy)?;
     let rechecked = public_identity(fetch, canonical, number)?;
     let same = initial == rechecked
         && snap.get("head") == initial.get("head")
@@ -213,6 +213,27 @@ pub fn capture(
         opts.betterleaks_config,
     )?;
     Ok(snap)
+}
+
+/// Freeze immutable public PR context with `central_public_report_v1` report-only capability.
+pub fn capture(
+    opts: &PublicCaptureOptions<'_>,
+    fetch: &mut FetchFn<'_>,
+    scan: &mut ScanFn<'_>,
+) -> Result<Value, ReviewError> {
+    capture_with(opts, fetch, scan, collect)
+}
+
+/// Parallel variant of `capture` backed by a thread-safe `SyncFetchFn`.
+pub fn capture_parallel(
+    opts: &PublicCaptureOptions<'_>,
+    fetch: &SyncFetchFn<'_>,
+    scan: &mut ScanFn<'_>,
+) -> Result<Value, ReviewError> {
+    let mut serial = |path: &str| fetch(path);
+    capture_with(opts, &mut serial, scan, |_, r, n, ps, p| {
+        collect_parallel(fetch, r, n, ps, p)
+    })
 }
 
 /// Re-verify central report capability, snapshot integrity, caller and live public PR identity.
@@ -288,11 +309,15 @@ pub fn summary(
     Ok(lines.join("\n"))
 }
 
-/// Execute `release-policy pr-review public <gate|capture|summary>`.
-pub fn run_public(
+fn run_public_with(
     opts: &PublicCliOptions<'_>,
     fetch: &mut FetchFn<'_>,
     scan: &mut ScanFn<'_>,
+    capture_fn: impl FnOnce(
+        &PublicCaptureOptions<'_>,
+        &mut FetchFn<'_>,
+        &mut ScanFn<'_>,
+    ) -> Result<Value, ReviewError>,
 ) -> Result<(), ReviewError> {
     require(opts.mode == MODE, "unknown_review_mode")?;
     caller_context()?;
@@ -314,7 +339,7 @@ pub fn run_public(
                 gitleaks_rules: opts.gitleaks_rules,
                 betterleaks_config: opts.betterleaks_config,
             };
-            let snap = capture(&cap_opts, fetch, scan)?;
+            let snap = capture_fn(&cap_opts, fetch, scan)?;
             write_json(opts.snapshot_path, &snap)
         }
         PublicCommandKind::Summary => {
@@ -329,4 +354,25 @@ pub fn run_public(
             write_text_file(Path::new(&summary_path), &text, false)
         }
     }
+}
+
+/// Execute `release-policy pr-review public <gate|capture|summary>`.
+pub fn run_public(
+    opts: &PublicCliOptions<'_>,
+    fetch: &mut FetchFn<'_>,
+    scan: &mut ScanFn<'_>,
+) -> Result<(), ReviewError> {
+    run_public_with(opts, fetch, scan, capture)
+}
+
+/// Parallel variant of `run_public` backed by a thread-safe `SyncFetchFn`.
+pub fn run_public_parallel(
+    opts: &PublicCliOptions<'_>,
+    fetch: &SyncFetchFn<'_>,
+    scan: &mut ScanFn<'_>,
+) -> Result<(), ReviewError> {
+    let mut serial = |path: &str| fetch(path);
+    run_public_with(opts, &mut serial, scan, |o, _, s| {
+        capture_parallel(o, fetch, s)
+    })
 }

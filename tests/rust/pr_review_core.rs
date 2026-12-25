@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use release_policy::common::{sha256, text_bytes};
 use release_policy::pr_review::capture::{
-    CaptureOptions, capture_disposition, collect, file_content, identity, percent_encode_path,
-    pr_metadata, resolve_event, run_capture,
+    CaptureOptions, capture_disposition, collect, collect_parallel, file_content, identity,
+    percent_encode_path, pr_metadata, resolve_event, run_capture, run_capture_parallel,
 };
 use release_policy::pr_review::gitleaks_v2::translate;
 use release_policy::pr_review::http::{HttpClient, percent_decode, validate_api_url};
@@ -3516,4 +3516,310 @@ fn frozen_python_parity_capture_publish_fail() {
         bad_override.stderr,
         "Independent PR review failed: untrusted_api_origin\n"
     );
+}
+
+#[test]
+fn chunks_accounts_exact_multibyte_utf8_bytes_incrementally() {
+    let files: Vec<Value> = (0..5)
+        .map(|i| {
+            json!({
+                "path": format!("f{i}.py"),
+                "old_path": format!("f{i}.py"),
+                "status": "modified",
+                "patch": format!("@@ -1 +1 @@\n-a\n+β🙂{i}"),
+                "before": "a\n",
+                "after": format!("β🙂{i}\n"),
+            })
+        })
+        .collect();
+    let snap = json!({ "files": files });
+    let policy = load_policy();
+    let two_bytes = canonical(&Value::Array(files[..2].to_vec())).unwrap().len();
+    let mut exact_policy = policy.clone();
+    exact_policy["chunk_bytes"] = json!(two_bytes);
+    assert_eq!(
+        chunks(&snap, &exact_policy).unwrap(),
+        vec![
+            files[..2].to_vec(),
+            files[2..4].to_vec(),
+            files[4..].to_vec()
+        ]
+    );
+    let mut tight_policy = policy.clone();
+    tight_policy["chunk_bytes"] = json!(two_bytes - 1);
+    assert_eq!(
+        chunks(&snap, &tight_policy).unwrap(),
+        files.iter().cloned().map(|f| vec![f]).collect::<Vec<_>>()
+    );
+    let total_bytes = canonical(&Value::Array(files.clone())).unwrap().len();
+    let mut one_policy = policy;
+    one_policy["chunk_bytes"] = json!(total_bytes);
+    assert_eq!(chunks(&snap, &one_policy).unwrap(), vec![files]);
+}
+
+#[test]
+fn http_client_reuses_keep_alive_connection_and_handles_faults() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}/", listener.local_addr().unwrap());
+    let accepts = Arc::new(Mutex::new(0usize));
+    let accepts_srv = Arc::clone(&accepts);
+    let server = thread::spawn(move || {
+        let mut req_idx = 0usize;
+        while req_idx < 6 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            *accepts_srv.lock().unwrap() += 1;
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            loop {
+                let mut header = Vec::new();
+                let mut byte = [0u8; 1];
+                while !header.ends_with(b"\r\n\r\n") {
+                    match stream.read(&mut byte) {
+                        Ok(1) => header.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                if !header.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+                req_idx += 1;
+                match req_idx {
+                    1..=3 => {
+                        let body = format!(r#"{{"n":{req_idx}}}"#);
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",
+                            body.len()
+                        );
+                        stream.write_all(resp.as_bytes()).unwrap();
+                    }
+                    4 => {
+                        stream
+                            .write_all(
+                                b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\nLocation: https://evil.example/\r\nConnection: keep-alive\r\n\r\n",
+                            )
+                            .unwrap();
+                    }
+                    5 => {
+                        let body = br#"{"message":"unavailable"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                            body.len()
+                        );
+                        stream.write_all(resp.as_bytes()).unwrap();
+                        stream.write_all(body).unwrap();
+                    }
+                    _ => {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    let client = HttpClient::loopback_github(&origin, Duration::from_secs(5)).unwrap();
+    for expected in 1..=3 {
+        assert_eq!(
+            client
+                .request_json(&client.github_url("ok"), "", None, None)
+                .unwrap(),
+            json!({ "n": expected })
+        );
+    }
+    assert_eq!(
+        client
+            .request_json(&client.github_url("redir"), "", None, None)
+            .unwrap_err()
+            .code(),
+        "http_redirect_refused"
+    );
+    let mut logged = String::new();
+    assert_eq!(
+        client
+            .request_json_with_stderr(&client.github_url("err"), "k", None, None, &mut |s| logged
+                .push_str(s),)
+            .unwrap_err()
+            .code(),
+        "http_503"
+    );
+    assert!(logged.contains("unavailable"));
+    assert_eq!(*accepts.lock().unwrap(), 1);
+    assert_eq!(
+        client
+            .request_json(&client.github_url("drop"), "", None, None)
+            .unwrap_err()
+            .code(),
+        "api_transport_or_json_error"
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn collect_parallel_matches_serial_order_and_propagates_earliest_error() {
+    let policy = load_policy();
+    let psha = policy_sha();
+    let mb = merge_base();
+    let hd = head();
+    let make_files = |n: usize| -> (Vec<Value>, std::collections::HashMap<String, Value>) {
+        let mut entries = Vec::with_capacity(n);
+        let mut contents = std::collections::HashMap::new();
+        for i in (0..n).rev() {
+            let name = format!("src/f{i:02}.txt");
+            let before = format!("a\nold{i}\n");
+            let after = format!("a\nnew{i}\n");
+            let patch = format!("@@ -1,2 +1,2 @@\n a\n-old{i}\n+new{i}");
+            entries.push(json!({
+                "filename": name,
+                "status": "modified",
+                "additions": 1,
+                "deletions": 1,
+                "patch": patch,
+            }));
+            for (sha, text) in [(&mb, before), (&hd, after)] {
+                let raw = text.as_bytes();
+                contents.insert(
+                    format!("repos/{REPO}/contents/{name}?ref={sha}"),
+                    json!({
+                        "type": "file",
+                        "encoding": "base64",
+                        "size": raw.len(),
+                        "content": encode_base64(raw),
+                    }),
+                );
+            }
+        }
+        (entries, contents)
+    };
+    for count in [1usize, 16usize] {
+        let (entries, contents) = make_files(count);
+        let mut meta = metadata();
+        meta["changed_files"] = json!(count);
+        let sync_fetch = |path: &str| -> Result<Value, ReviewError> {
+            if path == format!("repos/{REPO}/pulls/{PR}") {
+                return Ok(meta.clone());
+            }
+            if path == format!("repos/{REPO}/pulls/{PR}/files?per_page=100&page=1") {
+                return Ok(Value::Array(entries.clone()));
+            }
+            if path.contains("/compare/") {
+                return Ok(json!({ "merge_base_commit": { "sha": mb } }));
+            }
+            contents
+                .get(path)
+                .cloned()
+                .ok_or_else(|| ReviewError::new("http_404"))
+        };
+        let mut serial_fetch = |path: &str| sync_fetch(path);
+        let serial_snap = collect(&mut serial_fetch, REPO, PR, &psha, &policy).unwrap();
+        let par_snap = collect_parallel(&sync_fetch, REPO, PR, &psha, &policy).unwrap();
+        assert_eq!(par_snap["files"], serial_snap["files"]);
+        assert_eq!(par_snap["context_hash"], serial_snap["context_hash"]);
+    }
+
+    // Fail-fast and deterministic earliest-index error precedence.
+    let (entries, contents) = make_files(12);
+    let mut meta = metadata();
+    meta["changed_files"] = json!(12);
+    let err_fetch = |path: &str| -> Result<Value, ReviewError> {
+        if path == format!("repos/{REPO}/pulls/{PR}") {
+            return Ok(meta.clone());
+        }
+        if path == format!("repos/{REPO}/pulls/{PR}/files?per_page=100&page=1") {
+            return Ok(Value::Array(entries.clone()));
+        }
+        if path.contains("/compare/") {
+            return Ok(json!({ "merge_base_commit": { "sha": mb } }));
+        }
+        if path.contains("src/f03.txt") {
+            thread::sleep(Duration::from_millis(20));
+            return Err(ReviewError::new("http_503"));
+        }
+        if path.contains("src/f05.txt") {
+            return Err(ReviewError::new("http_500"));
+        }
+        contents
+            .get(path)
+            .cloned()
+            .ok_or_else(|| ReviewError::new("http_404"))
+    };
+    assert_eq!(
+        collect_parallel(&err_fetch, REPO, PR, &psha, &policy)
+            .unwrap_err()
+            .code(),
+        "http_503"
+    );
+
+    // run_capture_parallel covers the parallel capture entrypoint directly.
+    let dir = tempdir();
+    let policy_path = dir.path().join("policy.json");
+    let snap_path = dir.path().join("snapshot.json");
+    write_json(&policy_path, &policy).unwrap();
+    let opts = CaptureOptions {
+        policy_path: &policy_path,
+        policy_sha: &psha,
+        snapshot_path: &snap_path,
+        repo: REPO,
+        pr: Some(PR),
+        betterleaks: "betterleaks",
+        gitleaks_rules: Path::new("rules"),
+        betterleaks_config: Path::new("cfg"),
+        publish_pending: false,
+    };
+    let (single, single_contents) = make_files(1);
+    let mut single_meta = metadata();
+    single_meta["changed_files"] = json!(1);
+    let cap_fetch = |path: &str| -> Result<Value, ReviewError> {
+        if path == format!("repos/{REPO}/pulls/{PR}") {
+            return Ok(single_meta.clone());
+        }
+        if path == format!("repos/{REPO}/pulls/{PR}/files?per_page=100&page=1") {
+            return Ok(Value::Array(single.clone()));
+        }
+        if path.contains("/compare/") {
+            return Ok(json!({ "merge_base_commit": { "sha": mb } }));
+        }
+        single_contents
+            .get(path)
+            .cloned()
+            .ok_or_else(|| ReviewError::new("http_404"))
+    };
+    let mut no_post = |_: &str, _: &Value| Err(ReviewError::new("unexpected_post"));
+    let mut no_scan = |_: &Value, _: &str, _: &Path, _: &Path| Ok(());
+    with_env(&[("GITHUB_RUN_ATTEMPT", Some("1"))], || {
+        run_capture_parallel(&opts, &cap_fetch, &mut no_post, &mut no_scan).unwrap();
+    });
+    assert!(snap_path.exists());
+}
+
+#[test]
+#[should_panic(expected = "boom")]
+fn collect_parallel_propagates_worker_panic() {
+    let policy = load_policy();
+    let psha = policy_sha();
+    let mb = merge_base();
+    let mut meta = metadata();
+    meta["changed_files"] = json!(2);
+    let entries: Vec<Value> = (0..2)
+        .map(|i| {
+            json!({
+                "filename": format!("src/p{i}.txt"),
+                "status": "modified",
+                "additions": 1,
+                "deletions": 1,
+                "patch": "@@ -1 +1 @@\n-old\n+new",
+            })
+        })
+        .collect();
+    let panicking_fetch = |path: &str| -> Result<Value, ReviewError> {
+        if path == format!("repos/{REPO}/pulls/{PR}") {
+            return Ok(meta.clone());
+        }
+        if path == format!("repos/{REPO}/pulls/{PR}/files?per_page=100&page=1") {
+            return Ok(Value::Array(entries.clone()));
+        }
+        if path.contains("/compare/") {
+            return Ok(json!({ "merge_base_commit": { "sha": mb } }));
+        }
+        panic!("boom");
+    };
+    let _ = collect_parallel(&panicking_fetch, REPO, PR, &psha, &policy);
 }

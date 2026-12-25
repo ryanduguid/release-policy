@@ -22,29 +22,36 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(240);
 pub struct HttpClient {
     github_origin: String,
     anthropic_origin: Option<String>,
-    https_only: bool,
-    timeout: Duration,
+    agent: Agent,
 }
 
 impl HttpClient {
-    pub fn production() -> Self {
+    fn new(
+        github_origin: String,
+        anthropic_origin: Option<String>,
+        https_only: bool,
+        timeout: Duration,
+    ) -> Self {
         Self {
-            github_origin: GITHUB_API.to_owned(),
-            anthropic_origin: Some(ANTHROPIC_API.to_owned()),
-            https_only: true,
-            timeout: DEFAULT_TIMEOUT,
+            github_origin,
+            anthropic_origin,
+            agent: build_agent(https_only, timeout),
         }
+    }
+
+    pub fn production() -> Self {
+        Self::new(
+            GITHUB_API.to_owned(),
+            Some(ANTHROPIC_API.to_owned()),
+            true,
+            DEFAULT_TIMEOUT,
+        )
     }
 
     /// Loopback-only GitHub client for CLI integration and differential parity tests.
     pub fn loopback_github(github_origin: &str, timeout: Duration) -> Result<Self, ReviewError> {
         let gh = normalise_loopback_origin(github_origin)?;
-        Ok(Self {
-            github_origin: gh,
-            anthropic_origin: None,
-            https_only: false,
-            timeout,
-        })
+        Ok(Self::new(gh, None, false, timeout))
     }
 
     /// Loopback-only dual-origin client for local integration tests.
@@ -56,12 +63,7 @@ impl HttpClient {
         let gh = normalise_loopback_origin(github_origin)?;
         let an = normalise_loopback_origin(anthropic_origin)?;
         require(!gh.starts_with(&an), "untrusted_api_origin")?;
-        Ok(Self {
-            github_origin: gh,
-            anthropic_origin: Some(an),
-            https_only: false,
-            timeout,
-        })
+        Ok(Self::new(gh, Some(an), false, timeout))
     }
 
     pub fn github_url(&self, path: &str) -> String {
@@ -95,23 +97,22 @@ impl HttpClient {
     ) -> Result<Value, ReviewError> {
         let is_anthropic =
             validate_api_url(url, &self.github_origin, self.anthropic_origin.as_deref())?;
-        let agent = self.build_agent();
-        let response = send_request(&agent, url, is_anthropic, key, payload)?;
+        let response = send_request(&self.agent, url, is_anthropic, key, payload)?;
         handle_response(response, is_anthropic, key, observer, stderr)
     }
+}
 
-    fn build_agent(&self) -> Agent {
-        Agent::config_builder()
-            .https_only(self.https_only)
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .http_status_as_error(false)
-            .accept_encoding(ureq::config::AutoHeaderValue::None)
-            .user_agent(ureq::config::AutoHeaderValue::None)
-            .timeout_global(Some(self.timeout))
-            .build()
-            .new_agent()
-    }
+fn build_agent(https_only: bool, timeout: Duration) -> Agent {
+    Agent::config_builder()
+        .https_only(https_only)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .http_status_as_error(false)
+        .accept_encoding(ureq::config::AutoHeaderValue::None)
+        .user_agent(ureq::config::AutoHeaderValue::None)
+        .timeout_global(Some(timeout))
+        .build()
+        .new_agent()
 }
 
 fn normalise_loopback_origin(origin: &str) -> Result<String, ReviewError> {

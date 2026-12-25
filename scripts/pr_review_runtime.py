@@ -355,13 +355,20 @@ def verify_snapshot(snapshot: dict[str, Any], policy: dict[str, Any], policy_sha
 
 
 def chunks(snapshot: dict[str, Any], policy: dict[str, Any]) -> list[list[dict[str, Any]]]:
+    limit = policy["chunk_bytes"]
     result: list[list[dict[str, Any]]] = []
     group: list[dict[str, Any]] = []
+    group_bytes = 0
     for f in snapshot["files"]:
-        require(len(canonical([f])) <= policy["chunk_bytes"], "file_exceeds_context_budget")
-        if group and len(canonical(group + [f])) > policy["chunk_bytes"]:
+        item_bytes = len(canonical([f]))
+        require(item_bytes <= limit, "file_exceeds_context_budget")
+        # Compact JSON arrays add one comma byte between adjacent elements:
+        # len([g0,...,gk,f]) == len([g0,...,gk]) + len([f]) - 1.
+        if group and group_bytes + item_bytes - 1 > limit:
             result.append(group)
             group = []
+            group_bytes = 0
+        group_bytes = group_bytes + item_bytes - 1 if group else item_bytes
         group.append(f)
     result.append(group)
     require(len(result) <= policy["max_chunks"], "review_exceeds_chunk_budget")

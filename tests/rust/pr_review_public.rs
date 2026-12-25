@@ -23,7 +23,8 @@ use release_policy::pr_review::policy::chunks;
 use release_policy::pr_review::public::{
     MODE, OWNER_ID, POLICY_REPOSITORY, POLICY_REPOSITORY_ID, PUBLICATION_CAPABILITY_REPORT_ONLY,
     PublicCaptureOptions, PublicCliOptions, PublicCommandKind, WORKFLOW_REF, anonymous,
-    caller_context, capture, parse_url, public_identity, run_public, summary, verify_live,
+    caller_context, capture, parse_url, public_identity, run_public, run_public_parallel, summary,
+    verify_live,
 };
 use release_policy::pr_review::publish::{failed_status, publish};
 use release_policy::pr_review::{
@@ -929,6 +930,11 @@ fn run_public_library_api_exercises_gate_capture_summary_and_errors() {
 
             opts.command = PublicCommandKind::Capture;
             run_public(&opts, &mut fetch, &mut noop_scan).unwrap();
+            assert!(snap_path.exists());
+            let fetch_sync =
+                |path: &str| public_fetch(default_repo(), default_pr(&default_repo()))(path);
+            fs::remove_file(&snap_path).unwrap();
+            run_public_parallel(&opts, &fetch_sync, &mut noop_scan).unwrap();
             assert!(snap_path.exists());
 
             opts.command = PublicCommandKind::Summary;

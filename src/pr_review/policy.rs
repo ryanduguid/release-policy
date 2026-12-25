@@ -317,19 +317,22 @@ pub fn chunks(snapshot: &Value, policy: &Value) -> Result<Vec<Vec<Value>>, Revie
         .ok_or_else(runtime_err)?;
     let mut result: Vec<Vec<Value>> = Vec::new();
     let mut group: Vec<Value> = Vec::new();
+    let mut group_bytes: usize = 0;
     for f in files {
-        require(
-            canonical(&Value::Array(vec![f.clone()]))?.len() <= chunk_bytes,
-            "file_exceeds_context_budget",
-        )?;
-        if !group.is_empty() {
-            let mut candidate = group.clone();
-            candidate.push(f.clone());
-            if canonical(&Value::Array(candidate))?.len() > chunk_bytes {
-                result.push(group);
-                group = Vec::new();
-            }
+        let item_bytes = canonical(f)?.len() + 2;
+        require(item_bytes <= chunk_bytes, "file_exceeds_context_budget")?;
+        // Compact JSON arrays add one comma byte between adjacent elements:
+        // len([g0,...,gk,f]) == len([g0,...,gk]) + len([f]) - 1.
+        if !group.is_empty() && group_bytes + item_bytes - 1 > chunk_bytes {
+            result.push(group);
+            group = Vec::new();
+            group_bytes = 0;
         }
+        group_bytes = if group.is_empty() {
+            item_bytes
+        } else {
+            group_bytes + item_bytes - 1
+        };
         group.push(f.clone());
     }
     result.push(group);

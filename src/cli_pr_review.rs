@@ -10,11 +10,11 @@ use release_policy::pr_review::benchmark::{
     BenchmarkHooks, BenchmarkOptions, benchmark_python_on_path, review_snapshot_python,
     run_benchmark_with, save_manifest,
 };
-use release_policy::pr_review::capture::{CaptureOptions, run_capture};
+use release_policy::pr_review::capture::{CaptureOptions, run_capture_parallel};
 use release_policy::pr_review::http::HttpClient;
 use release_policy::pr_review::measurements::run_measurements;
 use release_policy::pr_review::public::{
-    self, PublicCliOptions, PublicCommandKind, anonymous, run_public,
+    self, PublicCliOptions, PublicCommandKind, anonymous, run_public_parallel,
 };
 use release_policy::pr_review::publish::{PublishOptions, run_fail, run_publish, write_report};
 use release_policy::pr_review::scan::{SCANNER_TIMEOUT, scan_context, scan_context_with};
@@ -283,12 +283,12 @@ fn execute_capture(args: CaptureArgs) -> Result<(), ReviewError> {
         publish_pending: args.publish_pending,
     };
     let rules_override = args.scanner.gitleaks_rules_sha256.as_deref();
-    let mut fetch = |path: &str| client.github(path, None);
+    let fetch = |path: &str| client.github(path, None);
     let mut post = |path: &str, payload: &serde_json::Value| client.github(path, Some(payload));
     let mut scan = |snap: &serde_json::Value, exe: &str, rules: &Path, cfg: &Path| {
         run_scan(rules_override, snap, exe, rules, cfg)
     };
-    run_capture(&opts, &mut fetch, &mut post, &mut scan)
+    run_capture_parallel(&opts, &fetch, &mut post, &mut scan)
 }
 
 fn execute_publish(args: PublishArgs) -> Result<(), ReviewError> {
@@ -336,11 +336,11 @@ fn execute_public(command: PublicSubcommand) -> Result<(), ReviewError> {
         betterleaks_config: &args.scanner.betterleaks_config,
     };
     let rules_override = args.scanner.gitleaks_rules_sha256.as_deref();
-    let mut fetch = |path: &str| anonymous(&client, path);
+    let fetch = |path: &str| anonymous(&client, path);
     let mut scan = |snap: &serde_json::Value, exe: &str, rules: &Path, cfg: &Path| {
         run_scan(rules_override, snap, exe, rules, cfg)
     };
-    run_public(&opts, &mut fetch, &mut scan)
+    run_public_parallel(&opts, &fetch, &mut scan)
 }
 
 fn execute_benchmark(args: BenchmarkArgs) -> Result<usize, ReviewError> {
