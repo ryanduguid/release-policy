@@ -1,3 +1,47 @@
+# v0.20.0
+
+26 December 2026
+
+Adds a `gh >= 2.97.0` floor for signer verification (`GHSA-mm27-mwq9-fr5g`), optional
+crates.io trusted publishing in `release-binary.yml`, `dry-run` support in
+`release-python.yml` and `release-archive.yml`, and canary-record refresh support in
+`check-canaries`. Existing callers of `release-binary.yml`, `release-python.yml` and
+`release-archive.yml` keep their previous behaviour unless they opt into `upload-crate`
+or `dry-run`. Callers running `scripts/install.sh` or `scripts/install.ps1` (or manual
+`gh attestation verify` checks) must use GitHub CLI 2.97.0 or later.
+
+Changes:
+
+- **GitHub CLI 2.97.0 floor.** `scripts/install.sh` and `scripts/install.ps1` refuse
+  GitHub CLI versions earlier than 2.97.0 (or unreadable versions) before downloading
+  assets, and `docs/binary-consumers.md` and `docs/verify-a-release.md` document the
+  minimum required for literal signer verification (`GHSA-mm27-mwq9-fr5g`). CI now
+  records line coverage for `scripts/install.ps1`. (#474)
+- **Optional crates.io trusted publishing.** `release-binary.yml` adds `upload-crate`
+  (default `false`). When enabled, `checks` requires `crate-registry: crates-io` and a
+  protected `crates-io` environment with a required reviewer and no administrator
+  bypass, the Linux x86_64 build records the `cargo package --locked` SHA-256 and
+  `crate-publish` uploads after approval and checks the live index digest. (#475)
+- **Dry runs for Python and archive releases.** `release-python.yml` and
+  `release-archive.yml` accept `dry-run: true` to build, audit and check without
+  publishing or holding write permissions, environments or secrets. Callers with a
+  separate PyPI job should add the skip guard documented in `docs/pypi-publishing.md`
+  before their first dry run. (#478)
+- **Canary record refresh.** `check-canaries --refresh` proposes an updated record
+  when the only findings are verified newer releases (and still writes when only
+  unchanged families carry existing warnings, whilst still exiting 1). CI gains an
+  opt-in `release-record` job gated behind a repository GitHub App. (#476, #481)
+- **Checks, docs and upkeep.** Documentation links and Ruff checks (`RUF006`, `S110`,
+  `S112`, `C901`) are enabled (#467); Dependabot tracks the mutation tool lockfile
+  (#470); consumer guides note manual secrets-scan pin updates (#483); PR CodeQL scans
+  skip unchanged languages with an `actions` fallback on docs-only PRs and
+  `hook-coverage.yml` caches verified `kcov` builds (#484, #486); tests and helpers
+  reuse `write_atomic_bytes` and `seal_tar_header` and drop redundant checks (#487,
+  #488, #490); dependencies, workflows, canary evidence and README badges are
+  refreshed (#466, #468, #469, #471, #472, #473, #477, #479, #480, #482).
+- `scripts/gates.sh` keeps its `v0.19.0` pin on the `v0.20.0` tag and moves in the
+  follow-up pull request once `v0.20.0` downloads are verified.
+
 # v0.19.0
 
 22 December 2026
