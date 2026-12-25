@@ -468,6 +468,8 @@ unchanged except where a difference below says otherwise.
   `tar`, `unzip`, `sha256sum` or `od`; `admitted-linkage` validates Mach-O and
   `llvm-readobj` output in-process; and `audit-python-deps --resolve-uv-lock`
   resolves workspace `pyproject.toml` files natively without embedded Python.
+  As uv does, it reads the component's own workspace table, then only the
+  nearest `pyproject.toml` above it; the script searched every parent.
 - A pattern passed to the library's `egress::scan_text` in place of the
   default set, which `check-egress` always uses, ignores case by Unicode
   simple case folding rather than `re.IGNORECASE`'s rules: an `i` there does
