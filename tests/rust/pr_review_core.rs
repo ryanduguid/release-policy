@@ -3789,3 +3789,37 @@ fn collect_parallel_matches_serial_order_and_propagates_earliest_error() {
     });
     assert!(snap_path.exists());
 }
+
+#[test]
+#[should_panic(expected = "boom")]
+fn collect_parallel_propagates_worker_panic() {
+    let policy = load_policy();
+    let psha = policy_sha();
+    let mb = merge_base();
+    let mut meta = metadata();
+    meta["changed_files"] = json!(2);
+    let entries: Vec<Value> = (0..2)
+        .map(|i| {
+            json!({
+                "filename": format!("src/p{i}.txt"),
+                "status": "modified",
+                "additions": 1,
+                "deletions": 1,
+                "patch": "@@ -1 +1 @@\n-old\n+new",
+            })
+        })
+        .collect();
+    let panicking_fetch = |path: &str| -> Result<Value, ReviewError> {
+        if path == format!("repos/{REPO}/pulls/{PR}") {
+            return Ok(meta.clone());
+        }
+        if path == format!("repos/{REPO}/pulls/{PR}/files?per_page=100&page=1") {
+            return Ok(Value::Array(entries.clone()));
+        }
+        if path.contains("/compare/") {
+            return Ok(json!({ "merge_base_commit": { "sha": mb } }));
+        }
+        panic!("boom");
+    };
+    let _ = collect_parallel(&panicking_fetch, REPO, PR, &psha, &policy);
+}

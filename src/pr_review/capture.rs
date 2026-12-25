@@ -407,7 +407,9 @@ fn freeze_files_parallel(
     }
     let next_idx = AtomicUsize::new(0);
     let failed = AtomicBool::new(false);
-    let chunks: Vec<Vec<(usize, Result<Value, ReviewError>)>> = std::thread::scope(|scope| {
+    let mut ordered: Vec<(usize, Result<Value, ReviewError>)> = Vec::new();
+    let mut panic_payload = None;
+    std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
                 scope.spawn(|| {
@@ -415,13 +417,18 @@ fn freeze_files_parallel(
                 })
             })
             .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().unwrap_or_default())
-            .collect()
+        for h in handles {
+            match h.join() {
+                Ok(local) => ordered.extend(local),
+                Err(p) => {
+                    panic_payload.get_or_insert(p);
+                }
+            }
+        }
     });
-    let mut ordered: Vec<(usize, Result<Value, ReviewError>)> =
-        chunks.into_iter().flatten().collect();
+    if let Some(p) = panic_payload {
+        std::panic::resume_unwind(p);
+    }
     ordered.sort_by_key(|(idx, _)| *idx);
     ordered.into_iter().map(|(_, res)| res).collect()
 }
