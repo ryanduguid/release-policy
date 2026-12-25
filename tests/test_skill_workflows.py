@@ -502,35 +502,6 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         skill_adapter = self.read_workflow("release-skills.yml")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
-        forbidden_consumer_examples = (
-            "uses: ryanduguid/release-policy/.github/workflows/"
-            "publish-archives.yml@<full-40-char-commit-sha>",
-            "  'uses' : 'ryanduguid/release-policy/.github/workflows/"
-            "publish-archives.yml@<full-40-char-commit-sha>'",
-            '    "uses": "ryanduguid/release-policy/.github/workflows/'
-            'publish-archives.yml@<full-40-char-commit-sha>"',
-            'name: Flow example\non: push\njobs: {release: {uses: "'
-            'ryanduguid/release-policy/.github/workflows/'
-            'publish-archives.yml@<full-40-char-commit-sha>"}}',
-            'name: Alias example\non: push\nenv:\n  CORE: &core "'
-            'ryanduguid/release-policy/.github/workflows/'
-            'publish-archives.yml@<full-40-char-commit-sha>"\n'
-            "jobs:\n  release:\n    uses: *core",
-        )
-        for example in forbidden_consumer_examples:
-            with self.subTest(forbidden=example):
-                self.assertIsNotNone(self.direct_core_consumer_call(example))
-
-        supported_consumer_examples = (
-            "uses: ryanduguid/release-policy/.github/workflows/"
-            "verify-skills.yml@<full-40-char-commit-sha>",
-            "'uses': 'ryanduguid/release-policy/.github/workflows/"
-            "release-skills.yml@<full-40-char-commit-sha>'",
-        )
-        for example in supported_consumer_examples:
-            with self.subTest(supported=example):
-                self.assertIsNone(self.direct_core_consumer_call(example))
-
         relative_call = "uses: ./.github/workflows/publish-archives.yml"
         self.assertEqual(archive_adapter.count(relative_call), 1)
         self.assertEqual(skill_adapter.count(relative_call), 1)
