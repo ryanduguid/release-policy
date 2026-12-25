@@ -44,7 +44,7 @@ canary_abn="$(printf '%s %s %s %s' 98 765 432 100)"
 canary_abn_compact="${canary_abn// /}"
 canary_tfn="$(printf '%s %s %s' 123 456 782)"
 canary_tfn_compact="${canary_tfn// /}"
-canary_acct="$(printf '%s%s' 1234 5678)"
+canary_acct="$(printf '%s%s' 4829 1736)"
 canary_aws="AKIA$(printf 'QWERTYUIOP%s' ASDFGH)"
 # Keys of the 3 rules betterleaks 2 dropped that only rules.toml still holds.
 canary_dvc_client="dvc_client_$(printf 'Q7mX2pL9%s' vR4tKw8Zn3Bc)"
