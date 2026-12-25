@@ -31,6 +31,7 @@ pub mod pyjson;
 mod pyunicode;
 mod pyunicodedata;
 pub mod release;
+pub mod repin;
 pub mod repin_issue;
 pub mod required_checks;
 pub mod skill_bundle;
