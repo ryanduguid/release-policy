@@ -21,7 +21,6 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
 WIN, LINUX = "x86_64-pc-windows-msvc", "x86_64-unknown-linux-musl"
 
 

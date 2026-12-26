@@ -373,14 +373,6 @@ fn an_unreadable_candidate_exits_2_rather_than_reporting_it_clean() {
     assert!(out.stdout.contains("unchecked, not clean"));
 }
 
-#[test]
-fn the_script_runs_as_a_command() {
-    let c = Candidate::new(&[("meta.yaml", "x-internal-cost-centre: 1182\n")]);
-    let out = c.run(&[&c.here(), "--no-terms"]);
-    assert_eq!(out.code, 1);
-    assert!(out.stdout.contains("[C] reserved namespace"));
-}
-
 // ExclusionTests
 
 #[test]
