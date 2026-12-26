@@ -17,37 +17,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use support::{FakeGh, cli_env, rule, tempdir};
 
-type Responder = Box<dyn FnMut(&Path, &str, &[&str]) -> AuditResult<CmdOutput>>;
-
-struct ScriptedRunner {
-    calls: Vec<(PathBuf, String, Vec<String>)>,
-    responder: Responder,
-}
-
-impl ScriptedRunner {
-    fn new(
-        responder: impl FnMut(&Path, &str, &[&str]) -> AuditResult<CmdOutput> + 'static,
-    ) -> Self {
-        Self {
-            calls: Vec::new(),
-            responder: Box::new(responder),
-        }
-    }
-}
-
-impl CommandRunner for ScriptedRunner {
-    fn run(&mut self, cwd: &Path, program: &OsStr, args: &[&OsStr]) -> AuditResult<CmdOutput> {
-        let prog = program.to_string_lossy().into_owned();
-        let owned: Vec<String> = args
-            .iter()
-            .map(|s| s.to_string_lossy().into_owned())
-            .collect();
-        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-        self.calls
-            .push((cwd.to_path_buf(), prog.clone(), owned.clone()));
-        (self.responder)(cwd, &prog, &refs)
-    }
-}
+include!("support/scripted_runner.rs");
 
 #[test]
 fn lane_deny_arguments_match_policy_contract() {
@@ -333,14 +303,12 @@ fn audit_lockfiles_audits_all_files_in_empty_dir_and_aggregates_failures() {
         .message
         .contains("cannot create")
     );
-    let rel_dir = tempdir();
     let rel_db = PathBuf::from(format!("target/tmp-audit-rel-db-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&rel_db);
     let mut runner5 =
         ScriptedRunner::new(|_, _, _| Ok(CmdOutput::from_streams(0, "ok\n".into(), String::new())));
     audit_lockfiles_with("change", &rel_db, &[lf1], env, &mut runner5, &mut io4).unwrap();
     let _ = std::fs::remove_dir_all(&rel_db);
-    drop(rel_dir);
 }
 
 #[test]
