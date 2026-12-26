@@ -26,7 +26,7 @@ root = Path(sys.argv[1]).resolve()
 CANONICAL_SHA256 = {
     "docs/release-preflight.md": "a8d073c5534a56f29010f3c6865d253dfcc42a1b6469348778a0a3faa6ab3979",
     "docs/attribution-policy-stage2.yml": "acefb4bbb5c87a85fef2225f3836abff1a034415971f44a06b2c0302e2abd010",
-    ".github/workflows/pr-review-central.yml": "b17d9cf3d7758d71122e068df7dc2c4e264433de6cb20a8d70bf8900ac7d5841",
+    ".github/workflows/pr-review-central.yml": "7aed0d0b9e3396fca0df79899df84aa9d493e88b88be1c865a36309303b8b788",
     ".github/pr-review-build-wheels.txt": "567614fc86335120c54ed44c43f431dc5b618ff95e1ed4a19b423e32227e94dd",
     "docs/pr-review.md": "0d37f94ed7133eae403988ede021782c8da759d94327eda6aa9300f01e33748d",
     ".github/pr-review-policy.json": "71e5b111327cec51395e23dc8502e3eca61f5bb1a499b53c336384875d5b7afc",
@@ -48,7 +48,7 @@ CANONICAL_SHA256 = {
     ".github/workflows/release-archive.yml": "dd55736e38f9213b5f3a3e125ae97d9fe8f9e468994205d3ee1a6fa9ff96307e",
     ".github/workflows/release-binary.yml": "1e7bc64060b634eb934aa2e2f92976bec7396df10811134f77e76a8984949d41",
     ".github/workflows/release-binary-preflight.yml": "e8c2ca6cdfbd69c651d3ad462c3444260257cc3603eaadfe956aad111451af58",
-    ".github/workflows/release-disposable-binary-canary.yml": "ef854cbacad2751e93dcc3a819ac59e4bf1c3bc7f0a6098a00c78cb44acfe5d8",
+    ".github/workflows/release-disposable-binary-canary.yml": "7e3eec0cfc0505842eb3971942b496f39e083451b7c2b19120cdf3c29e75e312",
     ".github/workflows/release-python.yml": "ddd8c0f5e99ec04b1c2a4953d35ff44b4c092169a0ea1c59c3a5e684cfab40a9",
     ".github/workflows/release.yml": "1cf0cfa965425c31b07c38f0b0b9c06c8d1d8b52a1aad99d06a7b5db1700b902",
     ".github/workflows/release-skills.yml": "e21021e145ab8d50bcad1671042e1040ed0e5e28b8ecf40c3e09aa2cec03ac82",
