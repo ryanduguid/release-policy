@@ -184,15 +184,6 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         escaped = re.escape(name)
         return rf'(?:{escaped}|\'{escaped}\'|"{escaped}")'
 
-    def direct_core_consumer_call(self, text: str) -> re.Match[str] | None:
-        return re.search(
-            re.escape(
-                "ryanduguid/release-policy/.github/workflows/"
-                "publish-archives.yml@"
-            ),
-            text,
-        )
-
     def needs_values(self, job: str) -> tuple[str, ...]:
         matches = tuple(
             value
@@ -505,7 +496,10 @@ class SkillWorkflowContractTests(YamlContractAssertions, unittest.TestCase):
         relative_call = "uses: ./.github/workflows/publish-archives.yml"
         self.assertEqual(archive_adapter.count(relative_call), 1)
         self.assertEqual(skill_adapter.count(relative_call), 1)
-        self.assertIsNone(self.direct_core_consumer_call(readme))
+        self.assertNotIn(
+            "ryanduguid/release-policy/.github/workflows/publish-archives.yml@",
+            readme,
+        )
 
 
 if __name__ == "__main__":
