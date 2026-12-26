@@ -64,7 +64,7 @@ CANONICAL_SHA256 = {
     "docs/binary-consumers.md": "b849dcd404f6148a4031f10a53b3b253a8f836c80ec69b77d6ec35b14466e45d",
     "docs/skill-consumers.md": "ecc932e0c1e9e4a0d58ad4bd4aadfb7fc7728264de050fdaa3d03282c04f2062",
     "docs/consumer-prerequisites.md": "f3a7e95428362bc5bca3063d3b79225839d7cefc72c566cc933456b2d723d6eb",
-    "docs/guarantees-and-evidence.md": "0c02d3205329433c9bb574ec6d7ee925e1909140a913fb6018954cca3c6d7155",
+    "docs/guarantees-and-evidence.md": "695202afe020bce7a481cac10809d5632164ffeb40cc0609c02097364c78829a",
     "docs/verify-a-release.md": "0cf8d96a118427a5a7dde292d29677aed69065ee27fe2af254594e8d6169b7fa",
     "docs/egress-check.md": "2165984d3e48e890d82fba4f815c5d192905cdefad544542fd9423b87fed27bb",
     "docs/re-pinning.md": "4f9f9dc59365375ed01fafa0ca2c41a3ae8ded1d309c42293181463acfe03129",
