@@ -8,12 +8,12 @@
 
 pub use super::uv_lock::{resolve_uv_lock, workspace_glob_match};
 
+use super::uv_lock::is_regular_file;
 use super::{
     AuditError, AuditResult, CommandRunner, Io, SystemRunner, io_fail, run_strs, to_posix,
     with_stdio,
 };
 use crate::binary_release::resolve_path;
-use crate::common;
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -45,10 +45,6 @@ impl PythonAuditConfig {
             retry_delay: env_or("OSV_AUDIT_RETRY_DELAY", "2"),
         }
     }
-}
-
-fn is_regular_file(path: &Path) -> bool {
-    !common::symlink(path) && path.is_file()
 }
 
 #[cfg(unix)]

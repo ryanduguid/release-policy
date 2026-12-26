@@ -483,16 +483,8 @@ pub fn latest_relevant_run(payload: &Json, canary: &Canary) -> Option<Json> {
     None
 }
 
-/// `datetime.strptime(started_at, "%Y-%m-%dT%H:%M:%SZ")` as UTC wall-clock
-/// time, or the `ValueError` text where Python's parser or `datetime` refuses
-/// the value.
-fn started_at(canary: &Canary) -> Result<DateTime, Failure> {
-    parse_started_at(&canary.evidence.started_at)
-}
-
-/// The start time, in UTC, of a manifest that passed the UTC-timestamp check.
-/// It stays a civil date and time: years 1 to 9999 all fit, whereas
-/// `Timestamp` ends at 9999-12-30T22:00:00.999999999Z.
+/// Parse a manifest start time as UTC, preserving the Python parser's errors.
+/// Use civil time so dates through 9999-12-31 remain representable.
 pub fn parse_started_at(value: &str) -> Result<DateTime, Failure> {
     let refused = || {
         Failure::Unexpected(format!(
@@ -1101,9 +1093,10 @@ pub fn check_live(
                         error.message
                     ));
                 } else {
-                    let started = started_at(canary).map_err(|f| match f {
-                        Failure::Runtime(m) | Failure::Unexpected(m) => m,
-                    })?;
+                    let started =
+                        parse_started_at(&canary.evidence.started_at).map_err(|f| match f {
+                            Failure::Runtime(m) | Failure::Unexpected(m) => m,
+                        })?;
                     let age = Offset::UTC.to_datetime(now).duration_since(started);
                     let kept =
                         SignedDuration::from_hours((RETENTION_DAYS + EXPIRY_MARGIN_DAYS) * 24);

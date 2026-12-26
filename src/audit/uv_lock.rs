@@ -9,7 +9,7 @@ use crate::common;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
-fn is_regular_file(path: &Path) -> bool {
+pub(super) fn is_regular_file(path: &Path) -> bool {
     !common::symlink(path) && path.is_file()
 }
 
