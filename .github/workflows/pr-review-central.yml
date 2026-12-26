@@ -23,7 +23,7 @@ jobs:
       # Actual central jobs explicitly reduce it to read permissions.
       pull-requests: read
       statuses: write
-    uses: ryanduguid/release-policy/.github/workflows/pr-review.yml@c35725073e82d8afc6ee2a0b0e0fd5d9a3efad38
+    uses: ryanduguid/release-policy/.github/workflows/pr-review.yml@434f8fa18424aec114b7526a7e48ae410af82410
     with:
       mode: central_public_report_v1
       pr-url: ${{ inputs.pr-url }}
