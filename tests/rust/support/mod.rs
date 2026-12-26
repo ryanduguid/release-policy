@@ -5,6 +5,7 @@
 //! binary itself.
 #![allow(dead_code)]
 
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -350,4 +351,64 @@ pub fn symlink(target: &Path, link: &Path) -> bool {
             std::os::windows::fs::symlink_file(target, link).is_ok()
         }
     }
+}
+
+pub(super) fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
+        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
+        let val = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((val >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((val >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((val >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(val & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+pub(super) fn source_blob(text: &str) -> Value {
+    let raw = text.as_bytes();
+    json!({
+        "type": "file",
+        "encoding": "base64",
+        "size": raw.len(),
+        "content": encode_base64(raw)
+    })
+}
+
+pub(super) fn clean_result() -> Value {
+    json!({
+        "key_issues_to_review": [],
+        "security_concerns": "No",
+        "merge_recommendation": "safe_to_merge",
+        "risk_level": "low"
+    })
+}
+
+pub(super) fn find_python() -> String {
+    let candidates: &[&str] = if cfg!(windows) {
+        &["python", "python3"]
+    } else {
+        &["python3", "python"]
+    };
+    for prog in candidates {
+        if let Ok(out) = Command::new(prog).arg("--version").output()
+            && out.status.success()
+            && String::from_utf8_lossy(&out.stdout).starts_with("Python 3.")
+        {
+            return (*prog).to_owned();
+        }
+    }
+    panic!("Python 3 interpreter not found on PATH");
 }

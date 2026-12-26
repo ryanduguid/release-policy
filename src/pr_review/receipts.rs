@@ -14,7 +14,7 @@ use super::json::{StrictValue, parse_strict_bytes};
 use super::money::Money;
 use super::{
     CALL_FIELDS, MAX_JOURNAL_BYTES, MAX_TOKENS, MODELS, OUTPUT_STATES, RECEIPT_SCHEMA, REJECTIONS,
-    ReviewError, STOP_REASONS, TRANSPORT_STATES, USAGE_FIELDS, require,
+    ReviewError, STOP_REASONS, TRANSPORT_STATES, USAGE_FIELDS, is_hex64, require,
 };
 use crate::py;
 
@@ -52,10 +52,6 @@ pub struct Receipt {
 
 fn invalid() -> ReviewError {
     ReviewError::new("invalid_measurement_input")
-}
-
-fn is_hex64(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_updated_at(s: &str) -> bool {
