@@ -169,6 +169,7 @@ impl GhCtx<'_, '_> {
             SIGNER_WORKFLOW,
             "--signer-digest",
             &self.canary.policy_sha,
+            "--deny-self-hosted-runners",
         ];
         let stdout = self.run_gh(&args)?;
         self.io.out(&stdout);

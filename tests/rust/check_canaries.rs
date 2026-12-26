@@ -1844,7 +1844,7 @@ fn verifier_rules(
          "stdout": "", "stderr": "", "code": 0, "files": {"pkg-1.2.3.tar.gz": String::from_utf8(asset.to_vec()).unwrap()}},
         rule(&["attestation", "verify", "pkg-1.2.3.tar.gz", "--repo", "ryanduguid/example", "--signer-workflow",
                "ryanduguid/release-policy/.github/workflows/release-python.yml", "--signer-digest", SHA,
-               "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--predicate-type",
+               "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--deny-self-hosted-runners", "--predicate-type",
                "https://slsa.dev/provenance/v1", "--format", "json"], &verified.to_string(), "", 0),
     ])
 }
@@ -1992,6 +1992,48 @@ fn a_workflow_without_one_literal_pin_is_an_audit_error() {
         before_expiry(),
     );
     assert!(has(&result.errors, "expected one literal"));
+}
+
+/// Only one live `uses:` line pinned to a full SHA counts: a recorded pin in a
+/// comment or a script must not stand in for the call GitHub runs.
+#[test]
+fn only_a_live_uses_line_supplies_the_current_pin() {
+    let call = "ryanduguid/release-policy/.github/workflows/release-python.yml";
+    let live_pin = format!("    uses: {call}@{SHA}");
+    let refused = [
+        format!("    # uses: {call}@{SHA}\n    uses: {call}@main\n"),
+        format!("{live_pin}\n  other:\n    uses: {call}@main\n"),
+        format!(
+            "{live_pin}\n  other:\n    uses: RyanDuguid/Release-Policy/.github/workflows/release-python.yml@v0\n"
+        ),
+        format!("{live_pin}\n    # uses: {call}@{SHA}\n"),
+        format!("    # uses: {call}@{SHA}\n"),
+        format!("      - run: echo {call}@{SHA}\n"),
+        format!("    uses: {call}@main # {SHA}\n"),
+        format!("{live_pin}a\n"),
+        format!("{live_pin}-branch\n"),
+    ];
+    for workflow in &refused {
+        let result = live(
+            &python(),
+            standard("behind", run("v1.2.3"), vec![run("v1.2.3")]),
+            workflow,
+        );
+        assert!(has(&result.errors, "expected one literal"), "{workflow}");
+    }
+    for workflow in [
+        format!("{live_pin}\r\n"),
+        format!("{live_pin} # v0.19.0\n"),
+        format!("    uses: \"{call}@{SHA}\"\n"),
+        format!("    uses:  '{call}@{SHA}'\n"),
+    ] {
+        let result = live(
+            &python(),
+            standard("behind", run("v1.2.3"), vec![run("v1.2.3")]),
+            &workflow,
+        );
+        assert_eq!(result.errors, Vec::<String>::new(), "{workflow}");
+    }
 }
 
 #[test]
@@ -2620,7 +2662,7 @@ fn one_warning_audit() -> (Value, Value) {
             rule(
                 &["attestation", "verify", asset, "--repo", &repository, "--signer-workflow",
                   &format!("ryanduguid/release-policy/.github/workflows/{signer}"), "--signer-digest", evidence,
-                  "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--predicate-type",
+                  "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--deny-self-hosted-runners", "--predicate-type",
                   cc::SLSA_PROVENANCE, "--format", "json"],
                 &verified.to_string(),
                 "",
@@ -2683,6 +2725,14 @@ fn require_current_evidence_on_the_command_line_fails_a_warning() {
         "{}",
         strict.stderr
     );
+    // Only the live audit reads evidence, so the flag alone must not pass.
+    let offline = fake.run(
+        dir.path(),
+        &["check-canaries", "--require-current-evidence"],
+        "",
+    );
+    assert_eq!((offline.code, offline.stdout.as_str()), (2, ""));
+    assert!(offline.stderr.contains("--live"), "{}", offline.stderr);
 }
 
 /// The python audit once run 456 has released v1.2.4, then its refresh.

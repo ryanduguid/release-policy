@@ -223,6 +223,12 @@ unchanged except where a difference below says otherwise.
 - `check-canaries` reads `canaries.json` in the working directory by default,
   and `pin-families` and `repin-issue` read the Git repository in the working
   directory. The scripts used their own checkout.
+- `check-canaries --live` reads a consumer's current pin only from a `uses:`
+  line, and refuses a file that gives the family's workflow a ref anywhere
+  else, even in a comment. The script counted a full SHA wherever it appeared
+  and overlooked other refs.
+- `check-canaries --require-current-evidence` without `--live` is a usage error.
+  The script exited `0` without reading any evidence.
 - `check-canaries --live --require-current-evidence --refresh PATH` is new. When
   newer releases are the only errors, it writes a manifest that records them to
   `PATH` if that manifest passes the same audit with no error, no new warning
@@ -251,6 +257,9 @@ unchanged except where a difference below says otherwise.
 - A JSON `\u` escape for a lone UTF-16 surrogate is refused when read. In a
   double-quoted job name `check-gates` reads it as an unknown name, which can
   only make the check stricter.
+- `check-gates` refuses a workflow whose jobs block is cut short by a line at
+  column 0 that is not a workflow key, such as a quoted value continued there.
+  The script stopped reading at that line and passed without the later jobs.
 - `check-gates` words a failed Git call as Python 3.14 did, quotes and all, and
   takes `--help` as an argument, as the script did. A leading `--` is also an
   argument, as in the script, so `check-gates -- WORKFLOW GATE` exits 1 with the
@@ -466,6 +475,8 @@ unchanged except where a difference below says otherwise.
   `tar`, `unzip`, `sha256sum` or `od`; `admitted-linkage` validates Mach-O and
   `llvm-readobj` output in-process; and `audit-python-deps --resolve-uv-lock`
   resolves workspace `pyproject.toml` files natively without embedded Python.
+  As uv does, it reads the component's own workspace table, then only the
+  nearest `pyproject.toml` above it; the script searched every parent.
 - A pattern passed to the library's `egress::scan_text` in place of the
   default set, which `check-egress` always uses, ignores case by Unicode
   simple case folding rather than `re.IGNORECASE`'s rules: an `i` there does
