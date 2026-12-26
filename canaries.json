@@ -18,11 +18,11 @@
     {
       "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
-        "head_sha": "932df0be224c36926c7d64c4308380f1be76194d",
+        "head_sha": "60836bef7e87c9e8d40589171aad76b62125315a",
         "policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
-        "ref": "v0.19.0",
-        "run_id": 50919061672,
-        "started_at": "2026-12-21T23:04:25Z"
+        "ref": "v0.20.0",
+        "run_id": 51809141501,
+        "started_at": "2026-12-25T15:44:23Z"
       },
       "family": "binary",
       "policy_workflow": ".github/workflows/release-binary.yml",
@@ -46,11 +46,11 @@
     {
       "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
-        "head_sha": "42fafbb29ed18520f0d84dbc7fb8b990062b68fa",
+        "head_sha": "6228fd901394c5c2454695b043e3a63bf08dafa3",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
-        "ref": "v0.17.0",
-        "run_id": 50996990013,
-        "started_at": "2026-12-22T07:07:51Z"
+        "ref": "v0.18.0",
+        "run_id": 51510955745,
+        "started_at": "2026-12-24T04:39:48Z"
       },
       "family": "skills",
       "policy_workflow": ".github/workflows/release-skills.yml",
