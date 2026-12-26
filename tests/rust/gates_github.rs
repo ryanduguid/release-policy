@@ -3,9 +3,7 @@
 
 //! `release-policy gates` for the gates that ask GitHub. Each calls
 //! `gh api`; a fake `gh` first on PATH answers each exact argument list (any
-//! other exits 99), so the binary and, on Unix, the call a workflow step makes
-//! from bash read the same answers and must give the same exit status and
-//! stdout, and the same stderr unless a case says otherwise.
+//! other exits 99) and checks the exit status, stdout and stderr.
 
 mod support;
 
@@ -36,33 +34,26 @@ fn synthetic_fine_grained_token() -> String {
 
 /// `gates <gate>` with `env` against a fake `gh` answering `rules`: the
 /// binary gives `expected` (status, stdout, stderr) and never prints the
-/// token. On Unix the shell function, against the same answers, gives the
-/// same status and stdout, and where `same_stderr` the same stderr and gh
-/// calls. Returns the calls the binary made.
+/// token. Returns the calls the binary made.
 fn ask(
     rules: Value,
     gate: &[&str],
     env: &[(&str, &str)],
     expected: (i32, &str, &str),
-    same_stderr: bool,
 ) -> Vec<Vec<String>> {
     let root = support::tempdir();
-    let run = |extra: &[(&str, &str)]| {
-        let fake = FakeGh::new(rules.clone());
-        let mut vars = fake.env();
-        vars.extend(
-            env.iter()
-                .chain(extra)
-                .map(|(k, v)| (k.to_string(), v.to_string())),
-        );
-        (fake, vars)
-    };
     let token = synthetic_token();
     let fine_grained = synthetic_fine_grained_token();
-    let (fake, vars) = run(&[
-        ("GH_TOKEN", token.as_str()),
-        ("GITHUB_TOKEN", fine_grained.as_str()),
-    ]);
+    let fake = FakeGh::new(rules);
+    let mut vars = fake.env();
+    vars.extend(
+        env.iter()
+            .chain(&[
+                ("GH_TOKEN", token.as_str()),
+                ("GITHUB_TOKEN", fine_grained.as_str()),
+            ])
+            .map(|(k, v)| (k.to_string(), v.to_string())),
+    );
     let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let out = support::cli_env(root.path(), &[&["gates"], gate].concat(), "", &vars);
     assert_eq!(
@@ -81,43 +72,7 @@ fn ask(
             "{gate:?}: the synthetic credential appeared on stderr"
         );
     }
-    let calls = fake.calls();
-    #[cfg(unix)]
-    {
-        let (fake, vars) = run(&[]);
-        let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        let shell = shell(root.path(), gate, &vars);
-        let text = |raw: &[u8]| String::from_utf8_lossy(raw).into_owned();
-        assert_eq!(
-            (shell.status.code(), text(&shell.stdout)),
-            (Some(out.code), out.stdout.clone()),
-            "{gate:?}: {}",
-            text(&shell.stderr)
-        );
-        if same_stderr {
-            assert_eq!(text(&shell.stderr), out.stderr, "{gate:?}");
-            assert_eq!(fake.calls(), calls, "{gate:?}");
-        }
-    }
-    let _ = same_stderr;
-    calls
-}
-
-/// `gate` in `cwd` called from bash as a workflow step calls it, with `GH`
-/// only as `vars` set it.
-#[cfg(unix)]
-fn shell(cwd: &std::path::Path, gate: &[&str], vars: &[(&str, &str)]) -> std::process::Output {
-    std::process::Command::new("bash")
-        .arg("-c")
-        .arg(r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; "$@""#)
-        .arg("bash")
-        .args(gate)
-        .current_dir(cwd)
-        .env_remove("GH")
-        .envs(vars.iter().copied())
-        .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"))
-        .output()
-        .unwrap()
+    fake.calls()
 }
 
 fn main_ref(stdout: &str, stderr: &str, code: i32) -> Value {
@@ -166,7 +121,7 @@ fn main_matches_needs_main_at_the_commit() {
     ] {
         let rules = json!([main_ref(&stdout, stderr, code)]);
         let gate = ["main-matches", OLD, REPO];
-        let calls = ask(rules, &gate, &[], (expected.0, "", &expected.1), true);
+        let calls = ask(rules, &gate, &[], (expected.0, "", &expected.1));
         assert_eq!(calls.len(), 1);
     }
 }
@@ -174,7 +129,7 @@ fn main_matches_needs_main_at_the_commit() {
 #[test]
 fn main_matches_refuses_before_asking_github() {
     let upper = OLD.replace('1', "A");
-    for (expected, repo, shell_same) in [
+    for (expected, repo, bad_sha) in [
         ("aaaa", REPO, true),
         ("", REPO, true),
         (upper.as_str(), REPO, true),
@@ -182,22 +137,20 @@ fn main_matches_refuses_before_asking_github() {
         (OLD, "ryanduguid/..", false),
         (OLD, "-x/y?z=1", false),
     ] {
-        let message = if shell_same {
+        let message = if bad_sha {
             format!("gate_main_matches: '{expected}' is not a full commit SHA\n")
         } else {
-            // The shell asks gh about it; the fake has no answer.
             format!("gate_main_matches: '{repo}' is not owner/name\n")
         };
         let gate = ["main-matches", expected, repo];
-        let calls = ask(json!([]), &gate, &[], (1, "", &message), shell_same);
+        let calls = ask(json!([]), &gate, &[], (1, "", &message));
         assert!(calls.is_empty());
     }
 }
 
 #[test]
-fn main_matches_reaches_gh_as_the_shell_does() {
-    // `$GH` names gh; one that cannot start fails the gate. The shell reads
-    // the same `GH` and gives the same status and stdout.
+fn main_matches_reaches_gh_via_env() {
+    // `$GH` names gh; one that cannot start fails the gate.
     let root = support::tempdir();
     let hub = FakeGh::program("hub", json!([main_ref(OLD, "", 0)]));
     let gh = hub
@@ -223,16 +176,8 @@ fn main_matches_reaches_gh_as_the_shell_does() {
                 "\ngate_main_matches: origin main unreadable != {OLD}\n"
             )));
         }
-        #[cfg(unix)]
-        {
-            let shell = shell(root.path(), &gate, &env);
-            assert_eq!(
-                (shell.status.code(), shell.stdout.as_slice()),
-                (Some(code), b"".as_slice())
-            );
-        }
     }
-    assert_eq!(hub.calls().len(), 1 + usize::from(cfg!(unix)));
+    assert_eq!(hub.calls().len(), 1);
 }
 
 #[test]
@@ -250,10 +195,8 @@ fn an_unset_or_empty_gh_means_gh_on_path() {
             (out.code, out.stdout.as_str(), out.stderr.as_str()),
             (0, "", "")
         );
-        #[cfg(unix)]
-        assert_eq!(shell(root.path(), &gate, &env).status.code(), Some(0));
     }
-    assert_eq!(fake.calls().len(), 2 * (1 + usize::from(cfg!(unix))));
+    assert_eq!(fake.calls().len(), 2);
 }
 
 fn contains_ref(stdout: &str, code: i32) -> Value {
@@ -282,7 +225,7 @@ fn ahead(files: Value) -> Value {
 }
 
 /// `main-contains OLD REPO <source>` with main at MAIN and `body` compared.
-fn contains(source: &str, body: &str, verdict: Option<&str>, same_stderr: bool) {
+fn contains(source: &str, body: &str, verdict: Option<&str>) {
     let rules = json!([contains_ref(&format!("{MAIN}\n"), 0), compare(body, 0)]);
     let message =
         verdict.map(|verdict| format!("gate_main_contains: {OLD} {verdict} origin main {MAIN}\n"));
@@ -297,7 +240,6 @@ fn contains(source: &str, body: &str, verdict: Option<&str>, same_stderr: bool) 
         &gate,
         &[("GITHUB_WORKFLOW_REF", WORKFLOW_REF)],
         expected,
-        same_stderr,
     );
     assert_eq!(calls.len(), 2);
 }
@@ -313,7 +255,6 @@ fn main_contains_passes_an_ancestor_main_left_alone() {
         "packages/example-tool",
         &ahead(other.clone()).to_string(),
         None,
-        true,
     );
     let many: Vec<Value> = (0..299)
         .map(|i| json!({"filename": format!("docs/{i}.md"), "status": "added"}))
@@ -322,14 +263,8 @@ fn main_contains_passes_an_ancestor_main_left_alone() {
         "packages/example-tool",
         &ahead(json!(many)).to_string(),
         None,
-        true,
     );
-    contains(
-        "packages/example-tool",
-        &ahead(json!([])).to_string(),
-        None,
-        true,
-    );
+    contains("packages/example-tool", &ahead(json!([])).to_string(), None);
 }
 
 #[test]
@@ -375,7 +310,7 @@ fn main_contains_refuses_a_change_to_what_the_release_owns() {
             "docs/a.md",
         ),
     ] {
-        contains(source, &ahead(files).to_string(), Some(&change(name)), true);
+        contains(source, &ahead(files).to_string(), Some(&change(name)));
     }
 }
 
@@ -446,17 +381,14 @@ fn main_contains_refuses_a_comparison_it_cannot_trust() {
             unreadable,
         ),
     ];
-    // Where jq itself fails (a value it cannot index), the shell also shows
-    // jq's error; the verdict is the same.
     for (body, verdict) in cases.drain(..) {
-        let jq_fails = verdict.is_none();
         let verdict = verdict.unwrap_or("could not be compared with");
-        contains(source, &body.to_string(), Some(verdict), !jq_fails);
+        contains(source, &body.to_string(), Some(verdict));
     }
     for body in ["[]", "\"ahead\"", "7", "{", "{\"status\": \"ahead\"} {}"] {
-        contains(source, body, Some("could not be compared with"), false);
+        contains(source, body, Some("could not be compared with"));
     }
-    contains(source, "", Some("could not be compared with"), true);
+    contains(source, "", Some("could not be compared with"));
 }
 
 #[test]
@@ -470,7 +402,7 @@ fn main_contains_refuses_when_github_does_not_answer() {
         contains_ref("null\n", 0),
         contains_ref("", 0),
     ] {
-        ask(json!([main]), &gate, &env, (1, "", unreadable), true);
+        ask(json!([main]), &gate, &env, (1, "", unreadable));
     }
     // main is the commit: no comparison is needed.
     let calls = ask(
@@ -478,7 +410,6 @@ fn main_contains_refuses_when_github_does_not_answer() {
         &gate,
         &env,
         (0, "", ""),
-        true,
     );
     assert_eq!(calls.len(), 1);
     // The comparison fails, even after printing a passing comparison.
@@ -486,7 +417,7 @@ fn main_contains_refuses_when_github_does_not_answer() {
         format!("gate_main_contains: {OLD} could not be compared with origin main {MAIN}\n");
     for body in ["", &ahead(json!([])).to_string()] {
         let rules = json!([contains_ref(&format!("{MAIN}\n"), 0), compare(body, 1)]);
-        ask(rules, &gate, &env, (1, "", &message), true);
+        ask(rules, &gate, &env, (1, "", &message));
     }
 }
 
@@ -539,7 +470,6 @@ fn main_contains_checks_its_inputs_before_asking_github() {
             &gate,
             &[("GITHUB_WORKFLOW_REF", reference)],
             (1, "", message),
-            true,
         );
         assert!(calls.is_empty());
     }
@@ -551,9 +481,7 @@ fn main_contains_checks_its_inputs_before_asking_github() {
         &["main-contains", OLD, REPO, "."],
         &[("GITHUB_WORKFLOW_REF", reference)],
         (0, "", ""),
-        true,
     );
-    // A malformed repository: the shell asks gh, which has no answer.
     let repo = "ryanduguid/example/../x";
     let reference = format!("{repo}/{CALLER}@refs/tags/v1");
     let message = format!("gate_main_contains: '{repo}' is not owner/name\n");
@@ -562,7 +490,6 @@ fn main_contains_checks_its_inputs_before_asking_github() {
         &["main-contains", OLD, repo, "."],
         &[("GITHUB_WORKFLOW_REF", &reference)],
         (1, "", &message),
-        false,
     );
     assert!(calls.is_empty());
 }
@@ -607,7 +534,6 @@ fn no_existing_release_reads_every_page() {
             &gate,
             &[],
             (expected.0, "", &message),
-            true,
         );
     }
 }
@@ -624,13 +550,11 @@ fn no_existing_release_refuses_a_tag_that_would_leave_its_jq_string() {
     ] {
         let message =
             format!("gate_no_existing_release: '{tag}' cannot be matched in the release list\n");
-        // The shell hands gh a program the fake has no answer for.
         let calls = ask(
             json!([]),
             &["no-existing-release", tag, REPO],
             &[],
             (1, "", &message),
-            false,
         );
         assert!(calls.is_empty());
     }
@@ -640,17 +564,14 @@ fn no_existing_release_refuses_a_tag_that_would_leave_its_jq_string() {
         &["no-existing-release", "v1", "a/b/c"],
         &[],
         (1, "", message),
-        false,
     );
     assert!(calls.is_empty());
-    // Every other tag reaches gh exactly as the shell writes it.
     for tag in ["", "-x", "pkg/v1.2.3", "v1 $(x) `y` 'z'"] {
         ask(
             json!([releases(tag, "", "", 0)]),
             &["no-existing-release", tag, REPO],
             &[],
             (0, "", ""),
-            true,
         );
     }
 }

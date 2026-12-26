@@ -1,7 +1,7 @@
 {
   "families": [
     {
-      "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "8be279b65f8577b36865279cea4aaf330dc2acf9",
         "policy_sha": "e645c9aec7653b7d01ced6a3745d4ec4452565f2",
@@ -16,7 +16,7 @@
       "workflow_path": ".github/workflows/release-accounting-excel-toolkit.yml"
     },
     {
-      "current_policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "932df0be224c36926c7d64c4308380f1be76194d",
         "policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
@@ -30,22 +30,22 @@
       "workflow_path": ".github/workflows/release.yml"
     },
     {
-      "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
-        "head_sha": "585d50b5f64f718b267b02536ef0ac4cd51e5bcb",
+        "head_sha": "da22a9961ce531bdf37202e7a6546c56a1c868ef",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
-        "ref": "aus-accounting-mcp/v0.17.2",
-        "run_id": 51300396327,
-        "started_at": "2026-12-23T09:40:45Z"
+        "ref": "lodgment-calendar/v1.0.3",
+        "run_id": 51316709564,
+        "started_at": "2026-12-23T11:06:00Z"
       },
       "family": "python",
       "policy_workflow": ".github/workflows/release-python.yml",
       "repository": "ryanduguid/australian-accounting",
-      "tag_prefix": "aus-accounting-mcp",
-      "workflow_path": ".github/workflows/release-aus-accounting-mcp.yml"
+      "tag_prefix": "lodgment-calendar",
+      "workflow_path": ".github/workflows/release-lodgment-calendar.yml"
     },
     {
-      "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "42fafbb29ed18520f0d84dbc7fb8b990062b68fa",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
@@ -59,7 +59,7 @@
       "workflow_path": ".github/workflows/release.yml"
     },
     {
-      "current_policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",
+      "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
         "head_sha": "5d625a67eac5dc33ac2b27b1b18c498e1a9e213f",
         "policy_sha": "3c9de7be918bc9a37b90a9c2a16d028c4402bacf",

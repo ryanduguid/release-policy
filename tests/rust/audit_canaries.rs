@@ -805,18 +805,7 @@ fn extractor_handles_formats_and_refuses_unsafe_or_corrupt_archives() {
 
     let mut bad_utf8 = tar_header("a", "", b'0', 0);
     bad_utf8[0] = 0xFF;
-    let sum: u32 = bad_utf8
-        .iter()
-        .enumerate()
-        .map(|(i, &b)| {
-            if (148..156).contains(&i) {
-                0x20
-            } else {
-                u32::from(b)
-            }
-        })
-        .sum();
-    bad_utf8[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    seal_tar_header(&mut bad_utf8);
     let mut enc3 = GzEncoder::new(Vec::new(), Compression::default());
     enc3.write_all(&bad_utf8).unwrap();
     let bad_utf8_p = dir.path().join("bad-utf8.tar.gz");
@@ -857,18 +846,7 @@ fn extractor_handles_formats_and_refuses_unsafe_or_corrupt_archives() {
     // Empty octal field parses cleanly (all-zero size field).
     let mut zero_size_hdr = tar_header("empty", "", b'0', 0);
     zero_size_hdr[124..136].fill(0);
-    let sum_z: u32 = zero_size_hdr
-        .iter()
-        .enumerate()
-        .map(|(i, &b)| {
-            if (148..156).contains(&i) {
-                0x20
-            } else {
-                u32::from(b)
-            }
-        })
-        .sum();
-    zero_size_hdr[148..156].copy_from_slice(format!("{sum_z:06o}\0 ").as_bytes());
+    seal_tar_header(&mut zero_size_hdr);
     let mut ez = GzEncoder::new(Vec::new(), Compression::default());
     ez.write_all(&zero_size_hdr).unwrap();
     let p_zero = dir.path().join("zero-size.tar.gz");

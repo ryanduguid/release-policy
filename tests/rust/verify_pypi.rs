@@ -154,8 +154,6 @@ fn certificate_commit_parses_and_refuses_malformed_der() {
 
     let mut two_certs = valid.clone();
     two_certs.extend_from_slice(&valid);
-    let mut bad_utf8 = certificate(Some(&[0xff; 40]), 0x0C);
-    let _ = &mut bad_utf8;
     let truncated = &valid[..valid.len() - 1];
     for case in [
         truncated,

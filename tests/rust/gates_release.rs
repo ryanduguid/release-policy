@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `release-policy gates release`, `archive-release` and `release-inputs`.
-//! A fake `gh` answers both the binary and, on Unix, the call a workflow step
-//! makes from bash, which must give the same exit status,
-//! stdout, gh calls and `GITHUB_OUTPUT` contents, and the same stderr unless a
-//! case says otherwise.
+//! A fake `gh` answers the binary and tests assert exit status, stdout,
+//! stderr, gh calls and `GITHUB_OUTPUT` contents.
 
 mod support;
 
@@ -47,34 +45,17 @@ fn function(gate: &str) -> &'static str {
     }
 }
 
-/// `gates <gate...>` in `root`, by the binary or (`shell`) the call a workflow
-/// step makes from bash, against `rules`. `GITHUB_OUTPUT` names a fresh file, read back
-/// afterwards; `env` then sets a variable, or with `None` removes it.
-fn run(
-    root: &Path,
-    gate: &[&str],
-    rules: &Value,
-    env: &[(&str, Option<&str>)],
-    shell: bool,
-) -> Run {
+/// `gates <gate...>` in `root` against `rules`. `GITHUB_OUTPUT` names a fresh
+/// file, read back afterwards; `env` then sets a variable, or with `None`
+/// removes it.
+fn run(root: &Path, gate: &[&str], rules: &Value, env: &[(&str, Option<&str>)]) -> Run {
     let fake = FakeGh::new(rules.clone());
     let dir = support::tempdir();
     let outputs = dir.path().join("output");
-    let mut command = if shell {
-        let mut command = Command::new("bash");
-        command
-            .arg("-c")
-            .arg(r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; "$@""#)
-            .arg("bash")
-            .args(gate)
-            .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"));
-        command
-    } else {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_release-policy"));
-        command.arg("gates").args(gate);
-        command
-    };
+    let mut command = Command::new(env!("CARGO_BIN_EXE_release-policy"));
     command
+        .arg("gates")
+        .args(gate)
         .current_dir(root)
         .env_remove("GH")
         .envs(fake.env())
@@ -99,17 +80,15 @@ fn run(
 }
 
 /// The binary gives `expected` (status, stderr, outputs written) and prints
-/// nothing; on Unix the shell gives the same status, stdout, outputs and gh
-/// calls, and where `same_stderr` the same stderr.
+/// nothing.
 fn check(
     root: &Path,
     gate: &[&str],
     rules: &Value,
     env: &[(&str, Option<&str>)],
     expected: (i32, &str, &str),
-    same_stderr: bool,
 ) -> Run {
-    let out = run(root, gate, rules, env, false);
+    let out = run(root, gate, rules, env);
     assert_eq!(
         (
             out.code,
@@ -120,20 +99,6 @@ fn check(
         (expected.0, "", expected.1, expected.2),
         "{gate:?}"
     );
-    #[cfg(unix)]
-    {
-        let shell = run(root, gate, rules, env, true);
-        assert_eq!(
-            (shell.code, &shell.stdout, &shell.outputs, &shell.calls),
-            (out.code, &out.stdout, &out.outputs, &out.calls),
-            "{gate:?}: {}",
-            shell.stderr
-        );
-        if same_stderr {
-            assert_eq!(shell.stderr, out.stderr, "{gate:?}");
-        }
-    }
-    let _ = same_stderr;
     out
 }
 
@@ -270,7 +235,6 @@ fn the_release_gates_pass_and_write_their_outputs() {
                 &rules,
                 &[],
                 (expected.0, expected.1, &expected.2),
-                true,
             );
             assert_eq!(out.calls.len(), 2);
         }
@@ -283,7 +247,6 @@ fn the_release_gates_pass_and_write_their_outputs() {
                 &rules,
                 &[("GITHUB_OUTPUT", unset)],
                 (0, "", ""),
-                true,
             );
         }
     }
@@ -309,7 +272,7 @@ fn the_release_gates_pass_and_write_their_outputs() {
             "example-tool",
         );
         let rules = clear(&head, &["example-tool/v1.2.3"]);
-        check(root, &gate, &rules, &[], (0, "", &outputs(&lines)), true);
+        check(root, &gate, &rules, &[], (0, "", &outputs(&lines)));
     };
     nested("release", "example_tool");
     nested("archive-release", "example-tool");
@@ -389,7 +352,7 @@ fn the_release_gates_stop_at_the_first_that_fails() {
             ),
         ];
         for (gate, rules, env, stderr, calls) in cases {
-            let out = check(root, &gate, &rules, &env, (1, &stderr, ""), true);
+            let out = check(root, &gate, &rules, &env, (1, &stderr, ""));
             assert_eq!(out.calls.len(), calls, "{gate:?}");
         }
     }
@@ -457,9 +420,7 @@ fn the_release_gates_check_the_release_against_its_tag() {
         ),
     ];
     for (gate, stderr) in cases {
-        // The shell's python-release refuses an unknown parser in its own words.
-        let same = gate[4] != "toml";
-        let out = check(root, &gate, &rules, &[], (1, stderr, ""), same);
+        let out = check(root, &gate, &rules, &[], (1, stderr, ""));
         assert_eq!(out.calls.len(), 2, "{gate:?}");
     }
     // A tracked change fails the clean-tree gate, before the release list.
@@ -467,14 +428,14 @@ fn the_release_gates_check_the_release_against_its_tag() {
     for gate in ["release", "archive-release"] {
         let gate = args(gate, "v1.2.3", &head, ".", "");
         let stderr = "gate_clean_tree: working tree has tracked modifications\n";
-        let out = check(root, &gate, &rules, &[], (1, stderr, ""), true);
+        let out = check(root, &gate, &rules, &[], (1, stderr, ""));
         assert_eq!(out.calls.len(), 1);
     }
 }
 
-/// A release that fails 2 adjacent gates prints the first one's message, as
-/// the shell does: the order of `release` is pinned pair by pair, which the
-/// single failures above cannot do.
+/// A release that fails 2 adjacent gates prints the first one's message: the
+/// order of `release` is pinned pair by pair, which the single failures above
+/// cannot do.
 #[test]
 fn a_release_failing_two_adjacent_gates_reports_the_first() {
     let (repo, head) = fixture();
@@ -484,7 +445,7 @@ fn a_release_failing_two_adjacent_gates_reports_the_first() {
         // A lightweight tag on the wrong commit: not annotated, and moved.
         let stderr = "gate_annotated_tag: 'v9.9.9' is not an annotated tag object\n";
         let wrong = args(gate, "v9.9.9", OLD, ".", "");
-        let out = check(root, &wrong, &rules, &[], (1, stderr, ""), true);
+        let out = check(root, &wrong, &rules, &[], (1, stderr, ""));
         assert_eq!(out.calls.len(), 0, "{gate:?}");
         // Identity and version both wrong in a nested project.
         let kind = if gate == "release" {
@@ -512,7 +473,7 @@ fn a_release_failing_two_adjacent_gates_reports_the_first() {
         } else {
             "gate_component_identity: artifact-stem 'wrong' != tag-prefix 'both'\n"
         };
-        let out = check(root, &both, &rules, &[], (1, stderr, ""), true);
+        let out = check(root, &both, &rules, &[], (1, stderr, ""));
         assert_eq!(out.calls.len(), 2, "{gate:?}");
     }
     // Notes for another version and a dirty tree: the notes come first.
@@ -520,7 +481,7 @@ fn a_release_failing_two_adjacent_gates_reports_the_first() {
     for gate in ["release", "archive-release"] {
         let gate = args(gate, "v1.2.5", &head, ".", "");
         let stderr = "gate_notes_header: first line '# v1.2.3' != '# v1.2.5'\n";
-        let out = check(root, &gate, &rules, &[], (1, stderr, ""), true);
+        let out = check(root, &gate, &rules, &[], (1, stderr, ""));
         assert_eq!(out.calls.len(), 1, "{gate:?}");
     }
 }
@@ -559,7 +520,7 @@ fn release_inputs_write_where_the_source_sits() {
         ),
         (["release-inputs", ".", "", ""], lines(".", "", "")),
     ] {
-        check(root, &gate, &none, &[], (0, "", &expected), true);
+        check(root, &gate, &none, &[], (0, "", &expected));
     }
     let gate = ["release-inputs", ".", "", "consumer"];
     let workspace = outputs(&[
@@ -574,7 +535,6 @@ fn release_inputs_write_where_the_source_sits() {
         &none,
         &[("GITHUB_WORKSPACE", Some(""))],
         (0, "", &workspace),
-        true,
     );
     for (gate, stderr) in [
         (
@@ -590,7 +550,7 @@ fn release_inputs_write_where_the_source_sits() {
             "release-policy: source-directory is missing: missing\n",
         ),
     ] {
-        check(root, &gate, &none, &[], (1, stderr, ""), true);
+        check(root, &gate, &none, &[], (1, stderr, ""));
     }
     // bash stopped on an unbound variable or an empty file name.
     for (env, stderr) in [
@@ -599,7 +559,7 @@ fn release_inputs_write_where_the_source_sits() {
         (("GITHUB_OUTPUT", Some("")), "GITHUB_OUTPUT is not set"),
     ] {
         let stderr = format!("write_release_input_outputs: {stderr}\n");
-        check(root, &gate, &none, &[env], (1, &stderr, ""), false);
+        check(root, &gate, &none, &[env], (1, &stderr, ""));
     }
 }
 
@@ -615,13 +575,7 @@ fn outputs_go_only_where_the_step_reads_them() {
     std::fs::write(&file, "earlier=1\n").unwrap();
     let file = file.to_string_lossy().into_owned();
     let inputs = ["release-inputs", ".", "", "consumer"];
-    let out = run(
-        root,
-        &inputs,
-        &none,
-        &[("GITHUB_OUTPUT", Some(&file))],
-        false,
-    );
+    let out = run(root, &inputs, &none, &[("GITHUB_OUTPUT", Some(&file))]);
     assert_eq!((out.code, out.stderr.as_str()), (0, ""));
     let written = std::fs::read_to_string(&file).unwrap();
     assert_eq!(
@@ -644,18 +598,16 @@ fn outputs_go_only_where_the_step_reads_them() {
             args("archive-release", "v1.2.3", &head, ".", ""),
         ] {
             let env = [("GITHUB_OUTPUT", Some(path.as_str()))];
-            let out = run(root, &gate, &rules, &env, false);
+            let out = run(root, &gate, &rules, &env);
             let start = format!("{}: cannot write GITHUB_OUTPUT {path}: ", function(gate[0]));
             assert_eq!(out.code, 1, "{gate:?}");
             assert!(out.stderr.starts_with(&start), "{gate:?}: {}", out.stderr);
-            #[cfg(unix)]
-            assert_eq!(run(root, &gate, &rules, &env, true).code, 1, "{gate:?}");
         }
     }
     // A line break in the checkout directory would add an output line.
     for checkout in ["consumer\nsource-path=/elsewhere", "consumer\r"] {
         let gate = ["release-inputs", ".", "", checkout];
-        let out = run(root, &gate, &none, &[], false);
+        let out = run(root, &gate, &none, &[]);
         assert_eq!(
             (out.code, out.stderr.as_str(), out.outputs.as_str()),
             (
@@ -664,21 +616,9 @@ fn outputs_go_only_where_the_step_reads_them() {
                 ""
             )
         );
-        // The earlier shell wrote it; the function now runs the binary.
-        #[cfg(unix)]
-        {
-            let shell = run(root, &gate, &none, &[], true);
-            assert_eq!((shell.code, shell.outputs.as_str()), (1, ""));
-        }
     }
     let gate = ["release-inputs", ".", "", "consumer"];
-    let out = run(
-        root,
-        &gate,
-        &none,
-        &[("GITHUB_WORKSPACE", Some("/w\nx=y"))],
-        false,
-    );
+    let out = run(root, &gate, &none, &[("GITHUB_WORKSPACE", Some("/w\nx=y"))]);
     assert_eq!(
         (out.code, out.stderr.as_str(), out.outputs.as_str()),
         (
@@ -689,14 +629,12 @@ fn outputs_go_only_where_the_step_reads_them() {
     );
     #[cfg(unix)]
     {
-        // The earlier shell followed a link; the binary, which the function
-        // now runs, refuses it.
         let target = dir.path().join("target");
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let link = link.to_string_lossy().into_owned();
         let env = [("GITHUB_OUTPUT", Some(link.as_str()))];
-        let out = run(root, &gate, &none, &env, false);
+        let out = run(root, &gate, &none, &env);
         assert_eq!(
             (out.code, out.stderr),
             (
@@ -705,15 +643,12 @@ fn outputs_go_only_where_the_step_reads_them() {
             )
         );
         assert!(!target.exists());
-        assert_eq!(run(root, &gate, &none, &env, true).code, 1);
-        assert!(!target.exists());
     }
 }
 
-/// No hyphen-led value lets a composite pass where the shell, which hands
-/// some values to `python-release`'s option parser, fails.
+/// Hyphen-led values are refused where option parsing would misread them.
 #[test]
-fn no_hyphen_led_value_passes_where_the_shell_fails() {
+fn hyphen_led_values_are_refused() {
     let (repo, head) = fixture();
     let root = repo.root();
     repo.write("-x/VERSION", "1.2.3\n");
@@ -727,31 +662,6 @@ fn no_hyphen_led_value_passes_where_the_shell_fails() {
     assert_ne!(head, head_now);
     repo.git(&["tag", "-f", "-a", "v1.2.3", "-m", "v1.2.3"]);
     let rules = clear(&head_now, &["v1.2.3"]);
-    let base: [Vec<&str>; 3] = [
-        args("release", "v1.2.3", &head_now, ".", ""),
-        args("archive-release", "v1.2.3", &head_now, ".", ""),
-        vec!["release-inputs", ".", "", "consumer"],
-    ];
-    for gate in &base {
-        for position in 1..gate.len() {
-            for value in ["-x", "--help", "-h", "--", "-"] {
-                let mut gate = gate.clone();
-                gate[position] = value;
-                let out = run(root, &gate, &rules, &[], false);
-                #[cfg(unix)]
-                {
-                    let shell = run(root, &gate, &rules, &[], true);
-                    assert!(
-                        out.code != 0 || shell.code == 0,
-                        "{gate:?}: {} / {}",
-                        out.stderr,
-                        shell.stderr
-                    );
-                }
-                let _ = out;
-            }
-        }
-    }
     let refused = [
         (
             vec!["release-inputs", "-x", "", "consumer"],
@@ -767,7 +677,7 @@ fn no_hyphen_led_value_passes_where_the_shell_fails() {
         ),
     ];
     for (gate, stderr) in refused {
-        let out = run(root, &gate, &rules, &[], false);
+        let out = run(root, &gate, &rules, &[]);
         assert_eq!((out.code, out.stderr.as_str()), (1, stderr), "{gate:?}");
     }
 }

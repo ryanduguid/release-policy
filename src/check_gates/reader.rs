@@ -228,37 +228,56 @@ fn unquote(text: &str) -> String {
 }
 
 /// Resolve the finite expression forms in use; keep all others conservative.
-fn reported_names(name: Option<String>, lines: &[&str], job: &str) -> Names {
-    let name = name?;
-    let mut names = BTreeSet::from([name.clone()]);
-    if let Some(variable) = VARIABLE.captures(&name)
-        && let Some(values) = matrix_values(lines, &variable[1])
-    {
-        names = values;
-    }
+fn reported_names(
+    name: Option<String>,
+    lines: &[&str],
+    job: &str,
+    context: Option<&str>,
+) -> (Names, bool) {
+    let Some(name) = name else {
+        return (None, false);
+    };
+    let variable = VARIABLE.captures(&name);
+    let mut names = variable
+        .as_ref()
+        .and_then(|key| matrix_values(lines, &key[1]))
+        .unwrap_or_else(|| BTreeSet::from([name.clone()]));
     if let Some(conditional) = CONDITIONAL.captures(&name)
         && !conditional[2].is_empty()
         && !conditional[3].is_empty()
     {
         names = BTreeSet::from([unquote(&conditional[2]), unquote(&conditional[3])]);
     }
-    let properties: BTreeSet<Option<String>> = lines
+    let properties: BTreeSet<String> = lines
         .iter()
         .filter(|line| key_line(line, 4))
-        .map(|line| job_key(&line[4..]))
+        .filter_map(|line| job_key(&line[4..]))
         .collect();
-    let has = |key: &str| properties.contains(&Some(key.to_string()));
-    if !has("name") && has("strategy") {
+    if !properties.contains("name") && properties.contains("strategy") {
         // GitHub reports "job (values)", or the bare id when the strategy has no matrix.
         names = BTreeSet::from([job.to_string(), format!("{job} (${{{{ matrix }}}})")]);
     }
-    if has("uses") {
-        names = names
-            .into_iter()
-            .map(|name| format!("{name} / ${{{{ called-job }}}}"))
+    let mut skipped_caller = false;
+    if properties.contains("uses") {
+        // GitHub reports the caller itself when it skips a reusable workflow.
+        let called: Vec<_> = names
+            .iter()
+            .map(|caller| format!("{caller} / ${{{{ called-job }}}}"))
+            .filter(|child| {
+                context.is_none_or(|target| target.contains(" / ") && possible_name(child, target))
+            })
             .collect();
+        if variable.is_some() || names.iter().any(|n| possible_name(n, "")) {
+            names.insert(job.to_string()); // An expression name may be empty before expansion.
+        }
+        if let Some(lookup) = variable {
+            names.insert(format!("matrix.{}", &lookup[1]));
+        }
+        skipped_caller = context.is_some_and(|target| names.contains(target));
+        names.retain(|caller| context.is_none_or(|target| possible_name(caller, target)));
+        names.extend(called);
     }
-    Some(names)
+    (Some(names), skipped_caller)
 }
 
 /// The state of one pass over a jobs block.
@@ -324,9 +343,21 @@ impl<'a> JobReader<'a> {
     }
 }
 
+/// Parsed workflow jobs, unreadable job-level lines and ids of reusable callers
+/// whose skipped-caller name matched the target context.
+pub(super) struct ReadJobs {
+    pub jobs: Jobs,
+    pub unreadable: Vec<String>,
+    pub skipped_callers: BTreeSet<String>,
+}
+
 /// Job ids mapped to their possible reported names, plus the unreadable
 /// job-level lines; `None` without a jobs block.
 pub fn parse_jobs(text: &str) -> Option<(Jobs, Vec<String>)> {
+    read_jobs(text, None).map(|read| (read.jobs, read.unreadable))
+}
+
+pub(super) fn read_jobs(text: &str, context: Option<&str>) -> Option<ReadJobs> {
     let (_, jobs_block) = text.split_once("\njobs:\n")?;
     let mut reader = JobReader::default();
     for line in py::splitlines(jobs_block) {
@@ -349,15 +380,23 @@ pub fn parse_jobs(text: &str) -> Option<(Jobs, Vec<String>)> {
             reader.body_line(&id, line);
         }
     }
+    let mut skipped_callers = BTreeSet::new();
     let jobs = reader
         .names
         .into_iter()
         .map(|(id, name)| {
-            let names = reported_names(name, &reader.bodies[&id], &id);
+            let (names, skipped) = reported_names(name, &reader.bodies[&id], &id, context);
+            if skipped {
+                skipped_callers.insert(id.clone());
+            }
             (id, names)
         })
         .collect();
-    Some((jobs, reader.unreadable))
+    Some(ReadJobs {
+        jobs,
+        unreadable: reader.unreadable,
+        skipped_callers,
+    })
 }
 
 /// The job ids of a workflow, failing on any job-level line it cannot read.
@@ -375,18 +414,23 @@ pub fn job_ids(text: &str) -> Result<BTreeSet<String>, String> {
 
 /// Keep unknown or expression-derived names unless their literal ends rule
 /// out a match.
-pub fn possible_context(names: &Names, context: &str) -> bool {
-    let Some(names) = names else {
-        return true;
-    };
-    names.iter().any(|name| match name.split_once("${{") {
+fn possible_name(name: &str, context: &str) -> bool {
+    match name.split_once("${{") {
         None => name == context,
         Some((prefix, expression)) => expression.rsplit_once("}}").is_none_or(|(_, suffix)| {
             context.len() >= prefix.len() + suffix.len()
                 && context.starts_with(prefix)
                 && context.ends_with(suffix)
         }),
-    })
+    }
+}
+
+/// Keep unknown or expression-derived names unless their literal ends rule
+/// out a match.
+pub fn possible_context(names: &Names, context: &str) -> bool {
+    names
+        .as_ref()
+        .is_none_or(|names| names.iter().any(|name| possible_name(name, context)))
 }
 
 /// The events of a plain `on:` block.
