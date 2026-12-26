@@ -226,12 +226,13 @@ fn matches_workspace(
     Ok(false)
 }
 
+/// Whether ANC is COMPONENT's workspace root, or `None` without a pyproject.toml.
 fn check_ancestor_workspace(
     anc: &Path,
     repo_root: &Path,
     component: &Path,
     source_dir: &str,
-) -> AuditResult<bool> {
+) -> AuditResult<Option<bool>> {
     let pyproject = anc.join("pyproject.toml");
     if common::symlink(&pyproject) {
         return Err(AuditError::fail(format!(
@@ -240,16 +241,16 @@ fn check_ancestor_workspace(
         )));
     }
     if !pyproject.is_file() {
-        return Ok(false);
+        return Ok(None);
     }
     let Some((members, exclude)) = read_workspace_globs(&pyproject)? else {
-        return Ok(false);
+        return Ok(Some(false));
     };
     if matches_workspace(anc, repo_root, component, &exclude)? {
-        return Ok(false);
+        return Ok(Some(false));
     }
     if matches_workspace(anc, repo_root, component, &members)? {
-        return Ok(true);
+        return Ok(Some(true));
     }
     let rel_anc = anc.strip_prefix(repo_root).unwrap();
     let rel_anc_posix = if rel_anc.as_os_str().is_empty() {
@@ -263,16 +264,24 @@ fn check_ancestor_workspace(
     )))
 }
 
+/// The workspace root whose lockfile uv uses for COMPONENT, if it is not its own.
+///
+/// As uv does, read the component's own workspace table, then only the nearest
+/// ancestor pyproject.toml: a workspace further up does not govern it.
 fn find_workspace_root(
     repo_root: &Path,
     component: &Path,
     source_dir: &str,
 ) -> AuditResult<Option<PathBuf>> {
+    let own = component.join("pyproject.toml");
+    if own.is_file() && read_workspace_globs(&own)?.is_some() {
+        return Ok(None);
+    }
     let mut cur = component;
     while cur != repo_root {
         cur = cur.parent().unwrap();
-        if check_ancestor_workspace(cur, repo_root, component, source_dir)? {
-            return Ok(Some(cur.to_path_buf()));
+        if let Some(governs) = check_ancestor_workspace(cur, repo_root, component, source_dir)? {
+            return Ok(governs.then(|| cur.to_path_buf()));
         }
     }
     Ok(None)

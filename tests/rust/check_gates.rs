@@ -352,6 +352,48 @@ fn fails_closed_with_a_non_zero_exit() {
     }
 }
 
+/// A quoted value may continue at column 0, where it once ended the jobs block
+/// and hid every later job from the gate.
+#[test]
+fn a_value_continued_at_column_0_cannot_hide_a_job() {
+    let workflow = |step: &str, after: &str| {
+        format!(
+            "on: push\njobs:\n  gate:\n    steps:\n      - run: {step}\n  hidden:\n    runs-on: x\n{after}"
+        )
+    };
+    for step in [
+        "\"echo a\nall\"",
+        "'echo a\nall'",
+        "\"echo a\n\tall\"",
+        "\"echo a\u{2028}all\"",
+        "\"echo a\nkey: all\"",
+    ] {
+        let error = job_ids(&workflow(step, "")).unwrap_err();
+        assert!(
+            error.starts_with("Cannot read the job key"),
+            "{step}: {error}"
+        );
+    }
+    let both = BTreeSet::from(["gate".to_string(), "hidden".to_string()]);
+    for key in [
+        "name",
+        "run-name",
+        "on",
+        "permissions",
+        "env",
+        "defaults",
+        "concurrency",
+        "'env'",
+    ] {
+        let after = format!("{key}: x\n  ignored:\n");
+        assert_eq!(
+            job_ids(&workflow("exit 0", &after)),
+            Ok(both.clone()),
+            "{key}"
+        );
+    }
+}
+
 #[test]
 fn undecodable_files_fail_with_one_line() {
     let home = support::tempdir();

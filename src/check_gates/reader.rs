@@ -94,6 +94,22 @@ pub fn job_key(text: &str) -> Option<String> {
     matches!(rest.chars().next(), None | Some(' ' | '\t')).then(|| name.to_string())
 }
 
+/// A line that starts one of the keys GitHub allows beside `jobs`.
+fn workflow_key(line: &str) -> bool {
+    job_key(line).is_some_and(|key| {
+        [
+            "name",
+            "run-name",
+            "on",
+            "permissions",
+            "env",
+            "defaults",
+            "concurrency",
+        ]
+        .contains(&key.as_str())
+    })
+}
+
 /// Drop a trailing comment (a `#` after whitespace), then strip.
 fn without_comment(text: &str) -> &str {
     let mut previous = None;
@@ -349,7 +365,12 @@ pub(super) fn read_jobs(text: &str, context: Option<&str>) -> Option<ReadJobs> {
             continue;
         }
         if !matches!(line.chars().next(), Some(' ' | '#')) {
-            break; // the next top-level key ends the jobs block
+            // The next workflow key ends the jobs block. A quoted value can also
+            // continue here, which would hide the jobs after it.
+            if reader.job.is_some() && !workflow_key(line) {
+                reader.unreadable.push(line.to_string());
+            }
+            break;
         }
         if line.starts_with("  ") && !matches!(at(line, 2), None | Some(' ' | '#')) {
             reader.start_job(line);
