@@ -4,14 +4,24 @@
 
 Use `release-policy repin --to <sha>` to update consumer workflow pins
 and their baseline digests together. Add `--check` to report what would
-change without writing files. The command takes a full commit SHA. (#497)
+change without writing files. The command takes a canonical lowercase
+40-hex commit SHA. (#497)
 
 - `check-gates` keeps track of required jobs when a reusable workflow is
-  skipped or a gate moves to another workflow. (#494, #502)
-- The live canary audit reads the pin from the workflow call. It verifies a
-  newer release before warning about it and refuses a partial refresh if an
-  API call fails. Strict checks still require evidence at the current pin.
-  (#502, #507)
+  skipped or a gate moves to another workflow (#494), and reports
+  unrecognised column-0 lines inside `jobs:` as unreadable so a quoted
+  continuation cannot hide later jobs (#502).
+- The live canary audit reads one literal pin from the workflow's `uses:`
+  line (refusing any second mention at a ref, including in a comment),
+  passes `--deny-self-hosted-runners` to `gh attestation verify` in both
+  `check-canaries --live` and `audit-binary-canaries`, and rejects
+  `--require-current-evidence` without `--live` as a usage error. It
+  verifies a newer release before warning about it and refuses a partial
+  refresh if an API call fails. Strict checks still require evidence at
+  the current pin. (#502, #507)
+- `audit-python-deps --resolve-uv-lock` stops at the component's own
+  workspace table or nearest ancestor `pyproject.toml` instead of
+  falling back to an outer workspace lockfile. (#502)
 - Pull request checks scan each snapshot file separately. The shared scan
   also recognises more Australian identifier formats, including tax file
   number fields in tables. (#498, #499)
