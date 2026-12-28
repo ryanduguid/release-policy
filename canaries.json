@@ -18,15 +18,15 @@
     {
       "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
-        "head_sha": "7bbea8b7d2df5fac67dcb7d4d8c094d33aec960f",
-        "policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
-        "ref": "v0.18.0",
-        "run_id": 51975612216,
-        "started_at": "2026-12-26T16:30:17Z"
+        "head_sha": "60836bef7e87c9e8d40589171aad76b62125315a",
+        "policy_sha": "20253333217c4307e6a2d64f265a69a3627b3d30",
+        "ref": "v0.20.0",
+        "run_id": 51809141501,
+        "started_at": "2026-12-25T15:44:23Z"
       },
       "family": "binary",
       "policy_workflow": ".github/workflows/release-binary.yml",
-      "repository": "ryanduguid/PaulGoodman",
+      "repository": "ryanduguid/release-policy",
       "workflow_path": ".github/workflows/release.yml"
     },
     {

@@ -3297,6 +3297,27 @@ fn refresh_on_the_command_line_writes_only_a_verified_record() {
     );
 
     std::fs::remove_file(&written).unwrap();
+    // The newer Python release verifies, then a different family fails the second audit.
+    let mut unavailable = rules.clone();
+    let skills = unavailable
+        .iter_mut()
+        .find(|r| r["args"][2] == "repos/ryanduguid/skills-example/actions/runs/123")
+        .unwrap();
+    skills["sequence"] = json!([skills, {"code": 1, "stderr": "HTTP 502"}]);
+    for args in [&audit[..], &refresh] {
+        let refused = FakeGh::new(json!(unavailable)).run(dir.path(), args, "");
+        assert_eq!(refused.code, 1, "{}", refused.stderr);
+        assert!(refused.stdout.contains(
+            "FAIL refreshed record refused: skills (ryanduguid/skills-example): could not read evidence run: HTTP 502"
+        ), "{}", refused.stdout);
+        assert!(
+            !refused
+                .stdout
+                .contains("WARN NEWER_RELEASE_REVIEW_REQUIRED")
+        );
+        assert!(!written.exists());
+    }
+
     // Evidence signed by a different workflow cannot authorise the newer release.
     let mut wrong_signer = rules.clone();
     for rule in &mut wrong_signer {
