@@ -1,3 +1,25 @@
+# v0.21.0
+
+29 December 2026
+
+Use `release-policy repin --to <sha>` to update consumer workflow pins
+and their baseline digests together. Add `--check` to report what would
+change without writing files. The command takes a full commit SHA. (#497)
+
+- `check-gates` keeps track of required jobs when a reusable workflow is
+  skipped or a gate moves to another workflow. (#494, #502)
+- The live canary audit reads the pin from the workflow call. It verifies a
+  newer release before warning about it and refuses a partial refresh if an
+  API call fails. Strict checks still require evidence at the current pin.
+  (#502, #507)
+- Pull request checks scan each snapshot file separately. The shared scan
+  also recognises more Australian identifier formats, including tax file
+  number fields in tables. (#498, #499)
+
+Existing callers keep their pinned versions. `scripts/gates.sh` on
+this tag uses v0.20.0. Its pin changes separately after the v0.21.0
+downloads have been verified.
+
 # v0.20.0
 
 26 December 2026
