@@ -926,21 +926,26 @@ fn live_finds_a_namespaced_run_hidden_behind_a_full_first_page() {
         "example-tool/v1.2.3",
         json!({"tag_prefix": "example-tool"}),
     );
+    let mut pages = [("page=1", irrelevant), ("page=2", vec![recorded.clone()])].into_iter();
     let result = live(
         &document,
-        move |endpoint: &str| {
+        |endpoint: &str| {
             if endpoint.contains("/compare/") {
                 body(json!({"status": "behind"}))
             } else if endpoint.ends_with("/actions/runs/123") {
                 body(recorded.clone())
-            } else if endpoint.ends_with("page=1") {
-                listing(irrelevant.clone())
             } else {
-                listing(vec![recorded.clone()])
+                let (page, runs) = pages.next().expect("unexpected third page");
+                assert!(
+                    endpoint.split(['?', '&']).any(|part| part == page),
+                    "{endpoint}"
+                );
+                listing(runs)
             }
         },
         &pin("python"),
     );
+    assert_eq!(pages.len(), 0);
     assert!(
         result.errors.is_empty() && result.warnings.is_empty(),
         "{:?}",
