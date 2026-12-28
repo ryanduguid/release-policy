@@ -559,7 +559,7 @@ fn python_datetime(
     Ok(date.at(hour as i8, minute as i8, second as i8, 0))
 }
 
-const OVERTAKEN: &str = "NEWER_RELEASE_REVIEW_REQUIRED";
+pub const OVERTAKEN: &str = "NEWER_RELEASE_REVIEW_REQUIRED";
 
 fn review_instruction(canary: &Canary, newer: &str) -> String {
     format!(

@@ -3030,6 +3030,19 @@ fn refresh_allows_unchanged_warnings_on_unmodified_families_only() {
     std::fs::write(dir.path().join("canaries.json"), canonical(&document)).unwrap();
     let fake = FakeGh::new(json!(rules));
     let written = dir.path().join("refreshed.json");
+    let plain = fake.run(
+        dir.path(),
+        &["check-canaries", "--live", "--require-current-evidence"],
+        "",
+    );
+    assert_eq!(plain.code, 1);
+    assert!(plain.stdout.contains("WARN archive ("));
+    assert!(
+        plain
+            .stdout
+            .contains("WARN NEWER_RELEASE_REVIEW_REQUIRED: python (")
+    );
+    assert!(!plain.stdout.contains("FAIL") && !written.exists());
     let res = fake.run(
         dir.path(),
         &[
@@ -3231,10 +3244,25 @@ fn refresh_on_the_command_line_writes_only_a_verified_record() {
     let refresh = [&audit[..], &["--refresh", "refreshed.json"]].concat();
     let written = dir.path().join("refreshed.json");
 
-    // Without the option, as on every other ref, a newer release still fails.
+    // A read-only audit verifies the same evidence without writing a manifest.
     let plain = fake.run(dir.path(), &audit, "");
-    assert_eq!(plain.code, 1, "{}", plain.stderr);
-    assert!(plain.stdout.contains("NEWER_RELEASE_REVIEW_REQUIRED"));
+    assert_eq!(plain.code, 0, "{}{}", plain.stdout, plain.stderr);
+    assert_eq!(
+        plain
+            .stdout
+            .matches("NEWER_RELEASE_REVIEW_REQUIRED")
+            .count(),
+        1
+    );
+    assert!(plain.stdout.contains(&format!(
+        "WARN NEWER_RELEASE_REVIEW_REQUIRED: python (ryanduguid/python-example): v1.2.3 to v1.2.4, run https://github.com/ryanduguid/python-example/actions/runs/456, source commit {HEAD}, policy pin {SHA}"
+    )));
+    assert!(plain.stdout.contains("canary audit passed: 5 families"));
+    assert!(!plain.stdout.contains("REFRESH") && !written.exists());
+    assert_eq!(
+        std::fs::read_to_string(&manifest).unwrap(),
+        canonical(&document)
+    );
 
     let passed = fake.run(dir.path(), &refresh, "");
     assert_eq!(
@@ -3268,8 +3296,21 @@ fn refresh_on_the_command_line_writes_only_a_verified_record() {
             .starts_with("check_canaries: unexpected error: ")
     );
 
-    // The newer release's attestation does not verify.
     std::fs::remove_file(&written).unwrap();
+    // Evidence signed by a different workflow cannot authorise the newer release.
+    let mut wrong_signer = rules.clone();
+    for rule in &mut wrong_signer {
+        if rule["args"][0] == "attestation" && rule["args"][2] == "pkg-1.2.4.tar.gz" {
+            rule["args"][6] =
+                json!("ryanduguid/release-policy/.github/workflows/release-binary.yml");
+        }
+    }
+    fake.set_rules(json!(wrong_signer));
+    let unsigned = fake.run(dir.path(), &audit, "");
+    assert_eq!(unsigned.code, 1);
+    assert!(unsigned.stdout.contains("release provenance not verified"));
+
+    // The newer release's attestation does not verify.
     let mut spoiled = rules;
     for rule in &mut spoiled {
         if rule["args"][0] == "attestation" && rule["args"].to_string().contains("v1.2.4") {
@@ -3278,7 +3319,10 @@ fn refresh_on_the_command_line_writes_only_a_verified_record() {
         }
     }
     fake.set_rules(json!(spoiled));
+    let rejected = fake.run(dir.path(), &audit, "");
     let refused = fake.run(dir.path(), &refresh, "");
+    assert_eq!(rejected.code, 1);
+    assert_eq!(rejected.stdout, refused.stdout);
     assert_eq!(refused.code, 1, "{}", refused.stderr);
     for expected in [
         "FAIL python (ryanduguid/python-example): NEWER_RELEASE_REVIEW_REQUIRED",

@@ -229,12 +229,13 @@ unchanged except where a difference below says otherwise.
   and overlooked other refs.
 - `check-canaries --require-current-evidence` without `--live` is a usage error.
   The script exited `0` without reading any evidence.
-- `check-canaries --live --require-current-evidence --refresh PATH` is new. When
-  newer releases are the only errors, it writes a manifest that records them to
-  `PATH` if that manifest passes the same audit with no error, no new warning
-  and no warning on a family it refreshed. A warning already found on an
-  unchanged family does not stop the write, but still fails the check. It never
-  changes a current pin or the manifest it read.
+- `check-canaries --live` warns about a newer release only after the candidate
+  manifest passes the full audit. `--require-current-evidence` still fails when
+  a current pin lacks evidence. Adding `--refresh PATH` to both options writes
+  the verified manifest to `PATH` instead of warning about the newer release.
+  A pre-existing pin warning on an unchanged family permits the write but
+  still fails the check. A new pin warning or one on a refreshed family
+  blocks the write. The audit never changes a current pin.
 - In a `check-egress --exclude` pattern, a backslash inside a bracket class is
   read as a regular expression escape, where `fnmatch` took it literally. So
   `docs/[\w]*.md` excludes every `docs/*.md` whose name starts with a word

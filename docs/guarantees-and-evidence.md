@@ -145,25 +145,24 @@ audit then names that commit as the repin target. A history rewrite therefore
 leaves released pins working without loosening the evidence checks, while any
 other pin off `main` still fails.
 
-The freshness rule differs by family, because the consumers differ. An
-archive, binary, Python or skills release runs on a tag, so a success newer than the
-recorded evidence means a release happened that nobody wrote down, and the
-audit fails. The scheduled run on `main` makes 1 exception, which starts once the
-release-record GitHub App is set up; [CONTRIBUTING.md](../CONTRIBUTING.md) has
-the steps. Until then a verified newer release still fails the run. When newer releases
-are the only errors, it writes a manifest that records them and runs the whole
-live audit on that manifest. It then audits any newer binary release against
-RustSec. If everything passes, the run opens a draft pull request, or updates
-its open one, for a person to review and merge. A warning the first audit
-already gave on a family the record leaves alone does not stop that, but still
-fails the run; a new warning, or one on a refreshed family, refuses the record. A drifted
-pin, recorded evidence that no longer verifies, a missing or failed run, an
-advisory or a newer release that does not verify still fails the run, and
-nothing is proposed. The verification consumer runs on every
-push to its default branch, so a newer success is the ordinary state; the
-audit instead requires the newest success to be running the pin the consumer
-declares today. The recorded run stays the reviewed example either way, and is
-checked against GitHub the same way for every family.
+Archive, binary, Python and skills releases run on tags. When a newer release
+is the only discrepancy, the live audit checks the candidate manifest in
+memory. The newer run must start later and pass the same checks as the
+recorded run, including provenance and the current pin. A read-only audit
+reports a verified newer release as a warning. A wrong signer, a missing or
+failed run, a changed pin or an API failure still fails the audit.
+
+On `main`, CI writes the verified manifest, audits newer binaries against
+RustSec and proposes a draft pull request. This step fails if the release-record
+GitHub App is missing. See [CONTRIBUTING.md](../CONTRIBUTING.md) for setup.
+A pre-existing warning about a current pin on an unchanged family still fails
+the strict audit but permits the proposal. A new pin warning or one on a
+refreshed family blocks it.
+
+The verification consumer runs on every push to its default branch. Its
+newest success must use the pin the consumer declares today. The recorded
+run stays the reviewed example and faces the same GitHub checks as every
+other family.
 
 Each live audit also requires an active tag ruleset blocking update and deletion
 of each release family's version tags, and fails if it cannot read the rulesets.
@@ -181,9 +180,9 @@ downloads the release's `.tar.gz` asset (for a binary release, its
 verified certificate must name exactly the recorded run.
 The archive and skills releases are signed by `publish-archives.yml`, binary
 releases by `release-binary.yml` and Python releases by `release-python.yml`.
-The same audit reads the published releases and requires the newest release in
-the family's tag namespace, by publication time, to be the recorded tag,
-because a release can be published without a successful run to show for it.
+The audit checks the newest published release in the family's tag namespace
+by publication time. Its tag must match the recorded or newly verified run.
+A release published without a successful run fails the audit.
 A scheduled job of its own audits each binary canary's executables against a
 fresh RustSec advisory database, as the README describes.
 
@@ -201,10 +200,10 @@ reports `INFO` instead of failing:
   whose own record confirms its ID, success, branch, workflow, later start time
   and the current pin.
 
-A newer release still fails as `NEWER_RELEASE_REVIEW_REQUIRED` until a person
-records it, whether or not the old run has expired. Expiry alone never requires
-a manifest change. A present-day release listing cannot show a release that was
-published and later deleted.
+A verified newer release triggers `WARN` with `NEWER_RELEASE_REVIEW_REQUIRED`
+even after the recorded run expires. Expiry alone never requires a manifest
+change. A present-day release listing cannot show a release that was published
+and later deleted.
 
 Archive and Python entries can opt into a component namespace with the optional
 `tag_prefix` field, a lower-case alphanumeric name separated by single hyphens.
@@ -214,14 +213,14 @@ Recorded evidence and latest-success selection must both match exactly
 prefix. A sibling component's successful release never satisfies the canary.
 
 The maintained canaries, selected in `canaries.json`, use Accounting Review
-Pipeline's Accounting Excel Toolkit archive release, `release-policy`'s own Rust binary release,
-OzFPA's Python release, and Australian Accounting Skills' release and read-only shared
+Pipeline's Accounting Excel Toolkit archive release, PaulGoodman's binary
+release, OzFPA's Python release and Australian Accounting Skills' release and read-only shared
 verification workflow. Existing published releases supply the
 release evidence; migrating these references does not require new releases.
 
 A release family's current pin may be newer than its last authorised release.
-The scheduled audit fails while that pin lacks release evidence. Record the next
-authorised release before claiming the current pin is verified. An offline
+The scheduled audit fails whilst that pin lacks release evidence. Verify the
+next authorised release before claiming the current pin has evidence. An offline
 manifest check validates structure only; it does not clear that failure or
 authorise a release to manufacture evidence.
 
