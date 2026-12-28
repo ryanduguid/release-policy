@@ -67,7 +67,7 @@ CANONICAL_SHA256 = {
     "docs/guarantees-and-evidence.md": "20f55826777ed85b58442c2f1fb3a568e191f66bb452ad455d319239227e8ce7",
     "docs/verify-a-release.md": "0cf8d96a118427a5a7dde292d29677aed69065ee27fe2af254594e8d6169b7fa",
     "docs/egress-check.md": "2165984d3e48e890d82fba4f815c5d192905cdefad544542fd9423b87fed27bb",
-    "docs/re-pinning.md": "4f9f9dc59365375ed01fafa0ca2c41a3ae8ded1d309c42293181463acfe03129",
+    "docs/re-pinning.md": "46c79e8ca50ad10f6d9b402b834b1d5a363368b0cc504e5fdd0c72653ff91409",
     "SECURITY.md": "9f9cea868cdb60a00c98ebaa892125d83a94fba1589d55227cd239c6af7804f9",
     "docs/secrets-scan-consumers.md": "362c70486a31209d28f482b19e966775805701d269f972bfc8fbf94c3ffc85a6",
     ".github/actions/secrets-scan/rules.toml": "66a77c0521764e6df069de1b32593548cbc198dda16676a4d3d326939f29be19",
