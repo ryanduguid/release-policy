@@ -73,7 +73,7 @@ CANONICAL_SHA256 = {
     ".github/actions/secrets-scan/rules.toml": "66a77c0521764e6df069de1b32593548cbc198dda16676a4d3d326939f29be19",
     ".github/actions/secrets-scan/scan.sh": "ecdf0ad3d0f0e8418c8817564d589963edc8d152ee667a1c2d96204ca4e694f4",
     ".github/actions/secrets-scan/install.sh": "900309cd747f5fac3cbfa554c36f36014c36b4e218586eedd36ce2cf94731de4",
-    ".github/actions/secrets-scan/action.yml": "203e6ea46dcdfb1057e3802fa53bc0424913ff276b56d1c4b294430c0a957227",
+    ".github/actions/secrets-scan/action.yml": "aea258d67d55d07c663939c6de2b0068547ae085fdb433e28ddd7301e438518f",
     ".github/workflows/betterleaks-release.yml": "4cfc2ace35d233dc0ef77e835af99ad4b828fd0f37da980e1f14b477f119d6b9",
     ".github/workflows/hook-coverage.yml": "1d4e8cefa99931c279587c67f4727b32292314ad2e10a3122b65bfbbd4d33c73",
 }
