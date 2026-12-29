@@ -76,7 +76,10 @@ the file exists, from the repository root, and betterleaks reads `extend.path` r
 the working directory. betterleaks 2 loads neither file unless it is named. The action
 never reads the copy.
 It scans with its own `rules.toml` and fails when the copy in the scanned commit differs,
-so local scans and the gate cannot drift apart.
+so the main rule set cannot drift apart. Local `betterleaks git . --config .gitleaks.toml`
+runs only that main rule set and omits the action's second allowlist-free
+`identifier-rules.toml` pass, so it skips default-allowlisted paths such as lockfiles
+and images.
 
 ## What it scans
 
@@ -109,8 +112,12 @@ has no `.gitleaks.toml`: add the configuration in a first pull request and the w
 a second.
 
 Before each scan the action pipes a fabricated ABN, `98 765 432 100`, through the composed
-configuration and fails unless it is reported. A configuration that stops extending the
-shared rules, or allowlists that value, therefore fails instead of passing quietly.
+configuration and fails unless it is reported. It then parses `.gitleaks.toml` (requiring
+`extend` to contain only `path = ".github/secrets-rules.toml"`, with an optional `./`
+prefix), rewrites that path to `.github/identifier-rules.toml`, and runs the same canary
+through a synthetic `bun.lock` diff. A configuration that stops extending the shared rules,
+adds extra keys under `[extend]`, prefilters or allowlists `bun.lock`, or allowlists that
+canary value therefore fails instead of passing quietly.
 
 ## Limits
 
@@ -119,8 +126,12 @@ shared rules, or allowlists that value, therefore fails instead of passing quiet
   come from the base branch: the action then fetches the pull request's commits as git
   objects, checks out none of its files and runs none of its code. That fetch is
   unauthenticated, so it needs a public repository.
-- betterleaks skips its default paths (lockfiles, images, fonts and the like) for every
-  rule, the client-identifier rules included.
+- betterleaks skips its default paths (lockfiles, images, fonts and the like) for its
+  built-in credential rules. The 6 Australian client-identifier rules and
+  `putty-private-key` run in a second pass through `identifier-rules.toml` without
+  that default path allowlist, so those paths are still checked for client identifiers
+  and PuTTY private keys. Both passes stream the same diff bytes, so a finding from
+  those 7 rules on a non-allowlisted path is reported once by each pass.
 - No rule reports a bare base64 DER key or an OpenSSH key body without its `-----BEGIN`
   line: neither carries a marker that sets it apart from other base64 text. A PuTTY key
   file is reported by its first line, encrypted or not.
