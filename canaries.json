@@ -46,11 +46,11 @@
     {
       "current_policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
       "evidence": {
-        "head_sha": "2e3d707d95b32282f3e2c851c98e2e61d7a20cff",
+        "head_sha": "465a7e8901b4d48b7455214569bb5954f7b4be01",
         "policy_sha": "434f8fa18424aec114b7526a7e48ae410af82410",
-        "ref": "v0.19.0",
-        "run_id": 52291527929,
-        "started_at": "2026-12-28T12:07:16Z"
+        "ref": "v0.20.0",
+        "run_id": 52635366258,
+        "started_at": "2026-12-29T23:18:12Z"
       },
       "family": "skills",
       "policy_workflow": ".github/workflows/release-skills.yml",
