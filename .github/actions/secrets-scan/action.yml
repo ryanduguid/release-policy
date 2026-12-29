@@ -11,6 +11,9 @@ runs:
   steps:
     - name: Check out full history
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      env:
+        GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+        GIT_HTTP_LOW_SPEED_TIME: "30"
       with:
         # betterleaks scans commits, so a shallow checkout would leave every
         # earlier commit unscanned.
@@ -24,10 +27,13 @@ runs:
       if: github.event_name == 'pull_request_target'
       shell: bash
       env:
+        GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+        GIT_HTTP_LOW_SPEED_TIME: "30"
         PULL_REQUEST: ${{ github.event.pull_request.number }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
-        git fetch --no-tags origin "+refs/pull/${PULL_REQUEST:?}/head:refs/remotes/pull/head"
+        ref="+refs/pull/${PULL_REQUEST:?}/head:refs/remotes/pull/head"
+        git fetch --no-tags origin "$ref" || { sleep 15; git fetch --no-tags origin "$ref"; }
         git cat-file -e "${HEAD_SHA:?}^{commit}"
 
     - name: Install betterleaks
