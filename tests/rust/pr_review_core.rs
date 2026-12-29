@@ -3517,3 +3517,77 @@ fn frozen_python_parity_capture_publish_fail() {
         "Independent PR review failed: untrusted_api_origin\n"
     );
 }
+
+#[test]
+fn renamed_file_requires_previous_filename() {
+    let policy = load_policy();
+    let run = |entry: Value, old: &str, new_src: &str| {
+        let mut requested = Vec::new();
+        let mut base = fake_fetch_with(metadata(), vec![entry], old.into(), new_src.into());
+        let mut spy = |path: &str| {
+            if path.contains("/contents/") {
+                requested.push(path.to_owned());
+            }
+            base(path)
+        };
+        let res = collect(&mut spy, REPO, PR, &policy_sha(), &policy);
+        (res, requested)
+    };
+    let rename = |extra: Value| {
+        let mut obj =
+            json!({"filename": "new.py", "status": "renamed", "additions": 0, "deletions": 0});
+        for (k, v) in extra.as_object().unwrap() {
+            obj[k] = v.clone();
+        }
+        obj
+    };
+    for bad in [
+        rename(json!({})),
+        rename(json!({"previous_filename": ""})),
+        rename(json!({"previous_filename": null})),
+        rename(json!({"previous_filename": 123})),
+        rename(json!({"additions": 1, "deletions": 1, "patch": "@@ -1 +1 @@\n-old\n+new"})),
+    ] {
+        let (res, req) = run(bad, "x\n", "x\n");
+        assert_eq!(res.unwrap_err().code(), "missing_previous_filename");
+        assert!(req.is_empty(), "must fail before fetching contents");
+    }
+    let self_rename = rename(json!({"previous_filename": "new.py"}));
+    assert_eq!(
+        run(self_rename, "x\n", "x\n").0.unwrap_err().code(),
+        "invalid_rename"
+    );
+    let bad_path = rename(json!({"previous_filename": "../old.py"}));
+    assert_eq!(
+        run(bad_path, "x\n", "x\n").0.unwrap_err().code(),
+        "unsafe_file_path"
+    );
+
+    let (pure, pure_req) = run(rename(json!({"previous_filename": "old.py"})), "x\n", "x\n");
+    let pure_file = &pure.unwrap()["files"][0];
+    assert_eq!(
+        (&pure_file["old_path"], &pure_file["path"]),
+        (&json!("old.py"), &json!("new.py"))
+    );
+    assert_eq!(pure_req.len(), 2);
+    assert!(pure_req[0].contains("/contents/old.py?ref=") && pure_req[0].ends_with(&merge_base()));
+    assert!(pure_req[1].contains("/contents/new.py?ref=") && pure_req[1].ends_with(&head()));
+
+    let mod_entry = rename(
+        json!({"previous_filename": "old.py", "additions": 1, "deletions": 1, "patch": "@@ -1 +1 @@\n-old\n+new"}),
+    );
+    let (mod_snap, mod_req) = run(mod_entry, "old\n", "new\n");
+    let mod_file = &mod_snap.unwrap()["files"][0];
+    assert_eq!(
+        (&mod_file["old_path"], &mod_file["path"]),
+        (&json!("old.py"), &json!("new.py"))
+    );
+    assert!(
+        mod_req[0].contains("/contents/old.py?ref=")
+            && mod_req[1].contains("/contents/new.py?ref=")
+    );
+
+    let (plain, _) = run(file_change(), "return False\n", "return True\n");
+    let plain_file = &plain.unwrap()["files"][0];
+    assert_eq!(plain_file["old_path"], plain_file["path"]);
+}
