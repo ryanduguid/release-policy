@@ -417,15 +417,20 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    fn best(run: impl Fn()) -> Duration {
+    /// Run both sides back-to-back in each round so a parallel-test CPU burst
+    /// lands on the pair together instead of biasing the earlier block.
+    fn best_pair(first: impl Fn(), second: impl Fn()) -> (Duration, Duration) {
         (0..5)
             .map(|_| {
                 let start = Instant::now();
-                run();
-                start.elapsed()
+                first();
+                let a = start.elapsed();
+                let start = Instant::now();
+                second();
+                (a, start.elapsed())
             })
-            .min()
-            .expect("5 runs")
+            .reduce(|(min_a, min_b), (a, b)| (min_a.min(a), min_b.min(b)))
+            .expect("5 rounds")
     }
 
     /// Each commit is a new process, so building the patterns is paid on every
@@ -437,16 +442,18 @@ mod tests {
     /// catching the regression.
     #[test]
     fn building_the_patterns_costs_less_than_600_compiles_of_the_full_word_class() {
-        let patterns = best(|| {
-            drop(line_rules());
-            drop(prose::build());
-            drop(compile_full(&AI_NAME, true));
-        });
-        let full = best(|| {
-            for _ in 0..300 {
-                drop(Regex::new(&py::W).expect("the class compiles"));
-            }
-        });
+        let (patterns, full) = best_pair(
+            || {
+                drop(line_rules());
+                drop(prose::build());
+                drop(compile_full(&AI_NAME, true));
+            },
+            || {
+                for _ in 0..300 {
+                    drop(Regex::new(&py::W).expect("the class compiles"));
+                }
+            },
+        );
         assert!(patterns < full * 2, "{patterns:?} against {full:?}");
     }
 
@@ -458,12 +465,14 @@ mod tests {
     fn a_name_scan_over_comment_markers_costs_about_what_one_over_letters_does() {
         let line = |filler: &str| format!("{} Claude-Session: 01ab", filler.repeat(2000));
         let (marks, letters) = (line("#"), line("x"));
-        let marks = best(|| {
-            std::hint::black_box(prose_credit(&marks));
-        });
-        let letters = best(|| {
-            std::hint::black_box(prose_credit(&letters));
-        });
+        let (marks, letters) = best_pair(
+            || {
+                std::hint::black_box(prose_credit(&marks));
+            },
+            || {
+                std::hint::black_box(prose_credit(&letters));
+            },
+        );
         assert!(marks < letters * 10, "{marks:?} against {letters:?}");
     }
 
