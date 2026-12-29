@@ -1,0 +1,54 @@
+# Client-identifier and PuTTY key rules run without betterleaks' default path
+# allowlist (R-pass in scan.sh), so lockfiles, images and PDFs are still checked.
+# Keep every rule below byte-for-byte identical to its entry in rules.toml.
+minVersion = "2.0.0"
+
+[[rules]]
+id = "au-tax-file-number"
+description = "Tax file number beside its label"
+# 8 or 9 digits, commonly grouped 3-3-3.
+regex = '''(?i)(?:\b|_)(?:(?:tfns?|tax[ _-]?file[ _-]?number)(?:\b|_)[^0-9\n]{0,20}|tax[ _-]?file[ _-]?no(?:\.[^a-z0-9\n][^0-9\n]{0,18}|(?:[^a-z0-9.\n]|_)[^0-9\n]{0,19}|\.))(\d{3}[ -]?\d{3}[ -]?\d{2,3})\b'''
+tags = ["client-data", "australia"]
+
+[[rules]]
+id = "au-tfn-field"
+description = "Tax file number in a camelCase field or after a parenthetical note"
+regex = '''(?i)(?:\b|_)(?:(?:[a-z]+tfn(?:number|no)?|tfn(?:number|no)|[a-z]+taxfilenumber)(?:\b|_)["'` \t]*|tfn[ \t]*\([^\r\n)]{1,80}\)[ \t]*)[:=][ \t"'`]*(\d{3}[ -]?\d{3}[ -]?\d{2,3})\b'''
+tags = ["client-data", "australia"]
+
+[[rules]]
+id = "au-tfn-table"
+description = "Tax file number column with a possible identifier in the first data row"
+# Match the first or second column in a simple CSV, TSV or Markdown table.
+# Each alternative keeps the value under its label, skipping a Markdown divider.
+regex = '''(?im)^ *\|? *(?:["']?(?:tfn|tax[ _-]?file[ _-]?number)["']? *(?:[,|\t][^\r\n]*)?\r?\n(?:[|: \t-]*-[|: \t-]*\r?\n)? *\|?|[^,|\t\r\n]+[,|\t] *["']?(?:tfn|tax[ _-]?file[ _-]?number)["']? *(?:[,|\t][^\r\n]*)?\r?\n(?:[|: \t-]*-[|: \t-]*\r?\n)? *\|?[^,|\t\r\n]+[,|\t]) *["']?(\d{3}[ -]?\d{3}[ -]?\d{2,3})\b'''
+tags = ["client-data", "australia"]
+
+[[rules]]
+id = "au-business-number"
+description = "ABN beside its label"
+# 11 digits, commonly grouped 2-3-3-3.
+regex = '''(?i)(?:\b|_)(?:australian[ _-]?business[ _-]?number(?:\b|_)[^0-9\n]{0,20}|a\.?b\.?n(?:\.[^a-z0-9\n][^0-9\n]{0,18}|(?:[^a-z0-9.\n]|_)[^0-9\n]{0,19}|\.))(\d{2}[ -]?\d{3}[ -]?\d{3}[ -]?\d{3})\b'''
+tags = ["client-data", "australia"]
+
+[[rules]]
+id = "au-bank-account"
+description = "BSB or account number beside its label"
+regex = '''(?i)(?:\b|_)(?:(?:bsb|(?:account|acct\.?)[\s_-]*number)(?:\b|_)[^0-9\n]{0,20}|(?:account|acct\.?)[\s_-]*no(?:\.[^a-z0-9\n][^0-9\n]{0,18}|(?:[^a-z0-9.\n]|_)[^0-9\n]{0,19}|\.))(\d{3}[ -]?\d{3}\b|\d{6,10}\b)'''
+tags = ["client-data", "australia"]
+
+[[rules]]
+id = "au-medicare-number"
+description = "Medicare number beside its label"
+regex = '''(?i)(?:\b|_)medicare[\s_-]*(?:(?:number|card)(?:\b|_)[^0-9\n]{0,20}|no(?:\.[^a-z0-9\n][^0-9\n]{0,18}|(?:[^a-z0-9.\n]|_)[^0-9\n]{0,19}|\.))(\d{4}[ -]?\d{5}[ -]?\d{1,2})\b'''
+tags = ["client-data", "australia"]
+
+# A PuTTY private key file (.ppk). betterleaks' private-key rule needs PEM
+# armour, which a .ppk lacks. Its first line names the format whether or not a
+# passphrase encrypts the key, and an encrypted key still must not be committed.
+[[rules]]
+id = "putty-private-key"
+description = "PuTTY private key file"
+regex = '''PuTTY-User-Key-File-\d+: *[\w@.-]+'''
+keywords = ["putty-user-key-file-"]
+tags = ["key"]

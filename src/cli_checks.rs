@@ -250,10 +250,10 @@ pub struct CanariesArgs {
     manifest: PathBuf,
     #[arg(long)]
     live: bool,
-    #[arg(long)]
+    #[arg(long, requires = "live")]
     require_current_evidence: bool,
-    /// Where newer verified releases are the only errors, write a manifest that
-    /// records them here; a warning on an unchanged family still fails the check
+    /// Write verified newer releases here instead of warning about them.
+    /// Missing current-pin evidence on an unchanged family still fails the check.
     #[arg(long, value_name = "PATH", requires_all = ["live", "require_current_evidence"])]
     refresh: Option<PathBuf>,
 }
@@ -279,12 +279,11 @@ impl CanariesArgs {
         }
         let now = jiff::Timestamp::now();
         let audited = cc::check_live(&canaries, &mut cc::GhCli, true, now).and_then(|mut found| {
-            let Some(path) = &self.refresh else {
-                return Ok((found, Vec::new()));
-            };
             match cc::refresh(&canaries, &found, &mut cc::GhCli, now)? {
                 Ok(refresh) => {
-                    std::fs::write(path, refresh.manifest).map_err(|e| e.to_string())?;
+                    if let Some(path) = &self.refresh {
+                        std::fs::write(path, refresh.manifest).map_err(|e| e.to_string())?;
+                    }
                     Ok((refresh.audit, refresh.changes))
                 }
                 Err(reasons) => {
@@ -304,7 +303,11 @@ impl CanariesArgs {
             }
         };
         for change in changes {
-            print(&format!("REFRESH {change}\n"), false);
+            if self.refresh.is_some() {
+                print(&format!("REFRESH {change}\n"), false);
+            } else {
+                print(&format!("WARN {}: {change}\n", cc::OVERTAKEN), false);
+            }
         }
         let (text, code) = cc::render(&result, canaries.len(), self.require_current_evidence);
         print(&text, false);

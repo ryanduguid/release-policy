@@ -1,3 +1,87 @@
+# v0.21.0
+
+29 December 2026
+
+Use `release-policy repin --to <sha>` to update consumer workflow pins
+and their baseline digests together. Add `--check` to report what would
+change without writing files. The command takes a canonical lowercase
+40-hex commit SHA. (#497)
+
+- `check-gates` keeps track of required jobs when a reusable workflow is
+  skipped or a gate moves to another workflow (#494), and reports
+  unrecognised column-0 lines inside `jobs:` as unreadable so a quoted
+  continuation cannot hide later jobs (#502).
+- The live canary audit reads one literal pin from the workflow's `uses:`
+  line (refusing any second mention at a ref, including in a comment),
+  passes `--deny-self-hosted-runners` to `gh attestation verify` in both
+  `check-canaries --live` and `audit-binary-canaries`, and rejects
+  `--require-current-evidence` without `--live` as a usage error. It
+  verifies a newer release before warning about it and refuses a partial
+  refresh if an API call fails. Strict checks still require evidence at
+  the current pin. (#502, #507)
+- `audit-python-deps --resolve-uv-lock` stops at the component's own
+  workspace table or nearest ancestor `pyproject.toml` instead of
+  falling back to an outer workspace lockfile. (#502)
+- Pull request checks scan each snapshot file separately. The shared scan
+  also recognises more Australian identifier formats, including tax file
+  number fields in tables. (#498, #499)
+
+Existing callers keep their pinned versions. `scripts/gates.sh` on
+this tag uses v0.20.0. Its pin changes separately after the v0.21.0
+downloads have been verified.
+
+# v0.20.0
+
+26 December 2026
+
+Adds a `gh >= 2.97.0` floor for signer verification (`GHSA-mm27-mwq9-fr5g`), optional
+crates.io trusted publishing in `release-binary.yml`, canary-record refresh support in
+`check-canaries` and `dry-run` support in `release-python.yml` and
+`release-archive.yml`. Existing callers of `release-binary.yml`, `release-python.yml`
+and `release-archive.yml` keep their previous behaviour unless they opt into
+`upload-crate` or `dry-run`. Callers running `scripts/install.sh` or `scripts/install.ps1`
+(or manual `gh attestation verify` checks) must use GitHub CLI 2.97.0 or later.
+
+Changes:
+
+- **GitHub CLI 2.97.0 floor.** `scripts/install.sh` and `scripts/install.ps1` refuse
+  GitHub CLI versions earlier than 2.97.0 (or unreadable versions) before downloading
+  assets, and `docs/binary-consumers.md` and `docs/verify-a-release.md` document the
+  minimum required for literal signer verification (`GHSA-mm27-mwq9-fr5g`). CI now
+  records line coverage for `scripts/install.ps1`. (#474)
+- **Optional crates.io trusted publishing.** `release-binary.yml` adds `upload-crate`
+  (default `false`). When enabled, `checks` requires `crate-registry: crates-io` and a
+  readable `crates-io` environment with a required reviewer and no administrator
+  bypass; the Linux x86_64 build records the `cargo package --locked` SHA-256; and
+  unless `dry-run` is `true`, `crate-publish` re-packages, uploads with
+  `cargo publish --locked --no-verify` after approval and checks the live index digest.
+  (#475)
+- **Dry runs for Python and archive releases.** `release-python.yml` and
+  `release-archive.yml` accept `dry-run: true` to build, audit and check without
+  publishing or holding write permissions, environments or secrets. Callers with a
+  separate PyPI job should add the skip guard documented in `docs/pypi-publishing.md`
+  before their first dry run. (#478)
+- **Canary record refresh.** `check-canaries --refresh <PATH>` (with `--live` and
+  `--require-current-evidence`) proposes an updated record when the only findings are
+  verified newer releases, and still writes when only unchanged families carry existing
+  warnings whilst exiting 1. In CI, `release-record` runs automatically on `schedule` or
+  `workflow_dispatch` on `main` whenever `canary-audit` hands over an updated record
+  hash, gated on configuring the repository GitHub App and `release-record` environment
+  (`canary-audit` fails until `RELEASE_RECORD_APP_CLIENT_ID` is set). (#476, #481)
+- **Checks, docs and upkeep.** Documentation links and Ruff checks (`RUF006`, `S110`,
+  `S112`, `C901`) are enabled (#467); Dependabot tracks the mutation tool lockfile
+  (#470); consumer guides note manual secrets-scan pin updates (#483); PR CodeQL scans
+  skip unchanged languages with an `actions` fallback when a pull request touches no
+  Python, Actions or Rust files, and `hook-coverage.yml` caches verified `kcov` builds
+  (#484, #486); tests and helpers reuse `write_atomic_bytes` and `seal_tar_header` and
+  drop redundant checks (#487, #488, #490); dependencies, workflows and canary evidence
+  are refreshed (#468, #471, #472, #473, #477, #479, #480); and the mutation-score
+  badge JSON colour moved to `#005EB8` whilst the SVG badges reverted to their prior
+  files (#469, #482).
+- `scripts/gates.sh` verified and pinned `v0.19.0` downloads (#466); it keeps that pin
+  on the `v0.20.0` tag and moves in the follow-up pull request once `v0.20.0` downloads
+  are verified.
+
 # v0.19.0
 
 22 December 2026

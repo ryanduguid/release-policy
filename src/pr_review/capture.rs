@@ -221,12 +221,27 @@ fn fetch_pr_files(
         "incomplete_files_listing",
     )?;
     for f in &files {
-        safe_path(field_str(f, "filename")?)?;
-        if let Some(prev) = f.get("previous_filename") {
-            let prev_str = prev
-                .as_str()
-                .ok_or_else(|| ReviewError::new("unsafe_file_path"))?;
-            safe_path(prev_str)?;
+        let filename = field_str(f, "filename")?;
+        safe_path(filename)?;
+        let is_rename = f.get("status").and_then(Value::as_str) == Some("renamed");
+        match f.get("previous_filename") {
+            Some(prev) => {
+                if let Some(prev_str) = prev.as_str() {
+                    if is_rename && prev_str.is_empty() {
+                        return Err(ReviewError::new("missing_previous_filename"));
+                    }
+                    safe_path(prev_str)?;
+                    require(!is_rename || prev_str != filename, "invalid_rename")?;
+                } else if is_rename {
+                    return Err(ReviewError::new("missing_previous_filename"));
+                } else {
+                    return Err(ReviewError::new("unsafe_file_path"));
+                }
+            }
+            None if is_rename => {
+                return Err(ReviewError::new("missing_previous_filename"));
+            }
+            None => {}
         }
     }
     Ok(files)
@@ -268,6 +283,7 @@ fn freeze_file(
     )?;
     let patch = validated_patch(entry, status)?;
     let filename = field_str(entry, "filename")?;
+    // `fetch_pr_files` guarantees every `renamed` entry carries a non-empty `previous_filename`.
     let old = entry
         .get("previous_filename")
         .and_then(Value::as_str)

@@ -16,7 +16,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use support::{cli, symlink, tempdir};
+use support::{cli, encode_base64, symlink, tempdir};
 
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const REPOSITORY: &str = "example-owner/demo-pkg";
@@ -67,30 +67,6 @@ fn certificate(commit: Option<&[u8]>, text_tag: u8) -> Vec<u8> {
     cert_body.extend_from_slice(&der(0x30, b""));
     cert_body.extend_from_slice(&der(0x03, b"\x00"));
     der(0x30, &cert_body)
-}
-
-fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
-        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
-        let val = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((val >> 18) & 0x3F) as usize] as char);
-        out.push(TABLE[((val >> 12) & 0x3F) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((val >> 6) & 0x3F) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(val & 0x3F) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
 }
 
 fn provenance_doc(cert: &[u8], kind: &str, repo: &str, workflow: &str) -> Vec<u8> {
@@ -154,8 +130,6 @@ fn certificate_commit_parses_and_refuses_malformed_der() {
 
     let mut two_certs = valid.clone();
     two_certs.extend_from_slice(&valid);
-    let mut bad_utf8 = certificate(Some(&[0xff; 40]), 0x0C);
-    let _ = &mut bad_utf8;
     let truncated = &valid[..valid.len() - 1];
     for case in [
         truncated,

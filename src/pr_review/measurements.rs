@@ -4,7 +4,6 @@
 //! Summarise explicitly selected sanitised receipts without source or model calls.
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -12,7 +11,7 @@ use serde_json::{Map, Value, json};
 use super::json::canonical;
 use super::money::{Decimal, MONEY_PREC};
 pub use super::receipts::{Receipt, ReceiptCall, ReceiptUsage, read_receipt};
-use super::{MEASUREMENTS_SCHEMA, MODELS, ReviewError, require};
+use super::{MEASUREMENTS_SCHEMA, MODELS, ReviewError, require, write_atomic_bytes};
 use crate::py;
 
 fn is_attempt_id(s: &str) -> bool {
@@ -224,25 +223,12 @@ pub fn check_output_distinct(
     Ok(())
 }
 
-fn write_temp(parent: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut temp = tempfile::Builder::new()
-        .prefix(".batch-")
-        .tempfile_in(parent)?;
-    temp.write_all(bytes)?;
-    temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|e| e.error)?;
-    Ok(())
-}
-
 /// Atomically write compact canonical JSON followed by LF (`save_manifest`).
 pub fn write_projection(path: &Path, projection: &Value) -> Result<(), ReviewError> {
     let mut bytes = canonical(projection)?;
     bytes.push(b'\n');
-    let parent = match path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        _ => Path::new("."),
-    };
-    write_temp(parent, path, &bytes).map_err(|_| ReviewError::new("measurement_write_failed"))
+    write_atomic_bytes(path, ".batch-", &bytes)
+        .map_err(|_| ReviewError::new("measurement_write_failed"))
 }
 
 /// Run the full offline measurements workflow behind `release-policy pr-review measurements`.

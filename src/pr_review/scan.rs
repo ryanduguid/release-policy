@@ -179,8 +179,11 @@ fn run_scanner_io(
     config: &Path,
     empty_dir: &Path,
     payload: Arc<[u8]>,
-    timeout: Duration,
+    deadline: Instant,
 ) -> std::io::Result<bool> {
+    if Instant::now() >= deadline {
+        return Ok(false);
+    }
     let mut command = Command::new(resolved_exe);
     for name in BETTERLEAKS_ENV {
         command.env_remove(name);
@@ -204,7 +207,6 @@ fn run_scanner_io(
     std::thread::spawn(move || {
         let _ = stdin.write_all(&payload);
     });
-    let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(status.code() == Some(0));
@@ -222,17 +224,17 @@ fn run_both_scans(
     resolved_exe: &Path,
     rules_path: &Path,
     config_path: &Path,
+    empty_dir: &Path,
     payload: Arc<[u8]>,
-    timeout: Duration,
+    deadline: Instant,
 ) -> std::io::Result<bool> {
-    let empty_dir = tempfile::tempdir()?;
     for config in [rules_path, config_path] {
         if !run_scanner_io(
             resolved_exe,
             config,
-            empty_dir.path(),
+            empty_dir,
             Arc::clone(&payload),
-            timeout,
+            deadline,
         )? {
             return Ok(false);
         }
@@ -286,6 +288,8 @@ pub fn scan_translated(
 }
 
 /// Scan with Gitleaks rules already in Betterleaks v2 syntax, used as given.
+/// Each file entry is scanned independently so earlier files cannot shift later
+/// files across Betterleaks' chunk boundaries.
 pub fn scan_context_with(
     snapshot: &Value,
     executable: &str,
@@ -303,22 +307,187 @@ pub fn scan_context_with(
     )?;
     let resolved_exe = resolve_scanner(executable)?;
     let files = field(snapshot, "files")?.as_array().ok_or_else(scan_err)?;
-    let mut pieces = Vec::with_capacity(files.len() * 3);
+    let mut sources = Vec::with_capacity(files.len().max(1));
     for entry in files {
-        for key in ["before", "after", "patch"] {
-            pieces.push(field_str(entry, key)?);
-        }
+        let before = field_str(entry, "before")?;
+        let after = field_str(entry, "after")?;
+        let patch = field_str(entry, "patch")?;
+        sources.push(format!("{before}\n{after}\n{patch}"));
     }
-    let raw_source = pieces.join("\n");
-    let mut payload = binary_sniff_padding();
-    payload.extend_from_slice(scanned_source(&raw_source).as_bytes());
-    let ok = run_both_scans(
-        &resolved_exe,
-        &rules_path,
-        &config_path,
-        Arc::from(payload),
-        timeout,
-    )
-    .map_err(io_scan)?;
-    require(ok, "secret_scan_failed_or_unavailable")
+    if sources.is_empty() {
+        sources.push(String::new());
+    }
+    let empty_dir = tempfile::tempdir().map_err(io_scan)?;
+    let deadline = Instant::now() + timeout;
+    for raw_source in &sources {
+        let mut payload = binary_sniff_padding();
+        payload.extend_from_slice(scanned_source(raw_source).as_bytes());
+        let ok = run_both_scans(
+            &resolved_exe,
+            &rules_path,
+            &config_path,
+            empty_dir.path(),
+            Arc::from(payload),
+            deadline,
+        )
+        .map_err(io_scan)?;
+        require(ok, "secret_scan_failed_or_unavailable")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn write_stub_scanner(dir: &Path, log: &Path, fail_substring: Option<&str>) -> PathBuf {
+        let py_script = dir.join("stub_scanner.py");
+        let fail_lit = fail_substring.unwrap_or("");
+        let body = [
+            "import hashlib, json, sys",
+            "data = sys.stdin.buffer.read()",
+            &format!("with open({:?}, 'a', encoding='utf-8') as f:", log.to_string_lossy()),
+            "    f.write(json.dumps({'sha': hashlib.sha256(data).hexdigest(), 'cfg': sys.argv[3]}) + '\\n')",
+            &format!("needle = {fail_lit:?}.encode('utf-8')"),
+            "sys.exit(1 if needle and needle in data else 0)",
+        ]
+        .join("\n")
+            + "\n";
+        std::fs::write(&py_script, body).unwrap();
+        #[cfg(windows)]
+        let exe = {
+            let cmd = dir.join("stub_scanner.cmd");
+            std::fs::write(
+                &cmd,
+                format!("@echo off\r\npython \"{}\" %*\r\n", py_script.display()),
+            )
+            .unwrap();
+            cmd
+        };
+        #[cfg(unix)]
+        let exe = {
+            use std::os::unix::fs::PermissionsExt;
+            let sh = dir.join("stub_scanner.sh");
+            std::fs::write(
+                &sh,
+                format!(
+                    "#!/usr/bin/env sh\nexec python3 \"{}\" \"$@\"\n",
+                    py_script.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&sh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            sh
+        };
+        exe
+    }
+
+    fn setup_configs(dir: &Path) -> (PathBuf, PathBuf, String) {
+        let rules = dir.join("rules.toml");
+        let cfg = dir.join("cfg.toml");
+        std::fs::write(&rules, "rules").unwrap();
+        std::fs::write(&cfg, "cfg").unwrap();
+        (rules, cfg, common::sha256(b"rules"))
+    }
+
+    fn payload_sha(raw: &str) -> String {
+        let mut p = binary_sniff_padding();
+        p.extend_from_slice(scanned_source(raw).as_bytes());
+        common::sha256(&p)
+    }
+
+    #[test]
+    fn scans_each_file_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let (rules, cfg, rules_sha) = setup_configs(dir.path());
+        let log = dir.path().join("calls.jsonl");
+        let scanner = write_stub_scanner(dir.path(), &log, Some("SECOND_FILE_LEAK"));
+        let snap = json!({
+            "files": [
+                {"before": "a1", "after": "a2", "patch": "p1"},
+                {"before": "b1", "after": "b2", "patch": "p2"}
+            ]
+        });
+        scan_context_with(
+            &snap,
+            scanner.to_str().unwrap(),
+            &rules,
+            &cfg,
+            &rules_sha,
+            Duration::from_secs(15),
+        )
+        .unwrap();
+        let calls: Vec<Value> = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(calls.len(), 4, "2 configs x 2 files");
+        let (sha1, sha2) = (payload_sha("a1\na2\np1"), payload_sha("b1\nb2\np2"));
+        assert_eq!(calls[0]["sha"], sha1);
+        assert_eq!(calls[1]["sha"], sha1);
+        assert_eq!(calls[2]["sha"], sha2);
+        assert_eq!(calls[3]["sha"], sha2);
+    }
+
+    #[test]
+    fn fails_closed_when_later_file_leaks() {
+        let dir = tempfile::tempdir().unwrap();
+        let (rules, cfg, rules_sha) = setup_configs(dir.path());
+        let log = dir.path().join("calls.jsonl");
+        let scanner = write_stub_scanner(dir.path(), &log, Some("SECOND_FILE_LEAK"));
+        let leaky = json!({
+            "files": [
+                {"before": "clean", "after": "clean", "patch": ""},
+                {"before": "", "after": "SECOND_FILE_LEAK", "patch": ""}
+            ]
+        });
+        let err = scan_context_with(
+            &leaky,
+            scanner.to_str().unwrap(),
+            &rules,
+            &cfg,
+            &rules_sha,
+            Duration::from_secs(15),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "secret_scan_failed_or_unavailable");
+    }
+
+    #[test]
+    fn empty_snapshot_verifies_scanner_and_respects_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let (rules, cfg, rules_sha) = setup_configs(dir.path());
+        let empty_log = dir.path().join("empty.jsonl");
+        let scanner = write_stub_scanner(dir.path(), &empty_log, None);
+        let empty = json!({"files": []});
+        scan_context_with(
+            &empty,
+            scanner.to_str().unwrap(),
+            &rules,
+            &cfg,
+            &rules_sha,
+            Duration::from_secs(15),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&empty_log).unwrap().lines().count(),
+            2
+        );
+        let err = scan_context_with(
+            &empty,
+            scanner.to_str().unwrap(),
+            &rules,
+            &cfg,
+            &rules_sha,
+            Duration::ZERO,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "secret_scan_failed_or_unavailable");
+        assert_eq!(
+            std::fs::read_to_string(&empty_log).unwrap().lines().count(),
+            2
+        );
+    }
 }

@@ -44,6 +44,7 @@ canary_abn="$(printf '%s %s %s %s' 98 765 432 100)"
 canary_abn_compact="${canary_abn// /}"
 canary_tfn="$(printf '%s %s %s' 123 456 782)"
 canary_tfn_compact="${canary_tfn// /}"
+canary_acct="$(printf '%s%s' 4829 1736)"
 canary_aws="AKIA$(printf 'QWERTYUIOP%s' ASDFGH)"
 # Keys of the 3 rules betterleaks 2 dropped that only rules.toml still holds.
 canary_dvc_client="dvc_client_$(printf 'Q7mX2pL9%s' vR4tKw8Zn3Bc)"
@@ -292,6 +293,101 @@ head_posthog=$(git rev-parse HEAD)
 git checkout -q -b pr-ppk "$base"
 commit_file id.ppk "$(printf '%s\n' "$canary_ppk" 'Encryption: none')" 'pr-ppk: a PuTTY key file'
 head_ppk=$(git rev-parse HEAD)
+# Expanded Australian client-identifier rules: camelCase/snake_case TFN field,
+# CSV TFN header row, dotted A.B.N., abbreviated Acct no and dot-boundary negatives.
+git checkout -q -b pr-tfn-camel "$base"
+commit_file client.json "{\"clientTfn\": \"$canary_tfn\"}" 'pr-tfn-camel: camelCase TFN field'
+head_tfn_camel=$(git rev-parse HEAD)
+git checkout -q -b pr-tfn-snake-no "$base"
+commit_file client.py "my_clientTfnNo = '$canary_tfn'" 'pr-tfn-snake-no: underscore-prefixed TfnNo field'
+head_tfn_snake_no=$(git rev-parse HEAD)
+git checkout -q -b pr-tfn-csv "$base"
+commit_file clients.csv "$(printf 'Name,TFN\nAlex,%s' "$canary_tfn")" 'pr-tfn-csv: CSV TFN header row'
+head_tfn_csv=$(git rev-parse HEAD)
+git checkout -q -b pr-abn-dotted "$base"
+commit_file supplier.txt "Supplier A.B.N. $canary_abn" 'pr-abn-dotted: dotted A.B.N.'
+head_abn_dotted=$(git rev-parse HEAD)
+git checkout -q -b pr-acct-no "$base"
+commit_file bank.txt "Acct. no. $canary_acct" 'pr-acct-no: abbreviated Acct no'
+head_acct_no=$(git rev-parse HEAD)
+git checkout -q -b pr-dot-boundary-clean "$base"
+commit_file notes.txt "A.B.N.x $canary_abn and Tax file no.x $canary_tfn" 'pr-dot-boundary-clean: dot followed by letter does not false-positive'
+head_dot_clean=$(git rev-parse HEAD)
+
+# Default-allowlisted paths (lockfiles, PDFs, images): the second pass runs
+# identifier-rules.toml without betterleaks' default path allowlist.
+git checkout -q -b pr-abn-bun-lock "$base"
+commit_file bun.lock "Supplier ABN: $canary_abn" 'pr-abn-bun-lock: ABN in bun.lock'
+head_abn_bun_lock=$(git rev-parse HEAD)
+git checkout -q -b pr-ppk-bun-lock "$base"
+commit_file bun.lock "$canary_ppk" 'pr-ppk-bun-lock: PuTTY key in bun.lock'
+head_ppk_bun_lock=$(git rev-parse HEAD)
+git checkout -q -b pr-abn-go-sum "$base"
+commit_file go.sum "Supplier ABN: $canary_abn" 'pr-abn-go-sum: ABN in go.sum'
+head_abn_go_sum=$(git rev-parse HEAD)
+git checkout -q -b pr-abn-pdf "$base"
+printf '%%PDF-1.7\nSupplier ABN: %s\n\0\n' "$canary_abn" > doc.pdf
+git add -A
+git commit -q -m 'pr-abn-pdf: ABN in PDF bytes'
+head_abn_pdf=$(git rev-parse HEAD)
+git checkout -q -b pr-abn-png "$base"
+printf '\x89PNG\r\n\x1a\n\0Supplier ABN: %s\n' "$canary_abn" > img.png
+git add -A
+git commit -q -m 'pr-abn-png: ABN in PNG bytes'
+head_abn_png=$(git rev-parse HEAD)
+git checkout -q -b pr-abn-bun-lock-allow "$base"
+printf 'Supplier ABN: %s\n' "$canary_abn" > bun.lock
+with_expression .gitleaks.toml "$(skip_path '^bun[.]lock$')"
+git add -A
+git commit -q -m 'pr-abn-bun-lock-allow: PR tries to allowlist bun.lock'
+head_abn_bun_lock_allow=$(git rev-parse HEAD)
+git checkout -q -b pr-clean-lockfiles "$base"
+printf '{"lockfileVersion": 1, "packages": {"foo": ["foo@1.0.0", "", {}, "sha512-abc12345678901234567890=="]}}\n' > bun.lock
+printf 'example.com/mod v1.0.0 h1:abc12345678901234567890=\n' > go.sum
+git add -A
+git commit -q -m 'pr-clean-lockfiles: ordinary lockfile hashes'
+head_clean_lockfiles=$(git rev-parse HEAD)
+git checkout -q -b base-bun-ignore "$base"
+commit_file .gitleaksignore "$canary_fingerprint" 'base-bun-ignore: ignore fabricated ABN'
+base_bun_ignore=$(git rev-parse HEAD)
+git checkout -q -b pr-abn-bun-lock-ignored
+commit_file bun.lock "Supplier ABN: $canary_abn" 'pr-abn-bun-lock-ignored: base fingerprint applies'
+head_abn_bun_lock_ignored=$(git rev-parse HEAD)
+git checkout -q -b base-gosum-prefilter "$base"
+with_expression .gitleaks.toml "$(skip_path '^go[.]sum$')"
+git add -A
+git commit -q -m 'base-gosum-prefilter: base prefilters go.sum'
+base_gosum_prefilter=$(git rev-parse HEAD)
+git checkout -q -b pr-abn-go-sum-prefiltered
+commit_file go.sum "Supplier ABN: $canary_abn" 'pr-abn-go-sum-prefiltered: base prefilter applies'
+head_abn_go_sum_prefiltered=$(git rev-parse HEAD)
+# Non-canonical [extend] forms that betterleaks 2.0.3 accepts must work with the
+# identifier-rules rewriter, while [extend] with extra keys must fail closed.
+git checkout -q -b pr-extend-comment "$base"
+printf '[extend] # inline comment\npath = "./.github/secrets-rules.toml"\n\n[[rules]]\nid = "dummy-multiline"\ndescription = """\npath = ".github/secrets-rules.toml"\n"""\nregex = "NOMATCH_[X]YZ_123"\n' > .gitleaks.toml
+git add -A
+git commit -q -m 'pr-extend-comment: commented extend, ./ prefix, multiline string'
+head_extend_comment=$(git rev-parse HEAD)
+git checkout -q -b pr-extend-dotted "$base"
+printf 'extend.path = ".github/secrets-rules.toml"\n' > .gitleaks.toml
+git add -A
+git commit -q -m 'pr-extend-dotted: dotted extend.path'
+head_extend_dotted=$(git rev-parse HEAD)
+git checkout -q -b pr-extend-inline "$base"
+printf 'extend = { path = ".github/secrets-rules.toml" }\n' > .gitleaks.toml
+git add -A
+git commit -q -m 'pr-extend-inline: inline extend table'
+head_extend_inline=$(git rev-parse HEAD)
+git checkout -q -b pr-extend-quoted "$base"
+printf '["extend"]\n"path" = ".github/secrets-rules.toml"\n' > .gitleaks.toml
+git add -A
+git commit -q -m 'pr-extend-quoted: quoted extend and path keys'
+head_extend_quoted=$(git rev-parse HEAD)
+git checkout -q -b pr-extend-extra "$base"
+printf '[extend]\npath = ".github/secrets-rules.toml"\nuseDefault = true\n' > .gitleaks.toml
+git add -A
+git commit -q -m 'pr-extend-extra: extra key under extend'
+head_extend_extra=$(git rev-parse HEAD)
 
 # The merge commit GitHub builds for pr-l once the base has moved to base-p,
 # whose .gitleaks.toml the pull request's own head does not hold.
@@ -328,7 +424,7 @@ has_unredacted_canary() { # <output file>
   LC_ALL=C sed "s/no allowlist for the fabricated ABN ${canary_abn}\.//g" "$1" > "$scrubbed"
   grep -aFq \
     -e "$canary_abn" -e "$canary_abn_compact" \
-    -e "$canary_tfn" -e "$canary_tfn_compact" \
+    -e "$canary_tfn" -e "$canary_tfn_compact" -e "$canary_acct" \
     -e "$canary_aws" -e "$canary_dvc_client" -e "$canary_dvc_mobile" \
     -e "$canary_posthog" -e "$canary_ppk" "$scrubbed"
 }
@@ -371,6 +467,30 @@ run() { # <label> <base> <head> <expect> [event] [path prefix]
 }
 
 echo "git $(git --version | awk '{print $3}'), betterleaks $(betterleaks version)"
+# Confirm identifier-rules.toml matches the 7 custom rules in rules.toml
+# verbatim (no drift between the full and allowlist-free configs).
+if ! python3 - "$action/rules.toml" "$action/identifier-rules.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    full = tomllib.load(f)
+with open(sys.argv[2], "rb") as f:
+    ident = tomllib.load(f)
+assert set(ident) == {"minVersion", "rules"}, f"unexpected top-level keys: {sorted(ident)}"
+assert ident["minVersion"] == full["minVersion"], "minVersion drifted from rules.toml"
+full_ids = [r["id"] for r in full["rules"]]
+assert len(full_ids) == len(set(full_ids)), "duplicate rule id in rules.toml"
+by_id = {r["id"]: r for r in full["rules"]}
+expected_ids = {r["id"] for r in full["rules"] if set(r.get("tags", ())) & {"client-data", "key"}}
+ident_ids = [r["id"] for r in ident["rules"]]
+assert len(ident_ids) == len(set(ident_ids)), "duplicate rule id in identifier-rules.toml"
+assert set(ident_ids) == expected_ids, f"unexpected rule ids: {sorted(ident_ids)} != {sorted(expected_ids)}"
+for r in ident["rules"]:
+    assert by_id.get(r["id"]) == r, f"rule drifted from rules.toml: {r['id']}"
+PY
+then
+  echo "FAIL: identifier-rules.toml drifted from rules.toml" >&2
+  exit 1
+fi
 # Verify the redaction check catches an early canary followed by NUL bytes and
 # >1 MiB of output without failing from SIGPIPE under pipefail.
 probe="$scratch/sigpipe-probe.bin"
@@ -429,6 +549,26 @@ run devcycle-client-sdk-key "$base" "$head_dvc_client" leak
 run devcycle-mobile-sdk-key "$base" "$head_dvc_mobile" leak
 run posthog-project-api-key "$base" "$head_posthog" leak
 run putty-private-key "$base" "$head_ppk" leak
+run au-tfn-camel-field "$base" "$head_tfn_camel" leak
+run au-tfn-snake-no "$base" "$head_tfn_snake_no" leak
+run au-tfn-csv-header "$base" "$head_tfn_csv" leak
+run au-abn-dotted "$base" "$head_abn_dotted" leak
+run au-acct-no-abbrev "$base" "$head_acct_no" leak
+run au-dot-boundary-clean "$base" "$head_dot_clean" pass
+run au-abn-bun-lock "$base" "$head_abn_bun_lock" leak
+run putty-bun-lock "$base" "$head_ppk_bun_lock" leak
+run au-abn-go-sum "$base" "$head_abn_go_sum" leak
+run au-abn-pdf "$base" "$head_abn_pdf" leak
+run au-abn-png "$base" "$head_abn_png" leak
+run au-abn-bun-lock-pr-allowlist "$base" "$head_abn_bun_lock_allow" leak
+run au-clean-lockfiles "$base" "$head_clean_lockfiles" pass
+run au-abn-bun-lock-base-ignore "$base_bun_ignore" "$head_abn_bun_lock_ignored" pass
+run au-abn-go-sum-base-prefilter "$base_gosum_prefilter" "$head_abn_go_sum_prefiltered" pass
+run extend-comment-and-multiline "$base" "$head_extend_comment" pass
+run extend-dotted "$base" "$head_extend_dotted" pass
+run extend-inline "$base" "$head_extend_inline" pass
+run extend-quoted "$base" "$head_extend_quoted" pass
+run extend-extra-key-rejected "$base" "$head_extend_extra" clean-fail
 CONFIG=$merge_l run merge-commit-config "$base_p" "$head_l" pass
 run push-adds-abn "$clean_d" "$head_d" leak push
 run push-nul-byte-after-abn "$base" "$head_nul" leak push

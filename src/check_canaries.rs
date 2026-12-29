@@ -400,26 +400,29 @@ pub fn load_manifest(path: &Path) -> Result<Vec<Canary>, String> {
     Ok(canaries)
 }
 
+/// The pin of the one live call to the family's workflow.
+///
+/// A second mention, in a comment, a script or a call at another ref, refuses
+/// the file: the audit cannot vouch for one pin whilst GitHub may run another.
 fn extract_pin(workflow: &str, canary: &Canary) -> Result<String, String> {
-    let literal = regex::escape(&format!(
-        "ryanduguid/release-policy/{}@",
-        canary.policy_workflow
-    ));
-    let pattern =
-        fancy_regex::Regex::new(&format!("{literal}([0-9a-f]{{40}})(?![0-9a-f])")).unwrap();
-    let matches = pattern
-        .captures_iter(workflow)
-        .filter_map(|c| c.ok().map(|c| c[1].to_owned()))
-        .collect::<Vec<_>>();
-    if matches.len() != 1 {
-        return Err(format!(
-            "{}: expected one literal {} pin, found {}",
+    let pattern = regex::Regex::new(&format!(
+        r#"(?m)(?P<live>^[ \t]*uses:[ \t]+["']?)?(?i:{})/{}@(?P<pin>[^\s"']*)"#,
+        POLICY_REPOSITORY,
+        regex::escape(&canary.policy_workflow)
+    ))
+    .unwrap();
+    let mentions = pattern.captures_iter(workflow).collect::<Vec<_>>();
+    match &mentions[..] {
+        [call] if call.name("live").is_some() && full(SHA, &call["pin"]) => {
+            Ok(call["pin"].to_owned())
+        }
+        _ => Err(format!(
+            "{}: expected one literal {} pin, on a live uses: line and with no other mention; mentions found: {}",
             canary.family,
             canary.policy_workflow,
-            matches.len()
-        ));
+            mentions.len()
+        )),
     }
-    Ok(matches.into_iter().next().unwrap())
 }
 
 pub fn referenced_policy_sha(run: &Json, canary: &Canary) -> Option<String> {
@@ -480,16 +483,8 @@ pub fn latest_relevant_run(payload: &Json, canary: &Canary) -> Option<Json> {
     None
 }
 
-/// `datetime.strptime(started_at, "%Y-%m-%dT%H:%M:%SZ")` as UTC wall-clock
-/// time, or the `ValueError` text where Python's parser or `datetime` refuses
-/// the value.
-fn started_at(canary: &Canary) -> Result<DateTime, Failure> {
-    parse_started_at(&canary.evidence.started_at)
-}
-
-/// The start time, in UTC, of a manifest that passed the UTC-timestamp check.
-/// It stays a civil date and time: years 1 to 9999 all fit, whereas
-/// `Timestamp` ends at 9999-12-30T22:00:00.999999999Z.
+/// Parse a manifest start time as UTC, preserving the Python parser's errors.
+/// Use civil time so dates through 9999-12-31 remain representable.
 pub fn parse_started_at(value: &str) -> Result<DateTime, Failure> {
     let refused = || {
         Failure::Unexpected(format!(
@@ -564,7 +559,7 @@ fn python_datetime(
     Ok(date.at(hour as i8, minute as i8, second as i8, 0))
 }
 
-const OVERTAKEN: &str = "NEWER_RELEASE_REVIEW_REQUIRED";
+pub const OVERTAKEN: &str = "NEWER_RELEASE_REVIEW_REQUIRED";
 
 fn review_instruction(canary: &Canary, newer: &str) -> String {
     format!(
@@ -1098,9 +1093,10 @@ pub fn check_live(
                         error.message
                     ));
                 } else {
-                    let started = started_at(canary).map_err(|f| match f {
-                        Failure::Runtime(m) | Failure::Unexpected(m) => m,
-                    })?;
+                    let started =
+                        parse_started_at(&canary.evidence.started_at).map_err(|f| match f {
+                            Failure::Runtime(m) | Failure::Unexpected(m) => m,
+                        })?;
                     let age = Offset::UTC.to_datetime(now).duration_since(started);
                     let kept =
                         SignedDuration::from_hours((RETENTION_DAYS + EXPIRY_MARGIN_DAYS) * 24);
@@ -1615,6 +1611,7 @@ impl Live for GhCli {
                 &source_ref,
                 "--source-digest",
                 &canary.evidence.head_sha,
+                "--deny-self-hosted-runners",
                 "--predicate-type",
                 SLSA_PROVENANCE,
                 "--format",

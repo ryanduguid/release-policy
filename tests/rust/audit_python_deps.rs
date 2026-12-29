@@ -18,37 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use support::{FakeGh, cli, cli_env, rule, symlink, tempdir};
 
-type Responder = Box<dyn FnMut(&Path, &str, &[&str]) -> AuditResult<CmdOutput>>;
-
-struct ScriptedRunner {
-    calls: Vec<(PathBuf, String, Vec<String>)>,
-    responder: Responder,
-}
-
-impl ScriptedRunner {
-    fn new(
-        responder: impl FnMut(&Path, &str, &[&str]) -> AuditResult<CmdOutput> + 'static,
-    ) -> Self {
-        Self {
-            calls: Vec::new(),
-            responder: Box::new(responder),
-        }
-    }
-}
-
-impl CommandRunner for ScriptedRunner {
-    fn run(&mut self, cwd: &Path, program: &OsStr, args: &[&OsStr]) -> AuditResult<CmdOutput> {
-        let prog = program.to_string_lossy().into_owned();
-        let owned: Vec<String> = args
-            .iter()
-            .map(|s| s.to_string_lossy().into_owned())
-            .collect();
-        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-        self.calls
-            .push((cwd.to_path_buf(), prog.clone(), owned.clone()));
-        (self.responder)(cwd, &prog, &refs)
-    }
-}
+include!("support/scripted_runner.rs");
 
 fn test_config(max_attempts: &str, retry_delay: &str) -> PythonAuditConfig {
     PythonAuditConfig {
@@ -333,6 +303,46 @@ fn resolve_uv_lock_covers_curdir_recursive_and_absolute_workspace_globs() {
             .message
             .contains("workspace glob must be relative")
     );
+}
+
+/// uv 0.14.0 reads the component's own workspace table, then only the nearest
+/// ancestor pyproject.toml; a lockfile further up is not the one it uses.
+#[test]
+fn resolve_uv_lock_stops_at_the_nearest_pyproject_as_uv_does() {
+    const PROJECT: &str = "[project]\nname = \"x\"\nversion = \"0\"\n";
+    let nested = "[tool.uv.workspace]\nmembers = [\"other\"]\nexclude = [\"b/c\"]\n";
+    let own = "[tool.uv.workspace]\nmembers = [\"d\"]\n";
+    for (nearest, component) in [
+        (PROJECT, PROJECT),
+        ("[tool.ruff]\nline-length = 100\n", PROJECT),
+        (nested, PROJECT),
+        ("", own),
+    ] {
+        let dir = tempdir();
+        let root = dir.path().join("repo");
+        let leaf = root.join("a/b/c");
+        std::fs::create_dir_all(&leaf).unwrap();
+        std::fs::write(
+            root.join("pyproject.toml"),
+            "[tool.uv.workspace]\nmembers = [\"a/**\"]\n",
+        )
+        .unwrap();
+        if !nearest.is_empty() {
+            std::fs::write(root.join("a/pyproject.toml"), nearest).unwrap();
+        }
+        std::fs::write(leaf.join("pyproject.toml"), component).unwrap();
+        std::fs::write(root.join("uv.lock"), "version = 1\n").unwrap();
+
+        // Without its own lockfile the component fails rather than borrowing the root's.
+        let missing = resolve_uv_lock(&root, "a/b/c").unwrap_err();
+        assert!(missing.message.contains("no regular uv.lock found"));
+        std::fs::write(leaf.join("uv.lock"), "version = 1\n").unwrap();
+        assert_eq!(
+            release_policy::py::resolve(Path::new(&resolve_uv_lock(&root, "a/b/c").unwrap())),
+            release_policy::py::resolve(&leaf.join("uv.lock")),
+            "{nearest}{component}"
+        );
+    }
 }
 
 #[test]

@@ -479,7 +479,6 @@ fn cli_prepare_and_publish_with_fake_gh_and_error_paths() {
         "  \n",
         1
     )]));
-    let _ = system_gh;
     let gh_path = gh.bin();
     let empty_err_out = publish_cmd(&cur, "crlf.patch", &cur);
     assert_eq!(empty_err_out.code, 1);

@@ -1,7 +1,7 @@
 # The Rust CLI
 
 `release-policy` is a single Rust binary that reimplements the policy scripts
-under `scripts/`. The published `v0.19.0` binary handles `python-release` and
+under `scripts/`. The published `v0.20.0` binary handles `python-release` and
 `audit-python-deps` in `release-python.yml`, `build-release-archives` in
 `publish-archives.yml` and `release-binary.yml`, `binary-release`,
 `admitted-linkage` and `audit-binaries` in `release-binary.yml`,
@@ -129,7 +129,9 @@ Release Policy's `rust` and `ci-gates` CI steps run the source-built Rust binary
 
 `release-policy check-gates` replaces `.github/ci/check_gates.py`. It takes the retired script's arguments and environment (`WORKFLOW GATE [--exempt JOB ...] [--no-results]`, `RESULTS` set to `toJSON(needs)`, `GITHUB_EVENT_NAME`) and prints the same lines with the same exit codes: 0 when the gate holds, 1 with one line on standard error for every failure, including a missing file, unreadable `RESULTS`, an unknown gate or a missing merge parent. The arguments a consumer passes are its only per-repository settings, so the command reads no configuration file.
 
-`tests/rust/data/check_gates.json` freezes the retired script's `202` test answers, and `tests/rust/check_gates.rs` holds the binary to them across every reader and command-line case.
+A reusable workflow can report the caller's name when skipped and `caller / child` when a child job runs. For a reusable caller, a matrix lookup can also appear as `matrix.<key>` (for example `matrix.package`) before expansion. When a skipped caller shares a moved gate's name, the checker keeps the job-removal obligations of both workflows.
+
+`tests/rust/data/check_gates.json` holds `214` test cases (the retired script's parity corpus, updated and extended for skipped reusable callers), and `tests/rust/check_gates.rs` holds the binary to them across every reader and command-line case.
 
 A consumer calls a released binary with no build step. Pin the release and the
 SHA-256 of its `x86_64-unknown-linux-musl` archive from that release's
@@ -221,12 +223,19 @@ unchanged except where a difference below says otherwise.
 - `check-canaries` reads `canaries.json` in the working directory by default,
   and `pin-families` and `repin-issue` read the Git repository in the working
   directory. The scripts used their own checkout.
-- `check-canaries --live --require-current-evidence --refresh PATH` is new. When
-  newer releases are the only errors, it writes a manifest that records them to
-  `PATH` if that manifest passes the same audit with no error, no new warning
-  and no warning on a family it refreshed. A warning already found on an
-  unchanged family does not stop the write, but still fails the check. It never
-  changes a current pin or the manifest it read.
+- `check-canaries --live` reads a consumer's current pin only from a `uses:`
+  line, and refuses a file that gives the family's workflow a ref anywhere
+  else, even in a comment. The script counted a full SHA wherever it appeared
+  and overlooked other refs.
+- `check-canaries --require-current-evidence` without `--live` is a usage error.
+  The script exited `0` without reading any evidence.
+- `check-canaries --live` warns about a newer release only after the candidate
+  manifest passes the full audit. `--require-current-evidence` still fails when
+  a current pin lacks evidence. Adding `--refresh PATH` to both options writes
+  the verified manifest to `PATH` instead of warning about the newer release.
+  A pre-existing pin warning on an unchanged family permits the write but
+  still fails the check. A new pin warning or one on a refreshed family
+  blocks the write. The audit never changes a current pin.
 - In a `check-egress --exclude` pattern, a backslash inside a bracket class is
   read as a regular expression escape, where `fnmatch` took it literally. So
   `docs/[\w]*.md` excludes every `docs/*.md` whose name starts with a word
@@ -249,6 +258,9 @@ unchanged except where a difference below says otherwise.
 - A JSON `\u` escape for a lone UTF-16 surrogate is refused when read. In a
   double-quoted job name `check-gates` reads it as an unknown name, which can
   only make the check stricter.
+- `check-gates` refuses a workflow whose jobs block is cut short by a line at
+  column 0 that is not a workflow key, such as a quoted value continued there.
+  The script stopped reading at that line and passed without the later jobs.
 - `check-gates` words a failed Git call as Python 3.14 did, quotes and all, and
   takes `--help` as an argument, as the script did. A leading `--` is also an
   argument, as in the script, so `check-gates -- WORKFLOW GATE` exits 1 with the
@@ -464,6 +476,8 @@ unchanged except where a difference below says otherwise.
   `tar`, `unzip`, `sha256sum` or `od`; `admitted-linkage` validates Mach-O and
   `llvm-readobj` output in-process; and `audit-python-deps --resolve-uv-lock`
   resolves workspace `pyproject.toml` files natively without embedded Python.
+  As uv does, it reads the component's own workspace table, then only the
+  nearest `pyproject.toml` above it; the script searched every parent.
 - A pattern passed to the library's `egress::scan_text` in place of the
   default set, which `check-egress` always uses, ignores case by Unicode
   simple case folding rather than `re.IGNORECASE`'s rules: an `i` there does

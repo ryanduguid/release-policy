@@ -8,14 +8,21 @@ CI run. Move only the pins whose family changed:
 release-policy pin-families <old-commit> <new-commit>
 ```
 
-It prints `keep the pin` or the changed files for each of 7 families: `release-python`,
-`release-archive`, `release-binary`, `release-skills`, `verify-skills`, `attribution`
-and `virustotal-release`. A family is the reusable workflow a consumer pins and every file it
+The command reports `keep the pin` or lists changed files for 8 families. They are
+`release-python`, `release-archive`, `release-binary`, `release-skills`, `verify-skills`,
+`attribution`, `virustotal-release` and `docs-policy`.
+
+A family is the reusable workflow a consumer pins and every file it
 executes, followed from the workflow through the workflows it calls, the composite
 action it uses and the scripts it names, sources or runs. Comment lines are not
 followed; a script named in other prose is, which can name a family that did not need a
 re-pin but never misses one that did. Re-pin the consumers of each named family and no
 others. A change outside these families, such as documentation or tests, moves no pin.
+
+The [binary preflight](binary-consumers.md) has no separate entry in the report.
+Pin `release-binary-preflight.yml` to the same commit as `release-binary.yml`.
+Both load `scripts/gates.sh`, which selects the version of `release-policy` to run.
+
 The secrets scan action is no family: its callers pin a release tag's commit and
 move it by hand ([Secrets scan](secrets-scan-consumers.md)).
 

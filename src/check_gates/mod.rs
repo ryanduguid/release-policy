@@ -120,18 +120,19 @@ fn gate_kept(git: &dyn Git, path: &str, gate: &str) -> Result<bool, String> {
     Ok(parsed.is_some_and(|(jobs, unreadable)| unreadable.is_empty() && jobs.contains_key(gate)))
 }
 
-/// Count the jobs in a base workflow that can report CONTEXT; unresolvable
-/// ones fail.
+/// For each job in a base workflow that can report CONTEXT, record whether it
+/// matched as a skipped reusable caller; unresolvable ones fail.
 fn context_sources(
     path: &str,
     jobs: &Jobs,
+    skipped_callers: &BTreeSet<String>,
     base_modes: &Names,
     context: &str,
-) -> Result<usize, String> {
-    let mut count = 0;
-    for names in jobs
-        .values()
-        .filter(|names| possible_context(names, context))
+) -> Result<Vec<bool>, String> {
+    let mut matched = Vec::new();
+    for (id, names) in jobs
+        .iter()
+        .filter(|(_, names)| possible_context(names, context))
     {
         if base_modes.is_none() {
             return Err(format!(
@@ -146,9 +147,9 @@ fn context_sources(
                 "Cannot resolve a possible gate context in {path}; update the reader"
             ));
         }
-        count += 1;
+        matched.push(skipped_callers.contains(id));
     }
-    Ok(count)
+    Ok(matched)
 }
 
 /// The gate's single literal context and the head workflow's one namespace.
@@ -172,9 +173,20 @@ fn gate_context(gate: &str, head: &str) -> Result<(String, BTreeSet<String>), St
     Ok((context, modes))
 }
 
-/// The base workflows that can precede GATE: one entry per job that can
-/// report its context, and the ids of each same-id workflow whose gate left HEAD.
-type Predecessors = (Vec<BTreeSet<String>>, Vec<BTreeSet<String>>);
+/// One base job that can report the gate context, with its workflow's job ids
+/// and whether the match came from a skipped reusable caller.
+struct Candidate {
+    ids: BTreeSet<String>,
+    skipped_caller: bool,
+}
+
+/// The base workflows that can precede GATE: each context-matching candidate
+/// and the ids of each same-id workflow whose gate left HEAD.
+type Predecessors = (Vec<Candidate>, Vec<BTreeSet<String>>);
+
+fn is_workflow_path(path: &str) -> bool {
+    path.matches('/').count() == 2 && matches!(path.rsplit_once('.'), Some((_, "yml" | "yaml")))
+}
 
 fn predecessors(
     git: &dyn Git,
@@ -186,11 +198,11 @@ fn predecessors(
     // shortcut: only static include rows and literal-result conditionals resolve;
     // keep other expressions possible and use a maintained parser for broader YAML.
     let (mut candidates, mut same_id) = (Vec::new(), Vec::new());
-    for path in git.base_paths()? {
-        // GitHub reads workflows only from the top level of .github/workflows.
-        if path.matches('/').count() != 2 || !(path.ends_with(".yml") || path.ends_with(".yaml")) {
-            continue;
-        }
+    for path in git
+        .base_paths()?
+        .into_iter()
+        .filter(|p| is_workflow_path(p))
+    {
         let text = git.text(&["show", &format!("HEAD^1:{path}")])?;
         let base_modes = workflow_modes(&text);
         if base_modes
@@ -199,17 +211,32 @@ fn predecessors(
         {
             continue;
         }
-        let (jobs, _) = parse_jobs(&text)
-            .filter(|(jobs, unreadable)| !jobs.is_empty() && unreadable.is_empty())
+        let read = reader::read_jobs(&text, Some(&context))
+            .filter(|read| !read.jobs.is_empty() && read.unreadable.is_empty())
             .ok_or_else(|| {
                 format!("Cannot read base workflow {path}; the gate check needs updating")
             })?;
-        let ids: BTreeSet<String> = jobs.keys().cloned().collect();
-        if jobs.contains_key(gate) && path != workflow && !gate_kept(git, &path, gate)? {
+        let moved =
+            read.jobs.contains_key(gate) && path != workflow && !gate_kept(git, &path, gate)?;
+        let matched = context_sources(
+            &path,
+            &read.jobs,
+            &read.skipped_callers,
+            &base_modes,
+            &context,
+        )?;
+        if !moved && matched.is_empty() {
+            continue;
+        }
+        let ids: BTreeSet<String> = read.jobs.into_keys().collect();
+        if moved {
             same_id.push(ids.clone());
         }
-        for _ in 0..context_sources(&path, &jobs, &base_modes, &context)? {
-            candidates.push(ids.clone());
+        for skipped_caller in matched {
+            candidates.push(Candidate {
+                ids: ids.clone(),
+                skipped_caller,
+            });
         }
     }
     Ok((candidates, same_id))
@@ -234,9 +261,13 @@ pub fn base_jobs(
             "More than one base job can precede {gate}; the gate check needs updating"
         ));
     }
-    if let Some(ids) = candidates.pop() {
-        required.extend(ids);
-    } else if !destination.contains(gate) {
+    let keep_same_id = candidates
+        .last()
+        .is_none_or(|candidate| candidate.skipped_caller);
+    if let Some(candidate) = candidates.pop() {
+        required.extend(candidate.ids);
+    }
+    if keep_same_id && !destination.contains(gate) {
         // A gate that kept its id but changed file and context still owes the base jobs.
         if same_id.len() > 1 {
             return Err(format!(
@@ -393,6 +424,24 @@ fn check_removals(
     ))
 }
 
+fn check_needs(
+    jobs: &BTreeSet<String>,
+    gate: &str,
+    exempt: &BTreeSet<&str>,
+    results: &Json,
+) -> Result<(), String> {
+    let needed = needed(results)?;
+    let missing =
+        joined(jobs.iter().filter(|job| {
+            *job != gate && !exempt.contains(job.as_str()) && !needed.contains(*job)
+        }));
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("Add these jobs to needs: {missing}"))
+    }
+}
+
 /// The command. `results` and `event` are `RESULTS` and `GITHUB_EVENT_NAME`;
 /// lines for standard output are appended to `out`, and a failure is the one
 /// line for standard error.
@@ -419,14 +468,7 @@ pub fn run(
             "Cannot find {gate} in {workflow}; the gate check needs updating"
         ));
     }
-    let needed = needed(&results)?;
-    let missing = jobs
-        .iter()
-        .filter(|job| *job != gate && !exempt.contains(job.as_str()) && !needed.contains(*job));
-    let missing = joined(missing);
-    if !missing.is_empty() {
-        return Err(format!("Add these jobs to needs: {missing}"));
-    }
+    check_needs(&jobs, gate, &exempt, &results)?;
     let declared = declarations(&text);
     // A declaration naming a job that still exists would waive a later removal.
     let live = joined(declared.intersection(&jobs));
