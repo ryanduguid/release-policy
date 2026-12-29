@@ -22,29 +22,36 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(240);
 pub struct HttpClient {
     github_origin: String,
     anthropic_origin: Option<String>,
-    https_only: bool,
-    timeout: Duration,
+    agent: Agent,
 }
 
 impl HttpClient {
-    pub fn production() -> Self {
+    fn new(
+        github_origin: String,
+        anthropic_origin: Option<String>,
+        https_only: bool,
+        timeout: Duration,
+    ) -> Self {
         Self {
-            github_origin: GITHUB_API.to_owned(),
-            anthropic_origin: Some(ANTHROPIC_API.to_owned()),
-            https_only: true,
-            timeout: DEFAULT_TIMEOUT,
+            github_origin,
+            anthropic_origin,
+            agent: build_agent(https_only, timeout),
         }
+    }
+
+    pub fn production() -> Self {
+        Self::new(
+            GITHUB_API.to_owned(),
+            Some(ANTHROPIC_API.to_owned()),
+            true,
+            DEFAULT_TIMEOUT,
+        )
     }
 
     /// Loopback-only GitHub client for CLI integration and differential parity tests.
     pub fn loopback_github(github_origin: &str, timeout: Duration) -> Result<Self, ReviewError> {
         let gh = normalise_loopback_origin(github_origin)?;
-        Ok(Self {
-            github_origin: gh,
-            anthropic_origin: None,
-            https_only: false,
-            timeout,
-        })
+        Ok(Self::new(gh, None, false, timeout))
     }
 
     /// Loopback-only dual-origin client for local integration tests.
@@ -56,12 +63,7 @@ impl HttpClient {
         let gh = normalise_loopback_origin(github_origin)?;
         let an = normalise_loopback_origin(anthropic_origin)?;
         require(!gh.starts_with(&an), "untrusted_api_origin")?;
-        Ok(Self {
-            github_origin: gh,
-            anthropic_origin: Some(an),
-            https_only: false,
-            timeout,
-        })
+        Ok(Self::new(gh, Some(an), false, timeout))
     }
 
     pub fn github_url(&self, path: &str) -> String {
@@ -95,23 +97,22 @@ impl HttpClient {
     ) -> Result<Value, ReviewError> {
         let is_anthropic =
             validate_api_url(url, &self.github_origin, self.anthropic_origin.as_deref())?;
-        let agent = self.build_agent();
-        let response = send_request(&agent, url, is_anthropic, key, payload)?;
+        let response = send_request(&self.agent, url, is_anthropic, key, payload)?;
         handle_response(response, is_anthropic, key, observer, stderr)
     }
+}
 
-    fn build_agent(&self) -> Agent {
-        Agent::config_builder()
-            .https_only(self.https_only)
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .http_status_as_error(false)
-            .accept_encoding(ureq::config::AutoHeaderValue::None)
-            .user_agent(ureq::config::AutoHeaderValue::None)
-            .timeout_global(Some(self.timeout))
-            .build()
-            .new_agent()
-    }
+fn build_agent(https_only: bool, timeout: Duration) -> Agent {
+    Agent::config_builder()
+        .https_only(https_only)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .http_status_as_error(false)
+        .accept_encoding(ureq::config::AutoHeaderValue::None)
+        .user_agent(ureq::config::AutoHeaderValue::None)
+        .timeout_global(Some(timeout))
+        .build()
+        .new_agent()
 }
 
 fn normalise_loopback_origin(origin: &str) -> Result<String, ReviewError> {
@@ -393,5 +394,113 @@ pub(crate) fn strict_to_value(mut pending: StrictValue) -> Result<Value, ReviewE
             }
         }
         return Ok(val);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    fn read_http_headers(stream: &mut std::net::TcpStream) {
+        let mut header = Vec::new();
+        let mut byte = [0u8; 1];
+        while !header.ends_with(b"\r\n\r\n") {
+            assert_eq!(stream.read(&mut byte).unwrap(), 1);
+            header.push(byte[0]);
+        }
+    }
+
+    fn write_keep_alive_response(stream: &mut std::net::TcpStream, idx: usize) -> bool {
+        match idx {
+            1..=3 => {
+                let body = format!(r#"{{"n":{idx}}}"#);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+                true
+            }
+            4 => {
+                stream
+                    .write_all(
+                        b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\nLocation: https://evil.example/\r\nConnection: keep-alive\r\n\r\n",
+                    )
+                    .unwrap();
+                true
+            }
+            5 => {
+                let body = br#"{"message":"unavailable"}"#;
+                let resp = format!(
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+                stream.write_all(body).unwrap();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn spawn_keep_alive_server() -> (String, Arc<Mutex<usize>>, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}/", listener.local_addr().unwrap());
+        let accepts = Arc::new(Mutex::new(0usize));
+        let accepts_srv = Arc::clone(&accepts);
+        let server = thread::spawn(move || {
+            let mut req_idx = 0usize;
+            while req_idx < 6 {
+                let (mut stream, _) = listener.accept().unwrap();
+                *accepts_srv.lock().unwrap() += 1;
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                loop {
+                    read_http_headers(&mut stream);
+                    req_idx += 1;
+                    if !write_keep_alive_response(&mut stream, req_idx) {
+                        break;
+                    }
+                }
+            }
+        });
+        (origin, accepts, server)
+    }
+
+    #[test]
+    fn http_client_reuses_keep_alive_connection_and_handles_faults() {
+        let (origin, accepts, server) = spawn_keep_alive_server();
+        let client = HttpClient::loopback_github(&origin, Duration::from_secs(5)).unwrap();
+        for expected in 1..=3 {
+            let got = client
+                .request_json(&client.github_url("ok"), "", None, None)
+                .unwrap();
+            assert_eq!(got, json!({ "n": expected }));
+        }
+        assert_eq!(
+            client
+                .request_json(&client.github_url("redir"), "", None, None)
+                .unwrap_err()
+                .code(),
+            "http_redirect_refused"
+        );
+        let mut logged = String::new();
+        let err = client
+            .request_json_with_stderr(&client.github_url("err"), "k", None, None, &mut |s| {
+                logged.push_str(s);
+            })
+            .unwrap_err();
+        assert_eq!(err.code(), "http_503");
+        assert!(logged.contains("unavailable"));
+        assert_eq!(*accepts.lock().unwrap(), 1);
+        let drop_err = client
+            .request_json(&client.github_url("drop"), "", None, None)
+            .unwrap_err();
+        assert_eq!(drop_err.code(), "api_transport_or_json_error");
+        server.join().unwrap();
     }
 }

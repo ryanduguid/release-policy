@@ -222,6 +222,24 @@ class ReviewBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(review.ReviewError, "file_exceeds"):
             review.chunks(snap, {**policy, "chunk_bytes": 1})
 
+    def test_chunks_account_exact_bytes_in_linear_passes(self):
+        files = [
+            {"path": f"f{i}.py", "old_path": f"f{i}.py", "status": "modified",
+             "patch": f"@@ -1 +1 @@\n-a\n+β🙂{i}", "before": "a\n", "after": f"β🙂{i}\n"}
+            for i in range(5)
+        ]
+        snap = snapshot(files=files)
+        two_bytes = len(review.canonical(files[:2]))
+        exact = review.chunks(snap, {**POLICY, "chunk_bytes": two_bytes})
+        self.assertEqual(exact, [files[:2], files[2:4], files[4:]])
+        tight = review.chunks(snap, {**POLICY, "chunk_bytes": two_bytes - 1})
+        self.assertEqual(tight, [[f] for f in files])
+        total_bytes = len(review.canonical(files))
+        with mock.patch.object(review, "canonical", wraps=review.canonical) as wrapped:
+            all_one = review.chunks(snap, {**POLICY, "chunk_bytes": total_bytes})
+        self.assertEqual(all_one, [files])
+        self.assertEqual(wrapped.call_count, len(files))
+
     def test_message_shape_model_and_standard_rate_usage_are_required(self):
         model = review.MODELS[0]
         text = json.dumps({"review": clean_result()})
