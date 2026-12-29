@@ -5,7 +5,6 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use jiff::{Timestamp, tz::Offset};
 use serde_json::{Map, Value, json};
@@ -21,11 +20,8 @@ use super::{
 use crate::{common, py, verify_pypi};
 
 pub type FetchFn<'a> = dyn FnMut(&str) -> Result<Value, ReviewError> + 'a;
-pub type SyncFetchFn<'a> = dyn Fn(&str) -> Result<Value, ReviewError> + Sync + 'a;
 pub type PostFn<'a> = dyn FnMut(&str, &Value) -> Result<Value, ReviewError> + 'a;
 pub type ScanFn<'a> = dyn FnMut(&Value, &str, &Path, &Path) -> Result<(), ReviewError> + 'a;
-
-const MAX_FETCH_WORKERS: usize = 8;
 
 pub struct CaptureOptions<'a> {
     pub policy_path: &'a Path,
@@ -225,12 +221,27 @@ fn fetch_pr_files(
         "incomplete_files_listing",
     )?;
     for f in &files {
-        safe_path(field_str(f, "filename")?)?;
-        if let Some(prev) = f.get("previous_filename") {
-            let prev_str = prev
-                .as_str()
-                .ok_or_else(|| ReviewError::new("unsafe_file_path"))?;
-            safe_path(prev_str)?;
+        let filename = field_str(f, "filename")?;
+        safe_path(filename)?;
+        let is_rename = f.get("status").and_then(Value::as_str) == Some("renamed");
+        match f.get("previous_filename") {
+            Some(prev) => {
+                if let Some(prev_str) = prev.as_str() {
+                    if is_rename && prev_str.is_empty() {
+                        return Err(ReviewError::new("missing_previous_filename"));
+                    }
+                    safe_path(prev_str)?;
+                    require(!is_rename || prev_str != filename, "invalid_rename")?;
+                } else if is_rename {
+                    return Err(ReviewError::new("missing_previous_filename"));
+                } else {
+                    return Err(ReviewError::new("unsafe_file_path"));
+                }
+            }
+            None if is_rename => {
+                return Err(ReviewError::new("missing_previous_filename"));
+            }
+            None => {}
         }
     }
     Ok(files)
@@ -272,6 +283,7 @@ fn freeze_file(
     )?;
     let patch = validated_patch(entry, status)?;
     let filename = field_str(entry, "filename")?;
+    // `fetch_pr_files` guarantees every `renamed` entry carries a non-empty `previous_filename`.
     let old = entry
         .get("previous_filename")
         .and_then(Value::as_str)
@@ -297,20 +309,13 @@ fn freeze_file(
     }))
 }
 
-struct CollectState {
-    pr: Value,
-    files: Vec<Value>,
-    merge_base: String,
-    head_sha: String,
-}
-
-fn prepare_collect(
+pub fn collect(
     fetch: &mut FetchFn<'_>,
     repo: &str,
     number: i64,
     policy_sha: &str,
     policy: &Value,
-) -> Result<CollectState, ReviewError> {
+) -> Result<Value, ReviewError> {
     validate_policy(policy)?;
     require(is_full_sha(policy_sha), "invalid_policy_commit")?;
     let pr = pr_metadata(fetch, repo, number, false)?;
@@ -319,170 +324,26 @@ fn prepare_collect(
         .ok_or_else(|| ReviewError::new("unsupported_file_count"))?;
     let mut files = fetch_pr_files(fetch, repo, number, changed as usize)?;
     let base_sha = field_str(field(&pr, "base")?, "sha")?;
-    let head_sha = field_str(field(&pr, "head")?, "sha")?.to_owned();
+    let head_sha = field_str(field(&pr, "head")?, "sha")?;
     let comparison = fetch(&format!(
         "repos/{repo}/compare/{base_sha}...{head_sha}?per_page=1"
     ))?;
     let merge_base = field(field(&comparison, "merge_base_commit")?, "sha")?
         .as_str()
         .filter(|s| is_full_sha(s))
-        .ok_or_else(|| ReviewError::new("invalid_merge_base"))?
-        .to_owned();
+        .ok_or_else(|| ReviewError::new("invalid_merge_base"))?;
     files.sort_by(|a, b| a["filename"].as_str().cmp(&b["filename"].as_str()));
-    Ok(CollectState {
-        pr,
-        files,
-        merge_base,
-        head_sha,
-    })
-}
-
-fn finish_collect(
-    fetch: &mut FetchFn<'_>,
-    repo: &str,
-    number: i64,
-    policy_sha: &str,
-    policy: &Value,
-    state: &CollectState,
-    frozen: Vec<Value>,
-) -> Result<Value, ReviewError> {
+    let mut frozen = Vec::with_capacity(files.len());
+    for f in &files {
+        frozen.push(freeze_file(fetch, repo, f, merge_base, head_sha)?);
+    }
     let current = pr_metadata(fetch, repo, number, false)?;
-    let same_id = identity(repo, number, &state.pr)? == identity(repo, number, &current)?;
+    let same_id = identity(repo, number, &pr)? == identity(repo, number, &current)?;
     require(
         same_id && as_json_int(field(&current, "changed_files")?) == Some(frozen.len() as i64),
         "revision_changed_during_capture",
     )?;
-    build_snapshot(
-        repo,
-        number,
-        &state.pr,
-        policy_sha,
-        policy,
-        &state.merge_base,
-        frozen,
-    )
-}
-
-fn run_freeze_worker(
-    fetch: &SyncFetchFn<'_>,
-    repo: &str,
-    files: &[Value],
-    merge_base: &str,
-    head_sha: &str,
-    next_idx: &AtomicUsize,
-    failed: &AtomicBool,
-) -> Vec<(usize, Result<Value, ReviewError>)> {
-    let mut local = Vec::new();
-    let mut worker_fetch = |path: &str| fetch(path);
-    while !failed.load(Ordering::Relaxed) {
-        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-        if idx >= files.len() {
-            break;
-        }
-        let res = freeze_file(&mut worker_fetch, repo, &files[idx], merge_base, head_sha);
-        let is_err = res.is_err();
-        local.push((idx, res));
-        if is_err {
-            failed.store(true, Ordering::Relaxed);
-            break;
-        }
-    }
-    local
-}
-
-fn freeze_files_parallel(
-    fetch: &SyncFetchFn<'_>,
-    repo: &str,
-    files: &[Value],
-    merge_base: &str,
-    head_sha: &str,
-) -> Result<Vec<Value>, ReviewError> {
-    let workers = files.len().min(MAX_FETCH_WORKERS);
-    if workers <= 1 {
-        let mut serial = |path: &str| fetch(path);
-        return files
-            .iter()
-            .map(|f| freeze_file(&mut serial, repo, f, merge_base, head_sha))
-            .collect();
-    }
-    let next_idx = AtomicUsize::new(0);
-    let failed = AtomicBool::new(false);
-    let mut ordered: Vec<(usize, Result<Value, ReviewError>)> = Vec::new();
-    let mut panic_payload = None;
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    run_freeze_worker(fetch, repo, files, merge_base, head_sha, &next_idx, &failed)
-                })
-            })
-            .collect();
-        for h in handles {
-            match h.join() {
-                Ok(local) => ordered.extend(local),
-                Err(p) => {
-                    panic_payload.get_or_insert(p);
-                }
-            }
-        }
-    });
-    if let Some(p) = panic_payload {
-        std::panic::resume_unwind(p);
-    }
-    ordered.sort_by_key(|(idx, _)| *idx);
-    ordered.into_iter().map(|(_, res)| res).collect()
-}
-
-pub fn collect(
-    fetch: &mut FetchFn<'_>,
-    repo: &str,
-    number: i64,
-    policy_sha: &str,
-    policy: &Value,
-) -> Result<Value, ReviewError> {
-    let state = prepare_collect(fetch, repo, number, policy_sha, policy)?;
-    let mut frozen = Vec::with_capacity(state.files.len());
-    for f in &state.files {
-        frozen.push(freeze_file(
-            fetch,
-            repo,
-            f,
-            &state.merge_base,
-            &state.head_sha,
-        )?);
-    }
-    finish_collect(fetch, repo, number, policy_sha, policy, &state, frozen)
-}
-
-/// Parallel variant of `collect` using bounded worker threads and deterministic path order.
-pub fn collect_parallel(
-    fetch: &SyncFetchFn<'_>,
-    repo: &str,
-    number: i64,
-    policy_sha: &str,
-    policy: &Value,
-) -> Result<Value, ReviewError> {
-    let state = {
-        let mut serial = |path: &str| fetch(path);
-        prepare_collect(&mut serial, repo, number, policy_sha, policy)?
-    };
-    let frozen = freeze_files_parallel(
-        fetch,
-        repo,
-        &state.files,
-        &state.merge_base,
-        &state.head_sha,
-    )?;
-    let mut serial = |path: &str| fetch(path);
-    finish_collect(
-        &mut serial,
-        repo,
-        number,
-        policy_sha,
-        policy,
-        &state,
-        frozen,
-    )
+    build_snapshot(repo, number, &pr, policy_sha, policy, merge_base, frozen)
 }
 
 fn build_snapshot(
@@ -589,12 +450,11 @@ fn resolve_capture_pr(
     }
 }
 
-fn run_capture_with(
+pub fn run_capture(
     opts: &CaptureOptions<'_>,
     fetch: &mut FetchFn<'_>,
     post: &mut PostFn<'_>,
     scan: &mut ScanFn<'_>,
-    collect_fn: impl FnOnce(&mut FetchFn<'_>, &str, i64, &str, &Value) -> Result<Value, ReviewError>,
 ) -> Result<(), ReviewError> {
     check_run_attempt()?;
     let policy = read_json(opts.policy_path)?;
@@ -616,7 +476,7 @@ fn run_capture_with(
         let head = field_str(field(&pr, "head")?, "sha")?;
         post_advisory_status(opts.repo, repo_id, head, "pending", post)?;
     }
-    let snapshot = collect_fn(fetch, opts.repo, number, opts.policy_sha, &policy)?;
+    let snapshot = collect(fetch, opts.repo, number, opts.policy_sha, &policy)?;
     let matches_minimal = minimal
         .as_object()
         .expect("minimal is object")
@@ -631,26 +491,4 @@ fn run_capture_with(
     )?;
     write_json(opts.snapshot_path, &snapshot)?;
     capture_disposition("captured")
-}
-
-pub fn run_capture(
-    opts: &CaptureOptions<'_>,
-    fetch: &mut FetchFn<'_>,
-    post: &mut PostFn<'_>,
-    scan: &mut ScanFn<'_>,
-) -> Result<(), ReviewError> {
-    run_capture_with(opts, fetch, post, scan, collect)
-}
-
-/// Parallel variant of `run_capture` backed by a thread-safe `SyncFetchFn`.
-pub fn run_capture_parallel(
-    opts: &CaptureOptions<'_>,
-    fetch: &SyncFetchFn<'_>,
-    post: &mut PostFn<'_>,
-    scan: &mut ScanFn<'_>,
-) -> Result<(), ReviewError> {
-    let mut serial = |path: &str| fetch(path);
-    run_capture_with(opts, &mut serial, post, scan, |_, r, n, ps, p| {
-        collect_parallel(fetch, r, n, ps, p)
-    })
 }

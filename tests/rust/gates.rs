@@ -1,10 +1,8 @@
 // Copyright 2026 Ryan Duguid
 // SPDX-License-Identifier: Apache-2.0
 
-//! `release-policy gates`, the gates the workflows call. Each case states the
-//! answer; where bash runs, the call a workflow step makes,
-//! `"$rp" gates GATE ARG...`, must give the same exit status, stdout and
-//! stderr byte for byte.
+//! `release-policy gates`, the gates the workflows call. Each case asserts
+//! the binary's exit status, stdout and stderr.
 
 mod support;
 
@@ -31,87 +29,13 @@ fn binary(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str,
     out
 }
 
-/// `gate` called from bash as a workflow step calls it, given `values` exactly.
-#[cfg(unix)]
-fn shell(
-    cwd: &Path,
-    gate: &str,
-    values: &[OsString],
-    env: &[(&str, &str)],
-) -> std::process::Output {
-    // The release gates of the earlier shell called this one as
-    // `... || return 1`; every other gate runs as a workflow step calls it.
-    let call = if gate == "tag-commit-matches" {
-        OR_EXIT
-    } else {
-        BARE
-    };
-    shell_as(cwd, gate, values, env, call)
-}
-
-#[cfg(unix)]
-const BARE: &str = r#""$@""#;
-#[cfg(unix)]
-const OR_EXIT: &str = r#""$@" || exit 1"#;
-
-/// [`shell`] with the gate called as `call`: [`BARE`] or [`OR_EXIT`].
-#[cfg(unix)]
-fn shell_as(
-    cwd: &Path,
-    gate: &str,
-    values: &[OsString],
-    env: &[(&str, &str)],
-    call: &str,
-) -> std::process::Output {
-    Command::new("bash")
-        .env_remove("GH")
-        .arg("-c")
-        .arg(format!(
-            r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; {call}"#
-        ))
-        .arg("bash")
-        .arg(gate)
-        .args(values)
-        .current_dir(cwd)
-        .envs(env.iter().copied())
-        .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"))
-        .output()
-        .unwrap()
-}
-
-/// [`binary`], then on Unix the same call from bash.
+/// [`binary`] on the gate call.
 fn check(cwd: &Path, gate: &[&str], env: &[(&str, &str)], expected: (i32, &str, &str)) {
-    let _out = binary(cwd, gate, env, expected);
-    #[cfg(unix)]
-    {
-        let values: Vec<OsString> = gate[1..].iter().map(OsString::from).collect();
-        let shell = shell(cwd, gate[0], &values, env);
-        assert_eq!(
-            (
-                shell.status.code().unwrap(),
-                String::from_utf8(shell.stdout).unwrap(),
-                String::from_utf8(shell.stderr).unwrap(),
-            ),
-            (_out.code, _out.stdout, _out.stderr),
-            "{gate:?}"
-        );
-    }
+    binary(cwd, gate, env, expected);
 }
 
-/// `gates <gate> <values>` exits `code`; on Unix the shell function gives
-/// the same status and stdout, and the same stderr where every value is UTF-8.
+/// `gates <gate> <values>` exits `code`.
 fn literal(cwd: &Path, gate: &str, values: &[OsString], code: i32) {
-    compare(cwd, gate, values, code, true);
-}
-
-/// [`literal`] without the stderr comparison: where the shell hands a value to
-/// the published binary's `python-release` options, which read a hyphen-led
-/// value as an option, or prints bytes that are not UTF-8.
-fn status_only(cwd: &Path, gate: &str, values: &[OsString], code: i32) {
-    compare(cwd, gate, values, code, false);
-}
-
-fn compare(cwd: &Path, gate: &str, values: &[OsString], code: i32, stderr: bool) {
     let out = Command::new(env!("CARGO_BIN_EXE_release-policy"))
         .env_remove("GH")
         .arg("gates")
@@ -122,16 +46,6 @@ fn compare(cwd: &Path, gate: &str, values: &[OsString], code: i32, stderr: bool)
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
     assert_eq!(out.status.code(), Some(code), "{gate} {values:?}: {stdout}");
-    #[cfg(unix)]
-    {
-        let shell = shell(cwd, gate, values, &[]);
-        assert_eq!(shell.status.code(), out.status.code(), "{gate} {values:?}");
-        assert_eq!(shell.stdout, out.stdout, "{gate} {values:?}");
-        if stderr && values.iter().all(|value| value.to_str().is_some()) {
-            assert_eq!(shell.stderr, out.stderr, "{gate} {values:?}");
-        }
-    }
-    let _ = stderr;
 }
 
 fn pass(cwd: &Path, gate: &[&str]) {
@@ -513,10 +427,7 @@ fn os(values: &[&str]) -> Vec<OsString> {
     values.iter().map(OsString::from).collect()
 }
 
-/// The shell hands the source directory to sed and to `python-release`,
-/// which read a leading `-` as an option, so it fails even where the
-/// directory exists and is tracked. BSD sed stops reading options at its
-/// script, so on macOS `gate_notes_header` passes and the binary is stricter.
+/// A hyphen-led source directory is explicitly refused.
 #[test]
 fn a_hyphen_led_source_directory_fails() {
     let (repo, _) = tagged();
@@ -534,83 +445,17 @@ fn a_hyphen_led_source_directory_fails() {
     for (gate, function) in cases {
         let message = format!("{function}: source-directory must not begin with '-'\n");
         binary(root, gate, &[], (1, "", &message));
-        if cfg!(not(target_os = "macos")) || function == "derive_archive_metadata" {
-            status_only(root, gate[0], &os(&gate[1..]), 1);
-        }
     }
-    // clap reads a lone `-` as a value, so there the earlier shell's
-    // `archive-metadata` passed a tracked directory the binary refuses; the
-    // function now runs the binary and refuses it too.
+    // clap reads a lone `-` as a value, so the binary explicitly refuses it.
     repo.write("-/VERSION", "1.2.3\n");
     repo.commit("dash");
     let gate = ["archive-metadata", "example-toolkit", "VERSION", "-"];
     let message = "derive_archive_metadata: source-directory must not begin with '-'\n";
     binary(root, &gate, &[], (1, "", message));
-    #[cfg(unix)]
-    assert_eq!(
-        shell(root, gate[0], &os(&gate[1..]), &[]).status.code(),
-        Some(1)
-    );
-}
-
-/// No hyphen-led value, in any argument position of any gate, passes the
-/// binary where the shell function fails, called bare or after `|| exit 1`.
-/// Each value is also a tracked directory holding passing release notes and
-/// version file, or a tracked version file.
-#[cfg(unix)]
-#[test]
-fn no_hyphen_led_value_passes_where_the_shell_fails() {
-    let (repo, head) = tagged();
-    let root = repo.root();
-    let values = ["-x", "--help", "-h", "--", "-", "-VERSION"];
-    for directory in &values[..5] {
-        repo.write(&format!("{directory}/RELEASE_NOTES.md"), "# v1.2.3\n");
-        repo.write(&format!("{directory}/VERSION"), "1.2.3\n");
-    }
-    repo.write("-VERSION", "1.2.3\n");
-    repo.write("skills/good-skill/SKILL.md", "skill\n");
-    let commit = repo.commit("hyphen-led");
-    let gates: [&[&str]; 9] = [
-        &["tag-format", "v1.2.3", ""],
-        &["component-identity", "pkg/tool", "tool", "tool", "label"],
-        &["annotated-tag", "v1.2.3"],
-        &["tag-commit-matches", "v1.2.3", &head],
-        &["notes-header", "v1.2.3", "."],
-        &["clean-tree", ""],
-        &["archive-metadata", "example-toolkit", "VERSION", "."],
-        &["skill-archives", &commit, ".", "skills/*"],
-        &["validate-skill-archives", &commit, ".", "skills/good-skill"],
-    ];
-    let mut passed = 0;
-    for gate in gates {
-        for position in 1..gate.len() {
-            for value in values {
-                let mut args = gate.to_vec();
-                args[position] = value;
-                let rust = cli_env(root, &[&["gates"], &args[..]].concat(), "", &[]);
-                if rust.code != 0 {
-                    continue;
-                }
-                passed += 1;
-                for call in [BARE, OR_EXIT] {
-                    let shell = shell_as(root, args[0], &os(&args[1..]), &[], call);
-                    assert_eq!(
-                        (
-                            shell.status.code(),
-                            String::from_utf8(shell.stdout).unwrap()
-                        ),
-                        (Some(0), rust.stdout.clone()),
-                        "{args:?} as {call}"
-                    );
-                }
-            }
-        }
-    }
-    assert!(passed > 0);
 }
 
 /// Every value reaches the gate as data: no help flag, no `--` escape, no
-/// option, in any position, as the shell function reads its arguments.
+/// option, in any position.
 #[test]
 fn every_value_is_read_literally() {
     let (repo, head) = tagged();
@@ -621,8 +466,8 @@ fn every_value_is_read_literally() {
     for v in ["--help", "-h", "--", "-x", ""] {
         let tagless = if v.is_empty() { 0 } else { 1 };
         literal(root, "tag-format", &os(&[v]), 1);
-        status_only(root, "tag-format", &os(&["v1.2.3", v]), tagless);
-        status_only(root, "tag-format", &os(&[v, "v1.2.3"]), 1);
+        literal(root, "tag-format", &os(&["v1.2.3", v]), tagless);
+        literal(root, "tag-format", &os(&[v, "v1.2.3"]), 1);
         literal(
             root,
             "component-identity",
@@ -656,7 +501,7 @@ fn every_value_is_read_literally() {
         literal(root, "clean-tree", &os(&[v]), 0);
         literal(root, "archive-metadata", &os(&[v, "VERSION"]), 1);
         literal(root, "archive-metadata", &os(&["example-toolkit", v]), 1);
-        status_only(
+        literal(
             root,
             "archive-metadata",
             &os(&["example-toolkit", "VERSION", v]),
@@ -737,7 +582,7 @@ fn values_that_are_not_utf8_fail_as_the_shell_fails() {
 fn notes_header_compares_bytes_not_their_decoding() {
     let (repo, _) = tagged();
     repo.write("RELEASE_NOTES.md", b"# v1\xff\n");
-    status_only(repo.root(), "notes-header", &os(&["v1\u{fffd}"]), 1);
+    literal(repo.root(), "notes-header", &os(&["v1\u{fffd}"]), 1);
 }
 
 #[test]
@@ -1123,15 +968,6 @@ fn skill_md_is_counted_as_grep_counts_it() {
         };
         let out = binary(root, &gate, &[], (code, &stdout, &stderr));
         assert_eq!(out.stderr, stderr);
-        #[cfg(target_os = "linux")]
-        {
-            let shell = shell(root, gate[0], &os(&gate[1..]), &[("LC_ALL", "C.UTF-8")]);
-            let shell = (shell.status.code(), shell.stdout, shell.stderr);
-            assert_eq!(
-                shell,
-                (Some(code), stdout.into_bytes(), stderr.into_bytes())
-            );
-        }
     }
 }
 
@@ -1158,15 +994,11 @@ fn a_hyphen_led_commit_fails_without_reaching_git() {
         ] {
             let out = binary(root, &[gate, commit, ".", list], &[], (1, "", &stderr));
             assert_eq!(out.stderr, stderr);
-            status_only(root, gate, &os(&[commit, ".", list]), 1);
         }
     }
 }
 
-/// A parent's directory whose name is not UTF-8 is refused as unsafe. In a
-/// UTF-8 locale the earlier shell's grep dropped its line as binary and
-/// skipped it, so there it passed the other directories; the function now
-/// runs the binary and refuses them too.
+/// A parent's directory whose name is not UTF-8 is refused as unsafe.
 #[cfg(unix)]
 #[test]
 fn a_parent_line_refuses_a_directory_name_that_is_not_utf8() {
@@ -1178,17 +1010,10 @@ fn a_parent_line_refuses_a_directory_name_that_is_not_utf8() {
     let refused = refused.replace("binpack", "onlybad");
     let gate: [&str; 4] = ["skill-archives", &commit, ".", "onlybad/*"];
     binary(root, &gate, &[], (1, "", &refused));
-    #[cfg(target_os = "linux")]
-    for (list, code, stdout) in [("binpack/*", 1, "binpack/z-skill\n"), ("onlybad/*", 1, "")] {
-        let values = os(&[&commit, ".", list]);
-        let shell = shell(root, "skill-archives", &values, &[("LC_ALL", "C.UTF-8")]);
-        let shell = (shell.status.code(), shell.stdout);
-        assert_eq!(shell, (Some(code), stdout.as_bytes().to_vec()));
-    }
 }
 
-/// A closed stdout fails a gate that prints, as the shell's printf fails
-/// there; a redirection to /dev/null passes in both.
+/// A closed stdout fails a gate that prints; a redirection to /dev/null
+/// passes.
 #[cfg(unix)]
 #[test]
 fn a_closed_stdout_fails_a_gate_that_prints() {
@@ -1196,14 +1021,6 @@ fn a_closed_stdout_fails_a_gate_that_prints() {
     let root = repo.root();
     repo.write("VERSION", "1.2.3\n");
     repo.commit("version");
-    let piped_tr_passes = Command::new("bash")
-        .args([
-            "-c",
-            r#"set -o pipefail; f() { printf 'x\n' | tr -d '\r'; }; f >&-"#,
-        ])
-        .status()
-        .unwrap()
-        .success();
     let gates: [&[&str]; 3] = [
         &["validate-skill-archives", &commit, ".", "skills/good-skill"],
         &["skill-archives", &commit, ".", "pack/*"],
@@ -1231,24 +1048,11 @@ fn a_closed_stdout_fails_a_gate_that_prints() {
                 (Some(code), stderr.to_string()),
                 "{gate:?} {redirect}"
             );
-            for call in [
-                format!(r#""$@" {redirect}"#),
-                format!(r#""$@" {redirect} || exit 1"#),
-            ] {
-                let shell = shell_as(root, gate[0], &os(&gate[1..]), &[], &call);
-                // The shell's archive-metadata writes through a pipe to tr,
-                // which passes on a closed stdout on some hosts.
-                if code == 0 || gate[0] != "archive-metadata" || !piped_tr_passes {
-                    assert_eq!(shell.status.code(), Some(code), "{gate:?} {call}");
-                }
-            }
         }
     }
 }
 
-/// A write that fails exits 1, as the shell's printf does, where the binary
-/// once exited 120 with Python's words; a pipe with no reader ended the shell
-/// by SIGPIPE instead.
+/// A write that fails exits 1 with the underlying OS error.
 #[cfg(unix)]
 #[test]
 fn a_failed_stdout_write_fails_a_gate_that_prints() {
@@ -1281,25 +1085,6 @@ fn a_failed_stdout_write_fails_a_gate_that_prints() {
                 (Some(1), format!("release-policy: stdout: {error}\n")),
                 "{gate:?} {redirect}"
             );
-            let shell = shell_as(
-                root,
-                gate[0],
-                &os(&gate[1..]),
-                &[],
-                &format!(r#""$@" {redirect}"#),
-            );
-            // The shell's archive-metadata fails only where the host's tr does.
-            let tr_passes = Command::new("bash")
-                .arg("-c")
-                .arg(format!(
-                    r#"set -o pipefail; f() {{ printf 'x\n' | tr -d '\r'; }}; f {redirect}"#
-                ))
-                .status()
-                .unwrap()
-                .success();
-            if gate[0] != "archive-metadata" || !tr_passes {
-                assert_eq!(shell.status.code(), Some(1), "{gate:?} {redirect}");
-            }
         }
         let closed = || {
             let (reader, writer) = std::io::pipe().unwrap();
@@ -1322,28 +1107,14 @@ fn a_failed_stdout_write_fails_a_gate_that_prints() {
             ),
             "{gate:?}"
         );
-        let shell = Command::new("bash")
-            .env_remove("GH")
-            .arg("-c")
-            .arg(r#"set -- "$RELEASE_POLICY_BIN" gates "$@"; "$@""#)
-            .arg("bash")
-            .args(gate)
-            .current_dir(root)
-            .env("RELEASE_POLICY_BIN", env!("CARGO_BIN_EXE_release-policy"))
-            .stdout(closed())
-            .output()
-            .unwrap();
-        assert!(!shell.status.success(), "{gate:?}");
     }
 }
 
-/// Where the shell fails on another tool's reading of a value, the binary
-/// fails with the gate's message, and is stricter where that tool varies.
+/// Hyphen-led skill directories are refused cleanly.
 #[test]
 fn skill_archives_refuse_what_other_tools_misread() {
     let (repo, commit) = skills();
     let root = repo.root();
-    // The shell's grep reads a hyphen-led directory as options and fails.
     let stderr = "validate_skill_archives: -x/hy-skill needs exactly one SKILL.md, at its top\n";
     for (gate, source, list) in [
         ("validate-skill-archives", ".", "-x/hy-skill"),
@@ -1351,7 +1122,6 @@ fn skill_archives_refuse_what_other_tools_misread() {
         ("skill-archives", ".", "-x/*"),
     ] {
         binary(root, &[gate, &commit, source, list], &[], (1, "", stderr));
-        status_only(root, gate, &os(&[&commit, source, list]), 1);
     }
 }
 

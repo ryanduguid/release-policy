@@ -3,7 +3,7 @@
 
 use clap::{Args, Parser, Subcommand};
 use release_policy::{
-    Result, check_gates, common::*, pin_families, repin_issue, verify_pypi, verify_skills,
+    Result, check_gates, common::*, pin_families, repin, repin_issue, verify_pypi, verify_skills,
 };
 use std::path::PathBuf;
 mod cli_archives;
@@ -76,6 +76,8 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Re-pin consumer workflow callers to a full release-policy commit SHA
+    Repin(RepinArgs),
     /// File or update an issue to repin the attribution action when main moves on
     #[command(name = "repin-issue", alias = "repin_issue")]
     RepinIssue {
@@ -101,6 +103,22 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+}
+
+#[derive(Args)]
+struct RepinArgs {
+    /// Canonical 40-hex lowercase release-policy commit SHA
+    #[arg(long, value_parser = repin::parse_sha)]
+    to: String,
+    /// Pin family to update (repeatable; defaults to all except attribution and virustotal-release)
+    #[arg(long = "family", value_parser = repin::parse_family)]
+    families: Vec<String>,
+    /// Consumer repository root
+    #[arg(long, default_value = ".")]
+    repo: PathBuf,
+    /// Report stale pins and exit 1 without writing files
+    #[arg(long)]
+    check: bool,
 }
 
 #[derive(Args)]
@@ -193,6 +211,7 @@ fn execute(cli: Cli) -> Result<i32> {
             false,
         ),
         Command::PinFamilies { revisions } => return Ok(run_pin_families(&cwd, &revisions)),
+        Command::Repin(args) => return run_repin(&cwd, args),
         Command::RepinIssue { command } => return run_repin_issue(&cwd, command),
         Command::BinaryRelease(args) => return Ok(args.execute()),
         Command::VerifyPypi(args) => return Ok(run_verify_pypi(args)),
@@ -261,6 +280,21 @@ fn run_pin_families(cwd: &std::path::Path, revisions: &[String]) -> i32 {
             1
         }
     }
+}
+
+fn run_repin(cwd: &std::path::Path, args: RepinArgs) -> Result<i32> {
+    let repo = cwd.join(&args.repo);
+    let report = repin::run(&repin::Options {
+        repo,
+        to: args.to.clone(),
+        families: args.families,
+        check: args.check,
+    })?;
+    print(&report.format(&args.to, args.check), false);
+    if args.check && (!report.files.is_empty() || report.baseline_updates > 0) {
+        return Ok(1);
+    }
+    Ok(0)
 }
 
 fn run_repin_issue(cwd: &std::path::Path, command: RepinIssueCommand) -> Result<i32> {

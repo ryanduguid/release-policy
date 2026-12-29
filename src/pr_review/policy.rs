@@ -459,3 +459,44 @@ pub fn validate_generation_receipts(report: &Value) -> Result<(), ReviewError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn chunks_accounts_exact_multibyte_utf8_bytes_incrementally() {
+        let files: Vec<Value> = (0..5)
+            .map(|i| {
+                json!({
+                    "path": format!("f{i}.py"),
+                    "old_path": format!("f{i}.py"),
+                    "status": "modified",
+                    "patch": format!("@@ -1 +1 @@\n-a\n+β🙂{i}"),
+                    "before": "a\n",
+                    "after": format!("β🙂{i}\n"),
+                })
+            })
+            .collect();
+        let snap = json!({ "files": files });
+        let two_bytes = canonical(&Value::Array(files[..2].to_vec())).unwrap().len();
+        let exact = json!({ "chunk_bytes": two_bytes, "max_chunks": 10 });
+        assert_eq!(
+            chunks(&snap, &exact).unwrap(),
+            vec![
+                files[..2].to_vec(),
+                files[2..4].to_vec(),
+                files[4..].to_vec(),
+            ]
+        );
+        let tight = json!({ "chunk_bytes": two_bytes - 1, "max_chunks": 10 });
+        assert_eq!(
+            chunks(&snap, &tight).unwrap(),
+            files.iter().cloned().map(|f| vec![f]).collect::<Vec<_>>()
+        );
+        let total = canonical(&Value::Array(files.clone())).unwrap().len();
+        let single = json!({ "chunk_bytes": total, "max_chunks": 10 });
+        assert_eq!(chunks(&snap, &single).unwrap(), vec![files]);
+    }
+}

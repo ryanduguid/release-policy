@@ -396,3 +396,111 @@ pub(crate) fn strict_to_value(mut pending: StrictValue) -> Result<Value, ReviewE
         return Ok(val);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    fn read_http_headers(stream: &mut std::net::TcpStream) {
+        let mut header = Vec::new();
+        let mut byte = [0u8; 1];
+        while !header.ends_with(b"\r\n\r\n") {
+            assert_eq!(stream.read(&mut byte).unwrap(), 1);
+            header.push(byte[0]);
+        }
+    }
+
+    fn write_keep_alive_response(stream: &mut std::net::TcpStream, idx: usize) -> bool {
+        match idx {
+            1..=3 => {
+                let body = format!(r#"{{"n":{idx}}}"#);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+                true
+            }
+            4 => {
+                stream
+                    .write_all(
+                        b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\nLocation: https://evil.example/\r\nConnection: keep-alive\r\n\r\n",
+                    )
+                    .unwrap();
+                true
+            }
+            5 => {
+                let body = br#"{"message":"unavailable"}"#;
+                let resp = format!(
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+                stream.write_all(body).unwrap();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn spawn_keep_alive_server() -> (String, Arc<Mutex<usize>>, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}/", listener.local_addr().unwrap());
+        let accepts = Arc::new(Mutex::new(0usize));
+        let accepts_srv = Arc::clone(&accepts);
+        let server = thread::spawn(move || {
+            let mut req_idx = 0usize;
+            while req_idx < 6 {
+                let (mut stream, _) = listener.accept().unwrap();
+                *accepts_srv.lock().unwrap() += 1;
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                loop {
+                    read_http_headers(&mut stream);
+                    req_idx += 1;
+                    if !write_keep_alive_response(&mut stream, req_idx) {
+                        break;
+                    }
+                }
+            }
+        });
+        (origin, accepts, server)
+    }
+
+    #[test]
+    fn http_client_reuses_keep_alive_connection_and_handles_faults() {
+        let (origin, accepts, server) = spawn_keep_alive_server();
+        let client = HttpClient::loopback_github(&origin, Duration::from_secs(5)).unwrap();
+        for expected in 1..=3 {
+            let got = client
+                .request_json(&client.github_url("ok"), "", None, None)
+                .unwrap();
+            assert_eq!(got, json!({ "n": expected }));
+        }
+        assert_eq!(
+            client
+                .request_json(&client.github_url("redir"), "", None, None)
+                .unwrap_err()
+                .code(),
+            "http_redirect_refused"
+        );
+        let mut logged = String::new();
+        let err = client
+            .request_json_with_stderr(&client.github_url("err"), "k", None, None, &mut |s| {
+                logged.push_str(s);
+            })
+            .unwrap_err();
+        assert_eq!(err.code(), "http_503");
+        assert!(logged.contains("unavailable"));
+        assert_eq!(*accepts.lock().unwrap(), 1);
+        let drop_err = client
+            .request_json(&client.github_url("drop"), "", None, None)
+            .unwrap_err();
+        assert_eq!(drop_err.code(), "api_transport_or_json_error");
+        server.join().unwrap();
+    }
+}

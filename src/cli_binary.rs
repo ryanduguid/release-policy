@@ -247,101 +247,73 @@ fn run_binary_receive(a: BinaryReceiveArgs) -> Result<String> {
 fn run_binary_release(command: BinaryReleaseCommand) -> Result<String> {
     use BinaryReleaseCommand as C;
     match command {
-        C::CargoPackage(a) => run_binary_cargo_package(a),
-        C::Toolchain(a) => run_binary_toolchain(a),
+        C::CargoPackage(a) => binary_release::cargo_package_with_registry(
+            &confined_path(&a.manifest)?,
+            &a.version,
+            &a.binary,
+            a.crate_registry == "crates-io",
+        ),
+        C::Toolchain(a) => {
+            binary_release::toolchain(&confined_path(&a.source)?, &confined_path(&a.root)?)
+        }
         C::Package(a) => run_binary_package(a),
-        C::Verify(a) => run_binary_verify(a),
+        C::Verify(a) => {
+            let extract = a.extract_dir.as_deref().map(confined_path).transpose()?;
+            let archive = confined_path(&a.archive)?;
+            Ok(binary_release::verify(
+                &archive,
+                &a.binary,
+                &a.target,
+                extract.as_deref(),
+                &a.data_files,
+            )?
+            .join("\n"))
+        }
         C::Receive(a) => run_binary_receive(a),
-        C::Smoke(a) => run_binary_smoke(a),
-        C::Linkage(a) => run_binary_linkage(a),
-        C::MachoLinkage(a) => run_binary_macho_linkage(a),
-        C::CheckPaths(a) => run_binary_check_paths(a),
-        C::SbomLists(a) => run_binary_sbom_lists(a),
-        C::Digests(a) => run_binary_digests(a),
-        C::Assets(a) => run_binary_assets(a),
-        C::Accept(a) => run_binary_accept(a),
+        C::Smoke(a) => binary_release::smoke(&confined_path(&a.executable)?, &a.version),
+        C::Linkage(a) => {
+            let raw = read_bytes(&confined_path(&a.readobj_output)?)?;
+            let text = release_policy::py::decode_utf8(&raw).map_err(|e| e.to_string())?;
+            Ok(binary_release::linkage(&text, &a.target)?.join("\n"))
+        }
+        C::MachoLinkage(a) => {
+            let raw = read_bytes(&confined_path(&a.executable)?)?;
+            Ok(binary_release::macho_linkage(&raw, &a.target)?.join("\n"))
+        }
+        C::CheckPaths(a) => {
+            let path = confined_path(&a.executable)?;
+            let raw = read_bytes(&path)?;
+            let forbidden: Vec<&str> = a.forbid.iter().map(String::as_str).collect();
+            binary_release::check_no_build_paths(&raw, &forbidden)?;
+            Ok(format!(
+                "{} contains no forbidden build paths",
+                path.display()
+            ))
+        }
+        C::SbomLists(a) => {
+            let py_sbom = release_policy::py::PyPath::new(&a.sbom);
+            if !binary_release::sbom_lists(&confined_path(&a.sbom)?, &a.package)? {
+                return Err(format!("{py_sbom} does not list the package {}", a.package));
+            }
+            Ok(format!("{} lists {}", py_sbom.name(), a.package))
+        }
+        C::Digests(a) => {
+            Ok(binary_release::digests(&confined_path(&a.dist)?, &a.stem, &a.version)?.join("\n"))
+        }
+        C::Assets(a) => Ok(binary_release::handoff_names(&a.stem, &a.version)?
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect::<Vec<_>>()
+            .join("\n")),
+        C::Accept(a) => {
+            let (incoming, dist) = (confined_path(&a.incoming)?, confined_path(&a.dist)?);
+            let kept = binary_release::accept(&incoming, &dist, &a.stem, &a.version, &a.digest)?;
+            Ok(kept
+                .iter()
+                .filter_map(|p| p.file_name())
+                .map(|n| n.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
     }
-}
-
-fn run_binary_cargo_package(a: BinaryCargoPackageArgs) -> Result<String> {
-    binary_release::cargo_package_with_registry(
-        &confined_path(&a.manifest)?,
-        &a.version,
-        &a.binary,
-        a.crate_registry == "crates-io",
-    )
-}
-
-fn run_binary_toolchain(a: BinaryToolchainArgs) -> Result<String> {
-    binary_release::toolchain(&confined_path(&a.source)?, &confined_path(&a.root)?)
-}
-
-fn run_binary_verify(a: BinaryVerifyArgs) -> Result<String> {
-    let extract = a.extract_dir.as_deref().map(confined_path).transpose()?;
-    let archive = confined_path(&a.archive)?;
-    let lines = binary_release::verify(
-        &archive,
-        &a.binary,
-        &a.target,
-        extract.as_deref(),
-        &a.data_files,
-    )?;
-    Ok(lines.join("\n"))
-}
-
-fn run_binary_smoke(a: BinarySmokeArgs) -> Result<String> {
-    binary_release::smoke(&confined_path(&a.executable)?, &a.version)
-}
-
-fn run_binary_linkage(a: BinaryLinkageArgs) -> Result<String> {
-    let raw = read_bytes(&confined_path(&a.readobj_output)?)?;
-    let text = release_policy::py::decode_utf8(&raw).map_err(|e| e.to_string())?;
-    Ok(binary_release::linkage(&text, &a.target)?.join("\n"))
-}
-
-fn run_binary_macho_linkage(a: BinaryMachoLinkageArgs) -> Result<String> {
-    let raw = read_bytes(&confined_path(&a.executable)?)?;
-    Ok(binary_release::macho_linkage(&raw, &a.target)?.join("\n"))
-}
-
-fn run_binary_check_paths(a: BinaryCheckPathsArgs) -> Result<String> {
-    let path = confined_path(&a.executable)?;
-    let raw = read_bytes(&path)?;
-    let forbidden: Vec<&str> = a.forbid.iter().map(String::as_str).collect();
-    binary_release::check_no_build_paths(&raw, &forbidden)?;
-    Ok(format!(
-        "{} contains no forbidden build paths",
-        path.display()
-    ))
-}
-
-fn run_binary_sbom_lists(a: BinarySbomListsArgs) -> Result<String> {
-    let py_sbom = release_policy::py::PyPath::new(&a.sbom);
-    if !binary_release::sbom_lists(&confined_path(&a.sbom)?, &a.package)? {
-        return Err(format!("{py_sbom} does not list the package {}", a.package));
-    }
-    Ok(format!("{} lists {}", py_sbom.name(), a.package))
-}
-
-fn run_binary_digests(a: BinaryDigestsArgs) -> Result<String> {
-    Ok(binary_release::digests(&confined_path(&a.dist)?, &a.stem, &a.version)?.join("\n"))
-}
-
-fn run_binary_assets(a: BinaryAssetsArgs) -> Result<String> {
-    let names = binary_release::handoff_names(&a.stem, &a.version)?;
-    Ok(names
-        .into_iter()
-        .map(|(_, name)| name)
-        .collect::<Vec<_>>()
-        .join("\n"))
-}
-
-fn run_binary_accept(a: BinaryAcceptArgs) -> Result<String> {
-    let (incoming, dist) = (confined_path(&a.incoming)?, confined_path(&a.dist)?);
-    let kept = binary_release::accept(&incoming, &dist, &a.stem, &a.version, &a.digest)?;
-    let names = kept.iter().filter_map(|p| p.file_name());
-    Ok(names
-        .map(|n| n.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("\n"))
 }

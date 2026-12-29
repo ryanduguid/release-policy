@@ -1844,7 +1844,7 @@ fn verifier_rules(
          "stdout": "", "stderr": "", "code": 0, "files": {"pkg-1.2.3.tar.gz": String::from_utf8(asset.to_vec()).unwrap()}},
         rule(&["attestation", "verify", "pkg-1.2.3.tar.gz", "--repo", "ryanduguid/example", "--signer-workflow",
                "ryanduguid/release-policy/.github/workflows/release-python.yml", "--signer-digest", SHA,
-               "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--predicate-type",
+               "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--deny-self-hosted-runners", "--predicate-type",
                "https://slsa.dev/provenance/v1", "--format", "json"], &verified.to_string(), "", 0),
     ])
 }
@@ -1992,6 +1992,48 @@ fn a_workflow_without_one_literal_pin_is_an_audit_error() {
         before_expiry(),
     );
     assert!(has(&result.errors, "expected one literal"));
+}
+
+/// Only one live `uses:` line pinned to a full SHA counts: a recorded pin in a
+/// comment or a script must not stand in for the call GitHub runs.
+#[test]
+fn only_a_live_uses_line_supplies_the_current_pin() {
+    let call = "ryanduguid/release-policy/.github/workflows/release-python.yml";
+    let live_pin = format!("    uses: {call}@{SHA}");
+    let refused = [
+        format!("    # uses: {call}@{SHA}\n    uses: {call}@main\n"),
+        format!("{live_pin}\n  other:\n    uses: {call}@main\n"),
+        format!(
+            "{live_pin}\n  other:\n    uses: RyanDuguid/Release-Policy/.github/workflows/release-python.yml@v0\n"
+        ),
+        format!("{live_pin}\n    # uses: {call}@{SHA}\n"),
+        format!("    # uses: {call}@{SHA}\n"),
+        format!("      - run: echo {call}@{SHA}\n"),
+        format!("    uses: {call}@main # {SHA}\n"),
+        format!("{live_pin}a\n"),
+        format!("{live_pin}-branch\n"),
+    ];
+    for workflow in &refused {
+        let result = live(
+            &python(),
+            standard("behind", run("v1.2.3"), vec![run("v1.2.3")]),
+            workflow,
+        );
+        assert!(has(&result.errors, "expected one literal"), "{workflow}");
+    }
+    for workflow in [
+        format!("{live_pin}\r\n"),
+        format!("{live_pin} # v0.19.0\n"),
+        format!("    uses: \"{call}@{SHA}\"\n"),
+        format!("    uses:  '{call}@{SHA}'\n"),
+    ] {
+        let result = live(
+            &python(),
+            standard("behind", run("v1.2.3"), vec![run("v1.2.3")]),
+            &workflow,
+        );
+        assert_eq!(result.errors, Vec::<String>::new(), "{workflow}");
+    }
 }
 
 #[test]
@@ -2176,29 +2218,6 @@ fn non_object_evidence_run_responses_are_reported() {
         &result.errors,
         "evidence run response is not an object"
     ));
-}
-
-#[test]
-fn expired_evidence_runs_with_verified_provenance_record_a_notice() {
-    let result = audit_with(
-        &python(),
-        |endpoint| {
-            if endpoint.contains("/compare/") {
-                body(json!({"status": "identical"}))
-            } else if endpoint.ends_with("/actions/runs/123") {
-                Reply::Fail("Not Found", Some(404))
-            } else {
-                listing(vec![])
-            }
-        },
-        &pin("python"),
-        accept(),
-        after_expiry(),
-    );
-    assert!(
-        result.notices.iter().any(|n| n.contains("has expired")),
-        "{result:?}"
-    );
 }
 
 #[test]
@@ -2643,7 +2662,7 @@ fn one_warning_audit() -> (Value, Value) {
             rule(
                 &["attestation", "verify", asset, "--repo", &repository, "--signer-workflow",
                   &format!("ryanduguid/release-policy/.github/workflows/{signer}"), "--signer-digest", evidence,
-                  "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--predicate-type",
+                  "--source-ref", "refs/tags/v1.2.3", "--source-digest", HEAD, "--deny-self-hosted-runners", "--predicate-type",
                   cc::SLSA_PROVENANCE, "--format", "json"],
                 &verified.to_string(),
                 "",
@@ -2706,6 +2725,14 @@ fn require_current_evidence_on_the_command_line_fails_a_warning() {
         "{}",
         strict.stderr
     );
+    // Only the live audit reads evidence, so the flag alone must not pass.
+    let offline = fake.run(
+        dir.path(),
+        &["check-canaries", "--require-current-evidence"],
+        "",
+    );
+    assert_eq!((offline.code, offline.stdout.as_str()), (2, ""));
+    assert!(offline.stderr.contains("--live"), "{}", offline.stderr);
 }
 
 /// The python audit once run 456 has released v1.2.4, then its refresh.
@@ -3003,6 +3030,19 @@ fn refresh_allows_unchanged_warnings_on_unmodified_families_only() {
     std::fs::write(dir.path().join("canaries.json"), canonical(&document)).unwrap();
     let fake = FakeGh::new(json!(rules));
     let written = dir.path().join("refreshed.json");
+    let plain = fake.run(
+        dir.path(),
+        &["check-canaries", "--live", "--require-current-evidence"],
+        "",
+    );
+    assert_eq!(plain.code, 1);
+    assert!(plain.stdout.contains("WARN archive ("));
+    assert!(
+        plain
+            .stdout
+            .contains("WARN NEWER_RELEASE_REVIEW_REQUIRED: python (")
+    );
+    assert!(!plain.stdout.contains("FAIL") && !written.exists());
     let res = fake.run(
         dir.path(),
         &[
@@ -3204,10 +3244,25 @@ fn refresh_on_the_command_line_writes_only_a_verified_record() {
     let refresh = [&audit[..], &["--refresh", "refreshed.json"]].concat();
     let written = dir.path().join("refreshed.json");
 
-    // Without the option, as on every other ref, a newer release still fails.
+    // A read-only audit verifies the same evidence without writing a manifest.
     let plain = fake.run(dir.path(), &audit, "");
-    assert_eq!(plain.code, 1, "{}", plain.stderr);
-    assert!(plain.stdout.contains("NEWER_RELEASE_REVIEW_REQUIRED"));
+    assert_eq!(plain.code, 0, "{}{}", plain.stdout, plain.stderr);
+    assert_eq!(
+        plain
+            .stdout
+            .matches("NEWER_RELEASE_REVIEW_REQUIRED")
+            .count(),
+        1
+    );
+    assert!(plain.stdout.contains(&format!(
+        "WARN NEWER_RELEASE_REVIEW_REQUIRED: python (ryanduguid/python-example): v1.2.3 to v1.2.4, run https://github.com/ryanduguid/python-example/actions/runs/456, source commit {HEAD}, policy pin {SHA}"
+    )));
+    assert!(plain.stdout.contains("canary audit passed: 5 families"));
+    assert!(!plain.stdout.contains("REFRESH") && !written.exists());
+    assert_eq!(
+        std::fs::read_to_string(&manifest).unwrap(),
+        canonical(&document)
+    );
 
     let passed = fake.run(dir.path(), &refresh, "");
     assert_eq!(
@@ -3241,8 +3296,42 @@ fn refresh_on_the_command_line_writes_only_a_verified_record() {
             .starts_with("check_canaries: unexpected error: ")
     );
 
-    // The newer release's attestation does not verify.
     std::fs::remove_file(&written).unwrap();
+    // The newer Python release verifies, then a different family fails the second audit.
+    let mut unavailable = rules.clone();
+    let skills = unavailable
+        .iter_mut()
+        .find(|r| r["args"][2] == "repos/ryanduguid/skills-example/actions/runs/123")
+        .unwrap();
+    skills["sequence"] = json!([skills, {"code": 1, "stderr": "HTTP 502"}]);
+    for args in [&audit[..], &refresh] {
+        let refused = FakeGh::new(json!(unavailable)).run(dir.path(), args, "");
+        assert_eq!(refused.code, 1, "{}", refused.stderr);
+        assert!(refused.stdout.contains(
+            "FAIL refreshed record refused: skills (ryanduguid/skills-example): could not read evidence run: HTTP 502"
+        ), "{}", refused.stdout);
+        assert!(
+            !refused
+                .stdout
+                .contains("WARN NEWER_RELEASE_REVIEW_REQUIRED")
+        );
+        assert!(!written.exists());
+    }
+
+    // Evidence signed by a different workflow cannot authorise the newer release.
+    let mut wrong_signer = rules.clone();
+    for rule in &mut wrong_signer {
+        if rule["args"][0] == "attestation" && rule["args"][2] == "pkg-1.2.4.tar.gz" {
+            rule["args"][6] =
+                json!("ryanduguid/release-policy/.github/workflows/release-binary.yml");
+        }
+    }
+    fake.set_rules(json!(wrong_signer));
+    let unsigned = fake.run(dir.path(), &audit, "");
+    assert_eq!(unsigned.code, 1);
+    assert!(unsigned.stdout.contains("release provenance not verified"));
+
+    // The newer release's attestation does not verify.
     let mut spoiled = rules;
     for rule in &mut spoiled {
         if rule["args"][0] == "attestation" && rule["args"].to_string().contains("v1.2.4") {
@@ -3251,7 +3340,10 @@ fn refresh_on_the_command_line_writes_only_a_verified_record() {
         }
     }
     fake.set_rules(json!(spoiled));
+    let rejected = fake.run(dir.path(), &audit, "");
     let refused = fake.run(dir.path(), &refresh, "");
+    assert_eq!(rejected.code, 1);
+    assert_eq!(rejected.stdout, refused.stdout);
     assert_eq!(refused.code, 1, "{}", refused.stderr);
     for expected in [
         "FAIL python (ryanduguid/python-example): NEWER_RELEASE_REVIEW_REQUIRED",

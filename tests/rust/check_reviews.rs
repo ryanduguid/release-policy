@@ -529,7 +529,7 @@ fn subject_commit_and_release_are_resolved_in_git() {
 }
 
 #[test]
-fn preloaded_history_handles_annotated_lightweight_non_commit_and_empty_tags() {
+fn preloaded_history_handles_tag_kinds_and_empty_repos() {
     let mut c = Consumer::new();
     let head = c.head.clone();
     let orphan = c.repo.git(&["commit-tree", "HEAD^{tree}", "-m", "orphan"]);
@@ -557,7 +557,30 @@ fn preloaded_history_handles_annotated_lightweight_non_commit_and_empty_tags() {
         c.install();
         c.refused(fragment);
     }
-    // Verify direct require_subject_commit preserves exact behaviour too.
+    let mut empty = Consumer::new();
+    empty.repo.git(&["tag", "-d", "v1.2.3"]);
+    let empty_head = empty.head.clone();
+    empty.entry_overrides =
+        json!({"subject": {"commit": empty_head, "release": null, "repository": "o/n"}});
+    empty.install();
+    empty.check().unwrap();
+    empty.entry_overrides =
+        json!({"subject": {"commit": empty_head, "release": "v1.2.3", "repository": "o/n"}});
+    empty.install();
+    empty.refused("is not present in this checkout; fetch tags");
+}
+
+#[test]
+fn direct_require_subject_commit_preserves_tag_and_commit_errors() {
+    let mut c = Consumer::new();
+    let head = c.head.clone();
+    let orphan = c.repo.git(&["commit-tree", "HEAD^{tree}", "-m", "orphan"]);
+    let blob = c.repo.git(&["rev-parse", "HEAD:README.md"]);
+    c.repo
+        .git(&["tag", "-a", "pkg/v4.0.0", "-m", "annotated blob", &blob]);
+    c.entry_overrides =
+        json!({"subject": {"commit": head, "release": "pkg/v4.0.0", "repository": "o/n"}});
+    c.install();
     let parsed = reviews::parse_index(
         &reviews::load_index_document(
             &std::fs::read(c.repo.path("reviews/index.json")).unwrap(),
@@ -589,19 +612,6 @@ fn preloaded_history_handles_annotated_lightweight_non_commit_and_empty_tags() {
             .unwrap_err()
             .contains("not an ancestor of the checked-out")
     );
-
-    // Repo with zero tags: null release succeeds, named release fails cleanly.
-    let mut empty = Consumer::new();
-    empty.repo.git(&["tag", "-d", "v1.2.3"]);
-    let empty_head = empty.head.clone();
-    empty.entry_overrides =
-        json!({"subject": {"commit": empty_head, "release": null, "repository": "o/n"}});
-    empty.install();
-    empty.check().unwrap();
-    empty.entry_overrides =
-        json!({"subject": {"commit": empty_head, "release": "v1.2.3", "repository": "o/n"}});
-    empty.install();
-    empty.refused("is not present in this checkout; fetch tags");
 }
 
 fn later_entry(c: &Consumer) -> Value {

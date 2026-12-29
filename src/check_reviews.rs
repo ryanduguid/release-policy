@@ -408,16 +408,16 @@ fn load_tags(root: &Path) -> Result<HashMap<String, String>> {
         }
         return Ok(tags);
     }
-    for line in stdout.split('\n').map(py::strip).filter(|l| !l.is_empty()) {
-        if let Some((oid, refname)) = line.split_once(' ')
-            && let Some(name) = refname.strip_prefix("refs/tags/")
-        {
-            if let Some(base) = name.strip_suffix("^{}") {
-                tags.insert(base.to_owned(), oid.to_owned());
-            } else {
-                tags.entry(name.to_owned())
-                    .or_insert_with(|| oid.to_owned());
-            }
+    for (oid, name) in stdout
+        .split('\n')
+        .map(py::strip)
+        .filter_map(|l| l.split_once(" refs/tags/"))
+    {
+        if let Some(base) = name.strip_suffix("^{}") {
+            tags.insert(base.to_owned(), oid.to_owned());
+        } else {
+            tags.entry(name.to_owned())
+                .or_insert_with(|| oid.to_owned());
         }
     }
     Ok(tags)

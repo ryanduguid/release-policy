@@ -66,7 +66,7 @@ and `SHA256SUMS`.
 
 Use `release-policy pr-review benchmark` from `v0.16.0` or later with the
 current engine. It hashes the 3 remaining engine files. The review workflow
-uses the `v0.19.0` release for capture, publication and central summaries.
+uses the `v0.20.0` release for capture, publication and central summaries.
 [The migration guide](docs/rust-cli.md) maps the 4 retired Python scripts to
 their Rust commands. [Release notes](RELEASE_NOTES.md) cover `v0.6.0` onwards.
 
@@ -119,9 +119,9 @@ Background:
 
 - [Shared-policy decision](docs/adr/0001-shared-release-policy.md)
 
-Run the existing offline manifest check with `release-policy check-canaries`. Scheduled CI adds the live audit, which checks each consumer's pin, confirms the pin is still reachable from this repository's `main` (or, after a history rewrite, from a locked version tag, provided `main` still carries the pin's tree), and compares the recorded evidence with the latest successful run. A release family must record the latest success itself; where newer releases are the only errors and they pass every check that recorded evidence passes, the run opens a draft pull request that records them. It stays green unless another family already carried a warning, which still fails the run. That starts once the release-record GitHub App is set up, as [CONTRIBUTING.md](CONTRIBUTING.md) describes; until then the run fails. The verification consumer, which runs on every push to its default branch, instead has to show that its newest success runs the pin it declares today. The same run, in a job of its own so a failing pin check cannot skip it, checks the executables in each binary canary's recorded release against `SHA256SUMS` and their signed provenance, then audits them against a fresh RustSec advisory database, as the binary release's admit job does but denying unmaintained crates too, so an advisory published after the release fails it. Other consumers' binary releases are audited only at publication.
+Run the existing offline manifest check with `release-policy check-canaries`. Scheduled CI adds the live audit, which checks each consumer's pin, confirms the pin is still reachable from this repository's `main` (or, after a history rewrite, from a locked version tag, provided `main` still carries the pin's tree), and compares the recorded evidence with the latest successful run. A newer release earns a warning only after its evidence passes the full audit. On `main`, CI proposes a draft pull request to record verified releases. A missing release-record GitHub App still fails that step. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup. Missing evidence for a current pin still fails the strict audit. The verification consumer, which runs on every push to its default branch, instead has to show that its newest success runs the pin it declares today. The same run, in a job of its own so a failing pin check cannot skip it, checks the executables in each binary canary's recorded release against `SHA256SUMS` and their signed provenance, then audits them against a fresh RustSec advisory database, as the binary release's admit job does but denying unmaintained crates too, so an advisory published after the release fails it. Other consumers' binary releases are audited only at publication.
 
-To run that audit on demand, dispatch CI with `live-canary-audit` selected. The input defaults to false; an ordinary manual dispatch performs the offline manifest check. On a branch other than `main`, a newer release fails the audit. A successful audit verifies the evidence; it merges nothing and does not authorise a release or consumer migration.
+To run that audit on demand, dispatch CI with `live-canary-audit` selected. The input defaults to false; an ordinary manual dispatch performs the offline manifest check. Outside `main`, CI reports verified newer releases without writing a manifest. A successful audit verifies the evidence; it merges nothing and does not authorise a release or consumer migration.
 
 </details>
 
