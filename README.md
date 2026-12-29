@@ -9,25 +9,37 @@
 
 <div align="center">
 
-[![CI](https://github.com/ryanduguid/release-policy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/release-policy/actions/workflows/ci.yml) [![Codecov](https://codecov.io/gh/ryanduguid/release-policy/graph/badge.svg)](https://codecov.io/gh/ryanduguid/release-policy) [![Mutation score (llms.txt validation)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2Frelease-policy%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md) [![CodeQL](https://github.com/ryanduguid/release-policy/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/release-policy/actions/workflows/codeql.yml) [![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=ryanduguid_release-policy&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ryanduguid_release-policy) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/49440ac0ee144a12b5fc1380425e9773)](https://app.codacy.com/gh/ryanduguid/release-policy/dashboard)<br> [![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/ryanduguid/release-policy.svg)](https://scorecard.dev/viewer/?uri=github.com/ryanduguid/release-policy) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15422/badge)](https://www.bestpractices.dev/projects/15422) [![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/ryanduguid/release-policy/attestations) [![dependency status](https://deps.rs/repo/github/ryanduguid/release-policy/status.svg)](https://deps.rs/repo/github/ryanduguid/release-policy)<br> [![release](https://badgen.net/github/release/ryanduguid/release-policy/stable?label=release&color=66023C&labelColor=000000)](https://github.com/ryanduguid/release-policy/releases/latest) [![licence: Apache-2.0](.github/assets/badges/licence.svg)](LICENSE) [![listed on | Rustyard](.github/assets/badges/rustyard.svg)](https://rustyard.store/apps/release-policy/)
+[![CI](https://github.com/ryanduguid/release-policy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/release-policy/actions/workflows/ci.yml)
+[![Codecov](https://codecov.io/gh/ryanduguid/release-policy/graph/badge.svg)](https://codecov.io/gh/ryanduguid/release-policy)
+[![Mutation score (llms.txt validation)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2Frelease-policy%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)
+[![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=ryanduguid_release-policy&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ryanduguid_release-policy)
+[![Codacy code quality](https://app.codacy.com/project/badge/Grade/49440ac0ee144a12b5fc1380425e9773)](https://app.codacy.com/gh/ryanduguid/release-policy/dashboard)<br>
+[![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/ryanduguid/release-policy/attestations)
+[![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/ryanduguid/release-policy.svg)](https://scorecard.dev/viewer/?uri=github.com/ryanduguid/release-policy)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15422/badge)](https://www.bestpractices.dev/projects/15422)
+[![CodeQL](https://github.com/ryanduguid/release-policy/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/release-policy/actions/workflows/codeql.yml)
+[![dependency status](https://deps.rs/repo/github/ryanduguid/release-policy/status.svg)](https://deps.rs/repo/github/ryanduguid/release-policy)<br>
+[![release](https://badgen.net/github/release/ryanduguid/release-policy/stable?label=release&color=66023C&labelColor=000000)](https://github.com/ryanduguid/release-policy/releases/latest)
+[![licence: Apache-2.0](.github/assets/badges/licence.svg)](LICENSE)
+[![listed on | Rustyard](.github/assets/badges/rustyard.svg)](https://rustyard.store/apps/release-policy/)
 
-[Quickstart](docs/quickstart.md) · [Prerequisites](docs/consumer-prerequisites.md) · [Verify a release](docs/verify-a-release.md) · [Guarantees](docs/guarantees-and-evidence.md) · [Canaries](canaries.json) · [Alternatives](#alternatives) · [Development](#development) · [Licence](#licence)
+[Quickstart](docs/quickstart.md) · [Prerequisites](docs/consumer-prerequisites.md) · [Verify a release](docs/verify-a-release.md) · [Guarantees](docs/guarantees-and-evidence.md) · [Canaries](canaries.json) · [Limits](#limits) · [Alternatives](#alternatives) · [Questions](#frequently-asked-questions) · [Development](#development) · [Licence](#licence)
 
 </div>
 
-release-policy is a set of reusable GitHub Actions workflows for repository maintainers: they release Python packages, source archives, Rust binaries and skill packs with checksums and SLSA provenance, and run VirusTotal release scans, attribution checks and Claude PR reviews.
+release-policy is an open source set of reusable GitHub Actions workflows that release Python packages, Rust binaries, source archives and agent skill packs with checksums and SLSA provenance. It is for repository maintainers who want users to be able to verify each release without writing a release pipeline for every repository. It also runs VirusTotal release scans, attribution checks and Claude PR reviews.
 
-A consumer calls one with `uses:`, pinned to a full commit SHA of this repository. Before adopting, check 3 limits:
+- **Pinned:** a consumer calls a workflow with `uses:` and a full commit SHA of this repository.
+- **Short setup:** `release-policy init` writes the release workflow offline for a Python package, Rust binary or source archive.
+- **Evidence:** [canaries.json](canaries.json) records consumer releases with their source commit, policy SHA and run.
 
-- **PyPI:** PyPI cannot name a reusable workflow as a Trusted Publisher ([pypi/warehouse#11096](https://github.com/pypi/warehouse/issues/11096)), so the [publish step](docs/pypi-publishing.md) runs in the consumer, not here.
-- **Targets:** `release-binary.yml` builds Linux (static musl), macOS and Windows, each for x86_64 and arm64 only; no other operating system or architecture is built, and a release needs all 6 to build and pass their tests. v0.6.0, which `init` pins, includes all 6 targets (v0.4.0 predates macOS x86_64 and Windows arm64, building 4). [Alternatives](#alternatives) says when another tool fits better.
-- **SLSA:** The release workflows are designed to support SLSA Build Level 3, but no audit has shown that a release reaches it. [SLSA Build Level](docs/guarantees-and-evidence.md#slsa-build-level) says what is unverified and why verification needs `--signer-workflow`.
+Before adopting, read the 3 [limits](#limits) on PyPI publishing, build targets and SLSA level.
 
 | Workflow | Use it to | Guide |
 | --- | --- | --- |
 | `release-python.yml` | Build, attest and hand a Python package to PyPI | [Packaged Python](docs/python-consumers.md) |
 | `release-archive.yml` | Publish a checksummed, attested source archive | [Source archives](docs/archive-consumers.md) |
-| `release-binary.yml` | Build and publish Rust executables for the targets above | [Rust binaries](docs/binary-consumers.md) |
+| `release-binary.yml` | Build and publish Rust executables for Linux, macOS and Windows | [Rust binaries](docs/binary-consumers.md) |
 | `release-binary-preflight.yml` | Run the binary release's manifest check in pull request CI, before tagging | [Rust binaries](docs/binary-consumers.md#checking-the-manifest-before-tagging) |
 | `release-skills.yml`, `verify-skills.yml` | Verify and release an agent skill pack | [Skill verification and releases](docs/skill-consumers.md) |
 | `virustotal-release.yml` | Scan a release's assets with VirusTotal | [VirusTotal release scans](docs/virustotal-consumers.md) |
@@ -53,7 +65,7 @@ uses: ryanduguid/release-policy/.github/workflows/release-python.yml@ca5492bd096
 
 This snapshot was checked against [canaries.json](canaries.json) on 25 November 2026. The manifest retains the source commit, policy SHA and run identity; consult it for later updates.
 
-To set up a release, run [`release-policy init`](docs/quickstart.md): it writes the release workflow for a Python package, Rust binary or source archive and lists what is left for the owner. Check the [consumer prerequisites](docs/consumer-prerequisites.md) before choosing a release workflow.
+To set up a release, check the [consumer prerequisites](docs/consumer-prerequisites.md), then run [`release-policy init`](docs/quickstart.md).
 
 <details>
 <summary>Consumer setup, policy guarantees and historical limits</summary>
@@ -125,14 +137,34 @@ To run that audit on demand, dispatch CI with `live-canary-audit` selected. The 
 
 </details>
 
+## Limits
+
+- **PyPI:** PyPI cannot name a reusable workflow as a Trusted Publisher ([pypi/warehouse#11096](https://github.com/pypi/warehouse/issues/11096)), so the [publish step](docs/pypi-publishing.md) runs in the consumer, not here.
+- **Targets:** `release-binary.yml` builds Linux (static musl), macOS and Windows, each for x86_64 and arm64 only; no other operating system or architecture is built, and a release needs all 6 to build and pass their tests. v0.6.0, which `init` pins, includes all 6 targets (v0.4.0 predates macOS x86_64 and Windows arm64, building 4). [Alternatives](#alternatives) says when another tool fits better.
+- **SLSA:** The release workflows are designed to support SLSA Build Level 3, but no audit has shown that a release reaches it. [SLSA Build Level](docs/guarantees-and-evidence.md#slsa-build-level) says what is unverified and why verification needs `--signer-workflow`.
+
 ## Alternatives
 
-release-policy fits maintainers who want reusable workflows pinned to a commit SHA, with the weight on release gates, attestations and recorded canaries. Use another tool if you want Homebrew or other package manager publishing, an npm or MSI installer, or binaries for another operating system or architecture, such as FreeBSD or 32-bit Windows.
+Choose release-policy if you want reusable workflows pinned to a commit SHA, with release gates, attestations and recorded canaries. Use a comparable tool if you want Homebrew or other package manager publishing, an npm or MSI installer, or binaries for another operating system or architecture, such as FreeBSD or 32-bit Windows.
 
-- General binary packagers build executables, archives and installers for a wider platform matrix and can maintain package-manager taps (this repository's binary consumers separately ship Homebrew formulae in `ryanduguid/homebrew-tap` outside `release-policy`'s own reusable workflow guarantees), though in some configurations a rival shell or PowerShell installer may omit checksum checks when local tools are absent and does not verify build provenance.
+- General binary packagers build executables, archives and installers for a wider platform matrix and can maintain package-manager taps (this repository's binary consumers separately ship Homebrew formulae in `ryanduguid/homebrew-tap` outside `release-policy`'s own reusable workflow guarantees), though in some configurations a comparable tool's shell or PowerShell installer may omit checksum checks when local tools are absent and does not verify build provenance.
 - Multi-language release tools support Go, Rust, TypeScript, Python and Zig targets across package managers including Homebrew, Scoop and Winget, typically configured through a standalone YAML manifest alongside a custom CI workflow referencing version tags unless pinned explicitly by commit.
 - `release-policy init` writes the release workflow, pinned to a full commit SHA and without network access, for 3 families; it writes no caller for a monorepo component or skill pack and no PyPI publish job ([Quickstart](docs/quickstart.md)).
 - Legacy third-party SLSA provenance generators exist, though major standalone generators are archived or unmaintained in favour of platform-native attestations.
+
+## Frequently asked questions
+
+**How do I add SLSA provenance to a GitHub release?**
+Call the matching release workflow from your repository, pinned to a full commit SHA. `release-policy init` writes that caller for you, and the [quickstart](docs/quickstart.md) lists the owner's remaining steps.
+
+**Does it meet SLSA Build Level 3?**
+It is designed to support Level 3, but no audit has shown that a release reaches it. [SLSA Build Level](docs/guarantees-and-evidence.md#slsa-build-level) lists what is unverified.
+
+**Can it publish my Python package to PyPI?**
+Not by itself: it builds and attests the package, and the publish step runs in your repository. PyPI cannot name a reusable workflow as a Trusted Publisher.
+
+**How do I verify a release made with it?**
+Check the file against `SHA256SUMS`, then check its attestation with the GitHub CLI. [Verify a release](docs/verify-a-release.md) gives the commands, including the signer workflow to name.
 
 ## Development
 
