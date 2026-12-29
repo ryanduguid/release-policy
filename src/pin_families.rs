@@ -152,6 +152,42 @@ fn read_cached_blob(
     Ok(text)
 }
 
+fn enqueue_references(path: &str, raw: &str, tree: &Tree, queue: &mut Vec<String>) {
+    let text = py::splitlines(raw)
+        .into_iter()
+        .filter(|line| !line.trim_start_matches(py::is_space).starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let [workflows, actions, names, imports] = scan(&text);
+    queue.extend(workflows);
+    for action in actions {
+        let prefix = format!("{action}/");
+        queue.extend(
+            tree.entries
+                .keys()
+                .filter(|p| p.starts_with(&prefix))
+                .cloned(),
+        );
+    }
+    for name in names {
+        if let Some(script) = tree.scripts.get(&name) {
+            queue.push(script.clone());
+        }
+    }
+    for req in scan_requirements(&text) {
+        if tree.entries.contains_key(&req) {
+            queue.push(req);
+        }
+    }
+    if path.ends_with(".py") {
+        for module in imports {
+            if let Some(script) = tree.scripts.get(&format!("{module}.py")) {
+                queue.push(script.clone());
+            }
+        }
+    }
+}
+
 fn inputs_from_tree(
     entry: &str,
     commit: &str,
@@ -169,39 +205,7 @@ fn inputs_from_tree(
             continue;
         }
         let raw = read_cached_blob(cache, meta, commit, &path, git)?;
-        let text = py::splitlines(&raw)
-            .into_iter()
-            .filter(|line| !line.trim_start_matches(py::is_space).starts_with('#'))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let [workflows, actions, names, imports] = scan(&text);
-        queue.extend(workflows);
-        for action in actions {
-            let prefix = format!("{action}/");
-            queue.extend(
-                tree.entries
-                    .keys()
-                    .filter(|p| p.starts_with(&prefix))
-                    .cloned(),
-            );
-        }
-        for name in names {
-            if let Some(script) = tree.scripts.get(&name) {
-                queue.push(script.clone());
-            }
-        }
-        for req in scan_requirements(&text) {
-            if tree.entries.contains_key(&req) {
-                queue.push(req);
-            }
-        }
-        if path.ends_with(".py") {
-            for module in imports {
-                if let Some(script) = tree.scripts.get(&format!("{module}.py")) {
-                    queue.push(script.clone());
-                }
-            }
-        }
+        enqueue_references(&path, &raw, tree, &mut queue);
     }
     Ok(found)
 }
