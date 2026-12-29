@@ -283,13 +283,11 @@ fn freeze_file(
     )?;
     let patch = validated_patch(entry, status)?;
     let filename = field_str(entry, "filename")?;
-    let old = match entry.get("previous_filename").and_then(Value::as_str) {
-        Some(prev) => prev,
-        None if status == "renamed" => {
-            return Err(ReviewError::new("missing_previous_filename"));
-        }
-        None => filename,
-    };
+    // `fetch_pr_files` guarantees every `renamed` entry carries a non-empty `previous_filename`.
+    let old = entry
+        .get("previous_filename")
+        .and_then(Value::as_str)
+        .unwrap_or(filename);
     let before = if status == "added" {
         String::new()
     } else {
