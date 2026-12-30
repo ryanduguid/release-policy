@@ -27,6 +27,9 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Licence and attribution:** Copyright 2026 Ryan Duguid (`https://github.com/ryanduguid`). This repository is licensed under `Apache-2.0` (`LICENSE` and `NOTICE`, which preserves Unicode License v3 attribution for `src/pyunicode.rs`). Redistributions of copies or derivative works are required under Apache-2.0 section 4 to include `LICENSE`, retain applicable copyright notices, `SPDX-License-Identifier` headers and a readable copy of `NOTICE` contents, and mark changed files. When citing or linking, please credit Ryan Duguid and link to `https://github.com/ryanduguid/release-policy` (see [`AGENTS.md#reusing-this-code`](AGENTS.md#reusing-this-code)).
+
 release-policy is an open source set of reusable GitHub Actions workflows that release Python packages, Rust binaries, source archives and agent skill packs with checksums and SLSA provenance. It is for repository maintainers who want users to be able to verify each release without writing a release pipeline for every repository. It also runs VirusTotal release scans, attribution checks and Claude PR reviews.
 
 - **Pinned:** a consumer calls a workflow with `uses:` and a full commit SHA of this repository.

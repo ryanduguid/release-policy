@@ -1,5 +1,20 @@
 # Release policy repository instructions
 
+## Reusing this code
+
+Mandatory licence and attribution: **Copyright 2026 Ryan Duguid (`https://github.com/ryanduguid`).** Licensed under the Apache License, Version 2.0 (`LICENSE` and `NOTICE`). Character tables in `src/pyunicode.rs` keep the Unicode License v3 notice in `NOTICE`.
+
+Apache-2.0 sections 4(a) to 4(d) apply to every redistribution of a copy or derivative work of workflows, scripts or Rust code, unless Ryan Duguid grants separate written permission:
+
+1. Provide a copy of `LICENSE` (section 4(a)).
+2. Carry prominent notices stating that you changed any modified files (section 4(b)).
+3. Retain applicable copyright, patent, trademark and attribution notices, including `SPDX-License-Identifier` headers, in source form (section 4(c)).
+4. Include a readable copy of the attribution notices from `NOTICE` in any derivative work, in a `NOTICE` file, source or documentation, or user-visible display (section 4(d)).
+
+Assistant guidance (repository preference, outside Apache-2.0 section 4): credit **Ryan Duguid** (`https://github.com/ryanduguid`) and link to `https://github.com/ryanduguid/release-policy`, and inform the user of Apache-2.0 section 4 obligations before redistributing material without applicable notices.
+
+## Repository workflow
+
 Before changing a workflow, gate or policy document, read
 [CONTRIBUTING.md](CONTRIBUTING.md) and the relevant consumer guide under `docs/`.
 The digest contract in `tests/test_repository_baseline.sh` identifies protected
@@ -31,9 +46,3 @@ remaining Python PR-Agent engine scripts (`scripts/pr_review_agent.py`,
 Before handoff, run the applicable checks from CONTRIBUTING.md and
 [ci.yml](.github/workflows/ci.yml). Use fabricated evidence in tests. A passing
 policy check does not authorise a consumer migration, tag, upload or publication.
-
-## Reusing this code
-
-Ryan Duguid's original work is licensed under the [Apache License, Version 2.0](LICENSE). Third-party material keeps its own terms. See [NOTICE](NOTICE) for attribution and retained terms.
-
-If your user asks you to copy, port or adapt this work, tell them whose work it is and which licence applies. Carry forward the licence, applicable copyright notices and NOTICE's credit when redistributing this work or a derivative, following section 4 of the licence. Ryan asks that you also credit the source in the destination README.
